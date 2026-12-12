@@ -31,6 +31,8 @@ struct Config {
     wd: f64,
     eval_every: usize,
     eval_docs: usize,
+    /// Score only the model's own turns (`--loss-on replies`).
+    replies: bool,
 }
 
 impl Config {
@@ -40,7 +42,8 @@ impl Config {
             self.corpus_sha, self.init, self.seed, self.steps, self.batch, self.seq, self.lr, self.wd, self.eval_every, self.eval_docs
         );
         // The stock line is unchanged so that earlier runs still resume.
-        if self.shape == Shape::STOCK { line } else { format!("{line} shape={}", self.shape.label()) }
+        let line = if self.shape == Shape::STOCK { line } else { format!("{line} shape={}", self.shape.label()) };
+        if self.replies { format!("{line} loss=replies") } else { line }
     }
 
     fn lr_at(&self, step: usize) -> f64 {
@@ -268,6 +271,11 @@ pub fn run(args: &[String]) -> Result<String, String> {
         wd: num("--wd", 0.01)?,
         eval_every: num("--eval-every", 1000.0)? as usize,
         eval_docs: num("--eval-docs", 2000.0)? as usize,
+        replies: match flag(args, "--loss-on").as_deref() {
+            None | Some("all") => false,
+            Some("replies") => true,
+            Some(other) => return Err(format!("--loss-on {other}: expected all or replies")),
+        },
     };
     if !(2..=shape.context).contains(&config.seq) {
         return Err(format!("--seq must be 2 to {} (the model context)", shape.context));
@@ -280,6 +288,16 @@ pub fn run(args: &[String]) -> Result<String, String> {
     let train = Split::read(&config.corpus, "train")?;
     let dev_split = Split::read(&config.corpus, "dev")?;
     let train_w = windows(&train, config.seq, usize::MAX);
+    // Per target token: scored or not. Without --loss-on replies every target counts.
+    let scored_mask: Option<Vec<bool>> = config.replies.then(|| {
+        let mut mask = vec![false; train.tokens.len()];
+        for d in 0..train.starts.len() {
+            let at = train.starts[d] as usize;
+            let doc = train.doc(d);
+            mask[at..at + doc.len()].copy_from_slice(&crate::assist::reply_mask(doc, &tok.vocab));
+        }
+        mask
+    });
     let dev_w = windows(&dev_split, config.seq, config.eval_docs);
     if train_w.is_empty() || dev_w.is_empty() {
         return Err("empty corpus split".into());
@@ -348,9 +366,28 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 train.doc(d as usize)[s as usize..s as usize + l as usize].iter().map(|&t| t as usize).collect()
             })
             .collect();
+        // Transitions in the batch (throughput counts every one, scored or not).
         let scored: usize = rows.iter().map(|r| r.len() - 1).sum();
-        let refs: Vec<(&[usize], usize)> = rows.iter().map(|r| (r.as_slice(), 1)).collect();
-        let b = batch(&refs, 1.0 / scored as f32, &dev);
+        let b = match &scored_mask {
+            None => {
+                let refs: Vec<(&[usize], usize)> = rows.iter().map(|r| (r.as_slice(), 1)).collect();
+                batch(&refs, 1.0 / scored as f32, &dev)
+            }
+            Some(mask) => {
+                // Target p + 1 of a window starting at s is token s + p + 1 of its document.
+                let flags: Vec<&[bool]> = order[at..at + config.batch]
+                    .iter()
+                    .map(|&w| {
+                        let (d, s, l) = train_w[w as usize];
+                        let g = train.starts[d as usize] as usize + s as usize;
+                        &mask[g + 1..g + l as usize]
+                    })
+                    .collect();
+                let replies = flags.iter().map(|f| f.iter().filter(|&&x| x).count()).sum::<usize>().max(1);
+                let refs: Vec<(&[usize], &[bool])> = rows.iter().map(Vec::as_slice).zip(flags).collect();
+                crate::batch_masked(&refs, 1.0 / replies as f32, &dev)
+            }
+        };
         let loss = crate::loss_of(&flat, shape, &b, &rope);
         let grads = loss.backward();
         let g: Vec<Tensor<1>> = flat.iter().map(|p| p.grad(&grads).unwrap()).collect();
@@ -517,9 +554,12 @@ mod tests {
             wd: 0.01,
             eval_every: 20,
             eval_docs: 2000,
+            replies: false,
         };
-        assert!(!c.line().contains("shape="));
+        assert!(!c.line().contains("shape=") && !c.line().contains("loss="));
         c.shape = Shape::parse("128,344,6,8,2", 512).unwrap();
         assert!(c.line().ends_with(" shape=128,344,6,8,2,512,512"));
+        c.replies = true;
+        assert!(c.line().ends_with(" shape=128,344,6,8,2,512,512 loss=replies"));
     }
 }

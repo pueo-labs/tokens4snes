@@ -93,6 +93,26 @@ pub(crate) fn batch(rows: &[(&[usize], usize)], norm: f32, device: &Device) -> B
     }
 }
 
+/// Like `batch`, with an explicit scored flag per target: row r position p
+/// predicts ids[p + 1] at weight `norm` when flags[p] is set, else 0.
+pub(crate) fn batch_masked(rows: &[(&[usize], &[bool])], norm: f32, device: &Device) -> Batch {
+    let t = rows.iter().map(|r| r.0.len() - 1).max().unwrap();
+    let (mut tok, mut tgt, mut w) = (Vec::new(), Vec::new(), Vec::new());
+    for (ids, flags) in rows {
+        for p in 0..t {
+            tok.push(*ids.get(p).unwrap_or(&0) as i32);
+            tgt.push(*ids.get(p + 1).unwrap_or(&0) as i32);
+            w.push(if flags.get(p).copied().unwrap_or(false) { norm } else { 0.0 });
+        }
+    }
+    let b = rows.len();
+    Batch {
+        tokens: Tensor::from_data(TensorData::new(tok, [b, t]), device),
+        targets: Tensor::from_data(TensorData::new(tgt, [b * t]), device),
+        weights: Tensor::from_data(TensorData::new(w, [b * t]), device),
+    }
+}
+
 pub(crate) fn loss_of(flat: &[Flat], shape: Shape, b: &Batch, rope: &Rope) -> Tensor<1> {
     let logits = model::forward(&Params::view(flat, shape), b.tokens.clone(), rope);
     model::loss(logits, b.targets.clone(), b.weights.clone())
@@ -309,6 +329,7 @@ fn main() {
         Some("assist-export") => assist::export(&args),
         Some("probe") => assist::probe(&args),
         Some("heldout") => assist::heldout(&args),
+        Some("assist-teach") => assist::teach(&args),
         Some("text-export") => assist::text_export(&args),
         Some("planner") => planner::run(&args),
         Some("g2p") => g2p::run(&args),

@@ -55,9 +55,13 @@ pub fn export(args: &[String]) -> Result<String, String> {
     }
     let tok = tokenizer(args)?;
     let threads = std::thread::available_parallelism().map_or(8, |n| n.get());
+    // Conversations refused only for length, as rewrite candidates for `assist-teach`.
+    let too_long = flag(args, "--too-long");
+    let mut candidates = String::new();
     let mut text = String::new();
     let mut report = String::new();
     for src in sources {
+        let tag = std::path::Path::new(src).file_stem().map_or("source".into(), |s| s.to_string_lossy().to_string());
         // Parquet rows (a `messages` column) are read as JSON lines too.
         let mut lines: Box<dyn Iterator<Item = std::io::Result<String>>> = if src.ends_with(".parquet") {
             use parquet::file::reader::{FileReader, SerializedFileReader};
@@ -85,17 +89,30 @@ pub fn export(args: &[String]) -> Result<String, String> {
             }
             read += batch.len();
             let chunk = batch.len().div_ceil(threads).max(1);
-            let done: Vec<Vec<Result<(String, usize), Reject>>> = std::thread::scope(|s| {
+            type Converted = (Result<(String, usize), Reject>, Option<(String, String)>);
+            let want = too_long.is_some();
+            let done: Vec<Vec<Converted>> = std::thread::scope(|s| {
                 let hs: Vec<_> = batch
                     .chunks(chunk)
                     .map(|part| {
                         let tok = &tok;
-                        s.spawn(move || part.iter().map(|l| convert(l, tok, max_tokens)).collect())
+                        s.spawn(move || {
+                            part.iter()
+                                .map(|l| {
+                                    let r = convert(l, tok, max_tokens);
+                                    let c = (want && r == Err(Reject::TooLong)).then(|| candidate(l)).flatten();
+                                    (r, c)
+                                })
+                                .collect()
+                        })
                     })
                     .collect();
                 hs.into_iter().map(|h| h.join().unwrap()).collect()
             });
-            for r in done.into_iter().flatten() {
+            for (r, c) in done.into_iter().flatten() {
+                if let Some((user, answer)) = c {
+                    writeln!(candidates, "{tag}\t{}\t{}", crate::teach::escape(&user), crate::teach::escape(&answer)).unwrap();
+                }
                 match r {
                     Ok((doc, n)) => {
                         text.push_str(&doc);
@@ -117,7 +134,193 @@ pub fn export(args: &[String]) -> Result<String, String> {
         report.push('\n');
     }
     crate::write_new(&out, text.as_bytes())?;
+    if let Some(path) = too_long {
+        writeln!(report, "{} rewrite candidates in {path}", candidates.lines().count()).unwrap();
+        crate::write_new(&path, candidates.as_bytes())?;
+    }
     Ok(report)
+}
+
+/// The first exchange of a conversation as a rewrite candidate: a short
+/// English question (at most 600 characters) and a direct answer (no tool
+/// call) that shows as plain text but is too long for the console.
+pub fn candidate(line: &str) -> Option<(String, String)> {
+    let v: Value = serde_json::from_str(line).ok()?;
+    let msgs = v.get("messages")?.as_array()?;
+    let u = msgs.iter().position(|m| m.get("role").and_then(Value::as_str) == Some("user"))?;
+    let user = plain(msgs[u].get("content")?.as_str()?).ok()?;
+    let next = msgs.get(u + 1)?;
+    if next.get("role").and_then(Value::as_str) != Some("assistant")
+        || next.get("tool_calls").and_then(Value::as_array).is_some_and(|c| !c.is_empty())
+    {
+        return None;
+    }
+    let answer = plain(next.get("content")?.as_str()?).ok()?;
+    let fits = !user.is_empty() && user.len() <= 600 && !answer.is_empty() && answer.len() <= 6000;
+    (fits && english(&user) && english(&answer)).then_some((user, answer))
+}
+
+const TEACH_PROMPT: &str = "You are writing training data for a tiny assistant that runs on a 1990s game console. \
+Its replies must be short plain text.\n\n\
+Rewrite the ASSISTANT ANSWER below so that it still answers the USER, in at most three short sentences \
+and under 350 characters. Keep the most important facts, names and numbers exactly as they are. \
+Do not add any fact that is not in the answer. Plain ASCII only: no Markdown, lists, headings or emoji. \
+Reply with the rewritten answer and nothing else.\n\nUSER: {user}\n\nASSISTANT ANSWER: {answer}";
+
+/// Grounded rewrites by the local teacher: `assist-teach --candidates c.tsv
+/// --out DIR --count N [--start 0] [--parallel 16] [--server 127.0.0.1:1234]
+/// [--temperature 0.3]`. Each candidate's reference answer is compressed to
+/// console length; only rewrites that pass the same checks as `assist-export`
+/// and fit `--max-doc-tokens` (256) are kept. Resumable, like `teach`.
+/// `assist-teach --export FILE --runs DIR...` writes the kept conversations.
+pub fn teach(args: &[String]) -> Result<String, String> {
+    use crate::teach::{Server, done_indices, escape, unescape};
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{Arc, Mutex};
+    if let Some(out) = flag(args, "--export") {
+        let runs: Vec<&String> =
+            args.iter().skip_while(|a| *a != "--runs").skip(1).take_while(|a| !a.starts_with("--")).collect();
+        let mut text = String::new();
+        let mut n = 0;
+        for r in runs {
+            let raw = std::fs::read_to_string(std::path::Path::new(r).join("gen.tsv")).map_err(|e| format!("{r}: {e}"))?;
+            for line in raw.lines() {
+                if let Some(doc) = line.splitn(3, '\t').nth(2) {
+                    text.push_str(&unescape(doc));
+                    text.push_str("\n<|endoftext|>\n");
+                    n += 1;
+                }
+            }
+        }
+        crate::write_new(&out, text.as_bytes())?;
+        return Ok(format!("{n} conversations to {out}"));
+    }
+    let out = std::path::PathBuf::from(flag(args, "--out").ok_or("--out <dir> is required")?);
+    let host = flag(args, "--server").unwrap_or("127.0.0.1:1234".into());
+    let ip = host.rsplit_once(':').map(|(h, _)| h).unwrap_or(&host);
+    if !matches!(ip, "127.0.0.1" | "localhost" | "[::1]") {
+        return Err("the teacher server must be on loopback; no remote services".into());
+    }
+    let cand_path = flag(args, "--candidates").ok_or("--candidates <file.tsv> is required")?;
+    let raw = std::fs::read_to_string(&cand_path).map_err(|e| format!("read {cand_path}: {e}"))?;
+    let cands: Vec<(String, String)> = raw
+        .lines()
+        .filter_map(|l| {
+            let mut f = l.split('\t').skip(1);
+            Some((unescape(f.next()?), unescape(f.next()?)))
+        })
+        .collect();
+    let num = |name: &str, d: u64| flag(args, name).map_or(Ok(d), |v| v.parse().map_err(|_| format!("bad {name}")));
+    let start = num("--start", 0)?;
+    let count = num("--count", cands.len() as u64)?;
+    let parallel = num("--parallel", 16)? as usize;
+    let max_doc = num("--max-doc-tokens", 256)? as usize;
+    let srv = Arc::new(Server {
+        host,
+        model: flag(args, "--model").unwrap_or("default".into()),
+        temperature: flag(args, "--temperature").unwrap_or("0.3".into()).parse().map_err(|_| "bad --temperature")?,
+        top_p: flag(args, "--top-p").unwrap_or("0.95".into()).parse().map_err(|_| "bad --top-p")?,
+        max_tokens: num("--max-tokens", 300)? as u32,
+    });
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    let man = format!(
+        "candidates\t{}\nprompt_sha256\t{}\ntemperature\t{}\ntop_p\t{}\nmax_tokens\t{}\nmax_doc_tokens\t{max_doc}\nmodel\t{}\n",
+        crate::ckpt::sha256_hex(raw.as_bytes()),
+        crate::ckpt::sha256_hex(TEACH_PROMPT.as_bytes()),
+        srv.temperature,
+        srv.top_p,
+        srv.max_tokens,
+        srv.model
+    );
+    let man_path = out.join("manifest.tsv");
+    match std::fs::read_to_string(&man_path) {
+        Ok(old) if old != man => return Err(format!("{} differs from this run's settings; use a new --out", man_path.display())),
+        Ok(_) => {}
+        Err(_) => std::fs::write(&man_path, &man).map_err(|e| e.to_string())?,
+    }
+    let (gen_path, rej_path) = (out.join("gen.tsv"), out.join("rejects.tsv"));
+    let mut skip = done_indices(&gen_path);
+    skip.extend(done_indices(&rej_path));
+    let end = (start + count).min(cands.len() as u64);
+    let todo: Arc<Vec<u64>> = Arc::new((start..end).filter(|i| !skip.contains(i)).collect());
+    let total = todo.len();
+    let open = |p: &std::path::Path| {
+        std::fs::OpenOptions::new().create(true).append(true).open(p).map_err(|e| e.to_string())
+    };
+    let keep = Arc::new(Mutex::new(open(&gen_path)?));
+    let rej = Arc::new(Mutex::new(open(&rej_path)?));
+    let next = Arc::new(AtomicU64::new(0));
+    let stats = Arc::new(Mutex::new((0u64, 0u64)));
+    let tok = Arc::new(tokenizer(args)?);
+    let cands = Arc::new(cands);
+    let t0 = std::time::Instant::now();
+    let mut handles = Vec::new();
+    for _ in 0..parallel.max(1) {
+        let (todo, next, keep, rej, stats, srv, tok, cands) =
+            (todo.clone(), next.clone(), keep.clone(), rej.clone(), stats.clone(), srv.clone(), tok.clone(), cands.clone());
+        handles.push(std::thread::spawn(move || -> Result<(), String> {
+            loop {
+                let k = next.fetch_add(1, Ordering::SeqCst) as usize;
+                let Some(&index) = todo.get(k) else { return Ok(()) };
+                let (user, answer) = &cands[index as usize];
+                let prompt = TEACH_PROMPT.replace("{user}", user).replace("{answer}", answer);
+                let mut attempt = 0;
+                let result = loop {
+                    match srv.complete(&prompt, index) {
+                        Err(e) if e != "length" && attempt < 5 => {
+                            attempt += 1;
+                            eprintln!("index {index}: {e}; retry {attempt}");
+                            std::thread::sleep(std::time::Duration::from_secs(5 * attempt));
+                        }
+                        other => break other,
+                    }
+                };
+                let checked = match result {
+                    Ok((raw, _)) => rewrite_ok(user, &raw, &tok, max_doc).map_err(|why| (why, raw)),
+                    Err(e) if e == "length" => Err(("length".to_string(), String::new())),
+                    Err(e) => return Err(format!("index {index}: {e}")),
+                };
+                let (row, sink, ok) = match checked {
+                    Ok(doc) => {
+                        let digest = crate::ckpt::sha256_hex(doc.as_bytes());
+                        (format!("{index}\t{digest}\t{}\n", escape(&doc)), &keep, true)
+                    }
+                    Err((why, raw)) => (format!("{index}\t{why}\t{}\n", escape(&raw)), &rej, false),
+                };
+                sink.lock().unwrap().write_all(row.as_bytes()).map_err(|e| e.to_string())?;
+                let mut s = stats.lock().unwrap();
+                if ok { s.0 += 1 } else { s.1 += 1 }
+                let n = s.0 + s.1;
+                if n % 200 == 0 || n as usize == total {
+                    eprintln!("{n}/{total} kept {} rejected {} | {:.2}/s", s.0, s.1, n as f64 / t0.elapsed().as_secs_f64());
+                }
+            }
+        }));
+    }
+    for h in handles {
+        h.join().map_err(|_| "worker panicked")??;
+    }
+    let s = stats.lock().unwrap();
+    Ok(format!("{}: kept {} rejected {} in {:.0}s", out.display(), s.0, s.1, t0.elapsed().as_secs_f64()))
+}
+
+/// A teacher rewrite as one console exchange, or why it was refused.
+pub fn rewrite_ok(user: &str, raw: &str, tok: &Tokenizer, max_doc: usize) -> Result<String, String> {
+    let a = raw.trim().trim_matches('"').trim();
+    let a = a.strip_prefix("ASSISTANT ANSWER:").or_else(|| a.strip_prefix("Bot:")).unwrap_or(a).trim();
+    let a = plain(a).map_err(|r| format!("{r:?}"))?;
+    if a.is_empty() || a.len() > 420 {
+        return Err("length".into());
+    }
+    if !english(&a) {
+        return Err("NotEnglish".into());
+    }
+    let doc = format!("User: {user}\nBot: {a}");
+    if tok.encode(&doc, true, true).len() > max_doc {
+        return Err("TooLong".into());
+    }
+    Ok(doc)
 }
 
 /// Pretraining text: `text-export --out FILE [--max-bytes N] [--min-bytes 200]
@@ -649,6 +852,53 @@ fn f1(said: &str, want: &str) -> f64 {
     2.0 * p * r / (p + r)
 }
 
+/// Which tokens of a document are the model's own turn, for `--loss-on
+/// replies`: flag i is set when token i (as a target) lies in a `Bot:` or
+/// `Call:` line, its label and closing newline included, or is the EOS after
+/// one. A document with no `User:` line is plain text and keeps every token.
+pub fn reply_mask(ids: &[u16], vocab: &[Vec<u8>]) -> Vec<bool> {
+    // Decoded bytes and the byte offset where each token starts.
+    let mut text = Vec::new();
+    let mut at = Vec::with_capacity(ids.len());
+    for (i, &id) in ids.iter().enumerate() {
+        at.push(text.len());
+        if id < 3 {
+            continue;
+        }
+        let p = &vocab[id as usize];
+        if p.len() == 6 && p.starts_with(b"<0x") && p.ends_with(b">") {
+            if let Some(b) = std::str::from_utf8(&p[3..5]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                text.push(b);
+            }
+            continue;
+        }
+        let strip = i > 0 && ids[i - 1] == 1 && p.starts_with(b" ");
+        text.extend_from_slice(&p[usize::from(strip)..]);
+    }
+    let starts_with = |i: usize, s: &[u8]| text.get(i..i + s.len()) == Some(s);
+    if !(starts_with(0, b"User: ") || starts_with(0, b"System: ")) {
+        return vec![true; ids.len()];
+    }
+    // Byte i is in a reply when its line opened with Bot: or Call:.
+    let mut reply = vec![false; text.len()];
+    let mut on = false;
+    for i in 0..text.len() {
+        if i == 0 || text[i - 1] == b'\n' {
+            if starts_with(i, b"Bot: ") || starts_with(i, b"Call: ") {
+                on = true;
+            } else if [&b"User: "[..], b"Result: ", b"System: "].iter().any(|s| starts_with(i, s)) {
+                on = false;
+            }
+        }
+        reply[i] = on;
+    }
+    let mut mask = vec![false; ids.len()];
+    for i in 1..ids.len() {
+        mask[i] = if ids[i] == 2 { mask[i - 1] } else { reply.get(at[i]).copied().unwrap_or(false) };
+    }
+    mask
+}
+
 /// Greedy decode of one reply; true when it stopped as the runtime would.
 fn greedy(
     p: &crate::model::Params,
@@ -761,6 +1011,51 @@ mod tests {
         assert_eq!(call(&c).unwrap(), "calc(expr=12*7)");
         assert_eq!(result("{ \"value\" : 84 }").unwrap(), "{\"value\":84}");
         assert_eq!(result("line one\n  line two").unwrap(), "line one line two");
+    }
+
+    #[test]
+    fn candidates_take_the_first_direct_answer() {
+        let long = "The sky looks blue because the air scatters blue light more than red light. ".repeat(30);
+        let line = format!(r#"{{"messages":[{{"role":"system","content":""}},{{"role":"user","content":"Why is the sky blue?"}},{{"role":"assistant","content":"{long}"}}]}}"#);
+        let (u, a) = candidate(&line).unwrap();
+        assert_eq!(u, "Why is the sky blue?");
+        assert_eq!(a, long.trim());
+        let tool = r#"{"messages":[{"role":"user","content":"Time?"},{"role":"assistant","content":"","tool_calls":[{"id":"a","type":"function","function":{"name":"clock","arguments":"{}"}}]}]}"#;
+        assert!(candidate(tool).is_none());
+    }
+
+    #[test]
+    fn rewrites_are_checked_like_exports() {
+        let Ok(raw) = std::fs::read("../../models/tok512.bin") else { return };
+        let tok = Tokenizer::from_bytes(&raw).unwrap();
+        let q = "Why is the sky blue?";
+        assert_eq!(
+            rewrite_ok(q, "\"Sunlight scatters off air molecules, and blue light scatters the most.\"", &tok, 256).unwrap(),
+            "User: Why is the sky blue?\nBot: Sunlight scatters off air molecules, and blue light scatters the most."
+        );
+        assert_eq!(rewrite_ok(q, "```x```", &tok, 256), Err("Code".into()));
+        assert_eq!(rewrite_ok(q, &"a ".repeat(300), &tok, 256), Err("length".into()));
+    }
+
+    /// The reply mask scores Bot and Call turns and the EOS after them only.
+    #[test]
+    fn reply_mask_scores_only_the_model_turns() {
+        let Ok(raw) = std::fs::read("../../models/tok512.bin") else { return };
+        let tok = Tokenizer::from_bytes(&raw).unwrap();
+        let doc = "User: hi\nBot: hello\nUser: add 2 and 3\nCall: add(a=2, b=3)\nResult: 5\nBot: It is 5.";
+        let ids = tok.encode(doc, true, true);
+        let mask = reply_mask(&ids, &tok.vocab);
+        let mut kept = Vec::new();
+        for (i, &m) in mask.iter().enumerate() {
+            if m && ids[i] > 2 {
+                kept.extend_from_slice(&piece_bytes(&tok, ids[i]));
+            }
+        }
+        let kept = String::from_utf8_lossy(&kept).replace("\n", "|");
+        assert!(kept.contains("Bot: hello|") && kept.contains("Call: add(a=2, b=3)|") && kept.contains("Bot: It is 5."), "{kept}");
+        assert!(!kept.contains("User") && !kept.contains("Result") && !kept.contains("hi|"), "{kept}");
+        assert!(mask[ids.len() - 1], "EOS after the last answer is scored");
+        assert!(reply_mask(&tok.encode("Plain text.", true, true), &tok.vocab).iter().all(|&m| m));
     }
 
     /// Whole conversions with the pinned tokenizer; returns early when the
