@@ -94,6 +94,8 @@ tokens4snes-train train --backend cuda --corpus corpora/qwen4 --run runs/student
 
 `--init parent` starts from `stories260K`; `--init scratch` starts from random weights. Each evaluation writes a checkpoint and a line in `log.tsv` with dev nats and bits per byte. A run paused and resumed reproduces the same checkpoints byte for byte. The validation run above took 5.5 minutes on the 4090 while the teacher was also running, and dev bits per byte on the Qwen4 text fell from 1.48 to 1.41.
 
+To train a different size, give scratch runs a shape: `--init scratch --shape DIM,HIDDEN,LAYERS,HEADS,KV_HEADS`, for example `--shape 128,344,6,8,2` for about 1.1 M parameters. Context defaults to 512 (`--context N` changes it) and `--seq` must not exceed it. The vocabulary stays 512 because the pinned tok512 tokenizer is used, and any other vocabulary is refused. `--init parent` always keeps the parent's shape, so `--shape` with `--init parent` is an error. `sample`, `score` and `bench --shape` accept any shape. Non-stock shapes are host-only for now: the cartridge converter still accepts only the stock `stories260K` shape.
+
 ## 6. Read what it writes
 
 ```sh
