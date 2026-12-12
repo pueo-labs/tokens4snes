@@ -82,6 +82,19 @@ impl Tokenizer {
         Ok(Self { vocab, scores, piece, merge })
     }
 
+    /// Text bytes of IDs: byte-fallback IDs 3..=258 give their byte, the
+    /// rest give their piece. The leading space piece is kept.
+    pub fn decode(&self, ids: &[u16]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for &id in ids {
+            match id {
+                3..=258 => out.push((id - 3) as u8),
+                _ => out.extend_from_slice(&self.vocab[id as usize]),
+            }
+        }
+        out
+    }
+
     fn push(&self, heap: &mut BinaryHeap<Candidate>, left: usize, a: u16, b: u16) {
         if let Some(&id) = self.merge.get(&(a, b)) {
             heap.push(Candidate { score: self.scores[id as usize], left, a, b });
