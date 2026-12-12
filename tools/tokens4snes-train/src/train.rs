@@ -1,4 +1,6 @@
-//! AdamW training of the stock shape on a prepared corpus, with resume.
+//! AdamW training of any supported shape on a prepared corpus, with resume.
+//! `--init parent` keeps the parent's shape; `--init scratch --shape
+//! DIM,HIDDEN,LAYERS,HEADS,KV_HEADS [--context N]` starts a new one.
 //!
 //! Schedule and optimizer follow the #39 recipe: AdamW betas 0.9/0.95,
 //! epsilon 1e-8, weight decay on matrices only, global gradient clip 1.0,
@@ -7,7 +9,7 @@
 //! Every `--eval-every` updates it scores the dev split, appends a log row,
 //! exports a cartridge-format checkpoint and saves resumable state.
 
-use crate::ckpt::{self, Checkpoint, sha256_hex};
+use crate::ckpt::{Checkpoint, Shape, TRAINABLE_FAMILIES, sha256_hex};
 use crate::corpus::Split;
 use crate::model::{self, Flat, IS_MATRIX, Params, Rope};
 use crate::{batch, device, flag, write_new};
@@ -20,6 +22,7 @@ struct Config {
     corpus: PathBuf,
     corpus_sha: String,
     init: String,
+    shape: Shape,
     seed: u64,
     steps: usize,
     batch: usize,
@@ -32,10 +35,12 @@ struct Config {
 
 impl Config {
     fn line(&self) -> String {
-        format!(
+        let line = format!(
             "T4SADAMW1 corpus={} init={} seed={} steps={} batch={} seq={} lr={} wd={} beta1=0.9 beta2=0.95 eps=1e-8 clip=1 warmup=0.05 floor=0.1 eval_every={} eval_docs={}",
             self.corpus_sha, self.init, self.seed, self.steps, self.batch, self.seq, self.lr, self.wd, self.eval_every, self.eval_docs
-        )
+        );
+        // The stock line is unchanged so that earlier runs still resume.
+        if self.shape == Shape::STOCK { line } else { format!("{line} shape={}", self.shape.label()) }
     }
 
     fn lr_at(&self, step: usize) -> f64 {
@@ -100,20 +105,20 @@ fn piece_bytes(vocab: &[Vec<u8>], prev: u16, tok: u16) -> usize {
     p.len() - usize::from(prev == 1 && p.starts_with(b" "))
 }
 
-fn init_scratch(parent: &Checkpoint, seed: u64) -> Vec<Vec<f32>> {
+/// Seeded random weights for `shape`: gains 1, matrices normal(0, 0.02).
+pub(crate) fn init_scratch(shape: &Shape, seed: u64) -> Vec<Vec<f32>> {
     let mut rng = Rng(seed ^ 0x9e37_79b9_7f4a_7c15);
-    let residual = 0.02 / (2.0 * ckpt::LAYERS as f64).sqrt();
-    parent
-        .families()
+    let residual = 0.02 / (2.0 * shape.layers as f64).sqrt();
+    shape.families()[..TRAINABLE_FAMILIES]
         .iter()
         .enumerate()
-        .map(|(i, f)| {
+        .map(|(i, &(_, n))| {
             if !IS_MATRIX[i] {
-                return vec![1.0; f.len()];
+                return vec![1.0; n];
             }
             // wo (5) and w2 (8) feed the residual stream, scaled as in llama2.c.
             let std = if i == 5 || i == 8 { residual } else { 0.02 };
-            (0..f.len()).map(|_| (rng.normal() * std) as f32).collect()
+            (0..n).map(|_| (rng.normal() * std) as f32).collect()
         })
         .collect()
 }
@@ -141,7 +146,7 @@ fn save_state(path: &Path, config: &str, s: &State) -> Result<(), String> {
     std::fs::rename(&tmp, path).map_err(|e| format!("publish {}: {e}", path.display()))
 }
 
-fn load_state(path: &Path, config: &str) -> Result<State, String> {
+fn load_state(path: &Path, config: &str, shape: &Shape) -> Result<State, String> {
     let raw = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
     let (body, digest) = raw.split_at(raw.len().checked_sub(64).ok_or("state truncated")?);
     if sha256_hex(body).as_bytes() != digest {
@@ -162,11 +167,12 @@ fn load_state(path: &Path, config: &str) -> Result<State, String> {
         .and_then(|v| v.parse().ok())
         .ok_or("state step")?;
     let mut floats = rest[second + 1..].as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b));
+    let families = shape.families();
     let mut group = || -> Vec<Vec<f32>> {
-        ckpt::FAMILIES[..11].iter().map(|&(_, n)| floats.by_ref().take(n).collect()).collect()
+        families[..TRAINABLE_FAMILIES].iter().map(|&(_, n)| floats.by_ref().take(n).collect()).collect()
     };
     let (params, m, v) = (group(), group(), group());
-    if floats.next().is_some() || v.iter().zip(&ckpt::FAMILIES).any(|(f, &(_, n))| f.len() != n) {
+    if floats.next().is_some() || v.iter().zip(&families).any(|(f, &(_, n))| f.len() != n) {
         return Err("state size mismatch".into());
     }
     Ok(State { step, params, m, v })
@@ -177,8 +183,10 @@ fn upload(v: &[Vec<f32>], dev: &burn::tensor::Device) -> Vec<Tensor<1>> {
 }
 
 /// Score windows of the dev split: (nats, scored tokens, decoded bytes).
+#[allow(clippy::too_many_arguments)]
 fn evaluate(
     flat: &[Flat],
+    shape: Shape,
     dev_split: &Split,
     wins: &[(u32, u32, u16)],
     vocab: &[Vec<u8>],
@@ -189,7 +197,7 @@ fn evaluate(
     // Score without building a graph: plain tensors on the base device.
     let inner: Vec<Flat> = flat.iter().map(|t| t.clone().inner()).collect();
     let infer = device.clone().without_autodiff();
-    let rope = Rope::new(seq, &infer);
+    let rope = Rope::new(seq, &shape, &infer);
     let (mut nats, mut count, mut bytes) = (0.0, 0, 0);
     for chunk in wins.chunks(rows) {
         let data: Vec<&[u16]> = chunk
@@ -199,7 +207,7 @@ fn evaluate(
         let owned: Vec<Vec<usize>> = data.iter().map(|w| w.iter().map(|&t| t as usize).collect()).collect();
         let refs: Vec<(&[usize], usize)> = owned.iter().map(|w| (w.as_slice(), 1)).collect();
         let b = batch(&refs, 1.0, &infer);
-        let logits = model::forward(&Params::view(&inner), b.tokens.clone(), &rope);
+        let logits = model::forward(&Params::view(&inner, shape), b.tokens.clone(), &rope);
         nats += model::loss(logits, b.targets, b.weights).into_scalar::<f32>() as f64;
         for w in &data {
             count += w.len() - 1;
@@ -207,6 +215,33 @@ fn evaluate(
         }
     }
     (nats, count, bytes)
+}
+
+/// The file a run writes into: the parent's header and RoPE block, or for
+/// `--init scratch --shape` a new header and generated RoPE block.
+fn template(args: &[String], init: &str) -> Result<Checkpoint, String> {
+    match (init, flag(args, "--shape")) {
+        ("parent", Some(_)) => {
+            Err("--shape applies only to --init scratch; --init parent keeps the parent's shape".into())
+        }
+        ("scratch", Some(text)) => {
+            if flag(args, "--parent").is_some() {
+                return Err("--parent and --shape conflict: a scratch run with --shape has no parent".into());
+            }
+            let context = match flag(args, "--context") {
+                Some(v) => v.parse().map_err(|_| "invalid --context")?,
+                None => 512,
+            };
+            Ok(Checkpoint::blank(Shape::parse(&text, context)?))
+        }
+        ("scratch" | "parent", None) => {
+            if flag(args, "--context").is_some() {
+                return Err("--context applies only with --shape".into());
+            }
+            crate::load_parent(args)
+        }
+        (other, _) => Err(format!("--init {other}: expected scratch or parent")),
+    }
 }
 
 pub fn run(args: &[String]) -> Result<String, String> {
@@ -217,10 +252,14 @@ pub fn run(args: &[String]) -> Result<String, String> {
     };
     let corpus = PathBuf::from(flag(args, "--corpus").ok_or("missing --corpus directory")?);
     let manifest = std::fs::read(corpus.join("manifest.tsv")).map_err(|e| format!("corpus manifest: {e}"))?;
+    let init = flag(args, "--init").unwrap_or("scratch".into());
+    let template = template(args, &init)?;
+    let shape = template.shape;
     let config = Config {
         corpus_sha: sha256_hex(&manifest),
         corpus,
-        init: flag(args, "--init").unwrap_or("scratch".into()),
+        init,
+        shape,
         seed: num("--seed", 1.0)? as u64,
         steps: num("--steps", 10_000.0)? as usize,
         batch: num("--batch", 256.0)? as usize,
@@ -230,14 +269,13 @@ pub fn run(args: &[String]) -> Result<String, String> {
         eval_every: num("--eval-every", 1000.0)? as usize,
         eval_docs: num("--eval-docs", 2000.0)? as usize,
     };
-    if !(2..=ckpt::CONTEXT).contains(&config.seq) {
-        return Err("--seq must be 2 to 512".into());
+    if !(2..=shape.context).contains(&config.seq) {
+        return Err(format!("--seq must be 2 to {} (the model context)", shape.context));
     }
     let line = config.line();
     let run_dir = PathBuf::from(flag(args, "--run").ok_or("missing --run directory")?);
     std::fs::create_dir_all(&run_dir).map_err(|e| e.to_string())?;
     let state_path = run_dir.join("state.t4s");
-    let parent = crate::load_parent(args)?;
     let tok = crate::corpus::tokenizer(args)?;
     let train = Split::read(&config.corpus, "train")?;
     let dev_split = Split::read(&config.corpus, "dev")?;
@@ -247,12 +285,11 @@ pub fn run(args: &[String]) -> Result<String, String> {
         return Err("empty corpus split".into());
     }
     let mut state = if state_path.exists() {
-        load_state(&state_path, &line)?
+        load_state(&state_path, &line, &shape)?
     } else {
         let params = match config.init.as_str() {
-            "scratch" => init_scratch(&parent, config.seed),
-            "parent" => parent.families(),
-            other => return Err(format!("--init {other}: expected scratch or parent")),
+            "scratch" => init_scratch(&shape, config.seed),
+            _ => template.families(),
         };
         let zeros: Vec<Vec<f32>> = params.iter().map(|f| vec![0.0; f.len()]).collect();
         std::fs::write(run_dir.join("config.txt"), format!("{line}\n")).map_err(|e| e.to_string())?;
@@ -267,7 +304,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
     let inner_dev = dev.clone().without_autodiff();
     let mut m = upload(&state.m, &inner_dev);
     let mut v = upload(&state.v, &inner_dev);
-    let rope = Rope::new(config.seq, &dev);
+    let rope = Rope::new(config.seq, &shape, &dev);
     // The window order for each epoch is a seeded shuffle, so a resumed run
     // sees the same batches as an uninterrupted one.
     let order_for = |epoch: usize| {
@@ -314,7 +351,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
         let scored: usize = rows.iter().map(|r| r.len() - 1).sum();
         let refs: Vec<(&[usize], usize)> = rows.iter().map(|r| (r.as_slice(), 1)).collect();
         let b = batch(&refs, 1.0 / scored as f32, &dev);
-        let loss = crate::loss_of(&flat, &b, &rope);
+        let loss = crate::loss_of(&flat, shape, &b, &rope);
         let grads = loss.backward();
         let g: Vec<Tensor<1>> = flat.iter().map(|p| p.grad(&grads).unwrap()).collect();
         let sq = g.iter().map(|x| x.clone().powf_scalar(2.0).sum()).reduce(|a, b| a + b).unwrap();
@@ -329,7 +366,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
         let lr = config.lr_at(step);
         let t = (step + 1) as i32;
         let (c1, c2) = (1.0 - 0.9f64.powi(t), 1.0 - 0.95f64.powi(t));
-        let mut next = Vec::with_capacity(11);
+        let mut next = Vec::with_capacity(TRAINABLE_FAMILIES);
         for (i, ((p, g), (mi, vi))) in flat.into_iter().zip(g).zip(m.iter_mut().zip(v.iter_mut())).enumerate() {
             let g = g * clip;
             *mi = mi.clone() * 0.9 + g.clone() * 0.1;
@@ -348,13 +385,14 @@ pub fn run(args: &[String]) -> Result<String, String> {
         seen += scored;
         window_tokens += scored;
         if state.step % config.eval_every == 0 || state.step == config.steps {
-            let (nats, count, bytes) = evaluate(&flat, &dev_split, &dev_w, &tok.vocab, config.batch, config.seq, &dev);
+            let (nats, count, bytes) =
+                evaluate(&flat, shape, &dev_split, &dev_w, &tok.vocab, config.batch, config.seq, &dev);
             let secs = clock.elapsed().as_secs_f64();
             let rate = window_tokens as f64 / secs;
             state.params = model::download(&flat);
             state.m = model::download(&m);
             state.v = model::download(&v);
-            let bin = parent.with_families(&state.params)?;
+            let bin = template.with_families(&state.params)?;
             let name = format!("step{:07}.bin", state.step);
             let bin_path = run_dir.join(&name);
             if !bin_path.exists() {
@@ -410,9 +448,12 @@ pub fn score(args: &[String]) -> Result<String, String> {
     for path in models {
         let raw = std::fs::read(path).map_err(|e| format!("read {path}: {e}"))?;
         let sha = sha256_hex(&raw);
-        let ckpt = crate::ckpt::Checkpoint::parse(raw)?;
+        let ckpt = Checkpoint::parse(raw)?;
+        if seq > ckpt.shape.context {
+            return Err(format!("{path}: --seq {seq} exceeds the model context {}", ckpt.shape.context));
+        }
         let flat = model::upload(&ckpt.families(), &dev).into_iter().map(|t| t.require_grad()).collect::<Vec<_>>();
-        let (nats, count, bytes) = evaluate(&flat, &dev_split, &wins, &tok.vocab, 64, seq, &dev);
+        let (nats, count, bytes) = evaluate(&flat, ckpt.shape, &dev_split, &wins, &tok.vocab, 64, seq, &dev);
         out.push_str(&format!(
             "{path}\tsha256 {sha}\tnats/token {:.5}\tfloat BPB {:.5}\n",
             nats / count as f64,
@@ -420,4 +461,65 @@ pub fn score(args: &[String]) -> Result<String, String> {
         ));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn parent_init_refuses_a_shape() {
+        let a = args(&["train", "--init", "parent", "--shape", "128,344,6,8,2"]);
+        let err = template(&a, "parent").err().unwrap();
+        assert!(err.contains("--shape"), "{err}");
+    }
+
+    #[test]
+    fn scratch_shape_builds_a_new_template() {
+        let a = args(&["train", "--init", "scratch", "--shape", "128,344,6,8,2", "--context", "256"]);
+        let t = template(&a, "scratch").unwrap();
+        assert_eq!(t.shape.header(), [128, 344, 6, 8, 2, 512, 256]);
+        let a = args(&["train", "--init", "scratch", "--shape", "128,344,6,8,2"]);
+        assert_eq!(template(&a, "scratch").unwrap().shape.context, 512);
+        let a = args(&["train", "--init", "scratch", "--shape", "128,344,6,8,2", "--parent", "x.bin"]);
+        assert!(template(&a, "scratch").is_err());
+        let a = args(&["train", "--init", "parent", "--context", "256"]);
+        assert!(template(&a, "parent").is_err());
+    }
+
+    #[test]
+    fn scratch_init_is_seeded_and_sized_by_shape() {
+        let s = Shape::parse("32,64,2,4,2", 64).unwrap();
+        let a = init_scratch(&s, 7);
+        assert_eq!(a, init_scratch(&s, 7));
+        assert_ne!(a, init_scratch(&s, 8));
+        let sizes: Vec<usize> = a.iter().map(Vec::len).collect();
+        let want: Vec<usize> = s.families()[..TRAINABLE_FAMILIES].iter().map(|f| f.1).collect();
+        assert_eq!(sizes, want);
+    }
+
+    #[test]
+    fn stock_config_line_is_unchanged() {
+        let mut c = Config {
+            corpus: PathBuf::new(),
+            corpus_sha: "x".into(),
+            init: "parent".into(),
+            shape: Shape::STOCK,
+            seed: 1,
+            steps: 20,
+            batch: 8,
+            seq: 64,
+            lr: 0.001,
+            wd: 0.01,
+            eval_every: 20,
+            eval_docs: 2000,
+        };
+        assert!(!c.line().contains("shape="));
+        c.shape = Shape::parse("128,344,6,8,2", 512).unwrap();
+        assert!(c.line().ends_with(" shape=128,344,6,8,2,512,512"));
+    }
 }

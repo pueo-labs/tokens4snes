@@ -1,14 +1,16 @@
-//! The stock stories260K forward pass as batched tensors. It follows the
+//! The llama2.c forward pass as batched tensors, for any supported shape. It follows the
 //! CLI's float reference (`ref_model::FloatTransformer`): RMSNorm with
 //! epsilon 1e-5, adjacent-pair RoPE with base 10000, grouped-query attention
-//! (two query heads per key/value head), SwiGLU and a tied classifier.
+//! (heads / kv_heads query heads per key/value head), SwiGLU and a tied
+//! classifier.
 //! Weights keep the file's row-major [out, in] layout.
 
-use crate::ckpt::{CONTEXT, DIM, HEAD, HEADS, HIDDEN, KV, KV_HEADS, LAYERS, VOCAB};
+use crate::ckpt::Shape;
 use burn::tensor::activation::{log_softmax, silu, softmax};
 use burn::tensor::{Bool, Device, Int, Tensor, TensorData};
 
 pub struct Params {
+    pub shape: Shape,
     pub emb: Tensor<2>,
     pub rms_att: Tensor<2>,
     pub wq: Tensor<3>,
@@ -22,21 +24,24 @@ pub struct Params {
     pub rms_final: Tensor<1>,
 }
 
-/// Shapes of the eleven families in file order.
+/// Tensor dimensions of the eleven families in file order.
 #[cfg(test)]
-pub const SHAPES: [&[usize]; 11] = [
-    &[VOCAB, DIM],
-    &[LAYERS, DIM],
-    &[LAYERS, DIM, DIM],
-    &[LAYERS, KV, DIM],
-    &[LAYERS, KV, DIM],
-    &[LAYERS, DIM, DIM],
-    &[LAYERS, DIM],
-    &[LAYERS, HIDDEN, DIM],
-    &[LAYERS, DIM, HIDDEN],
-    &[LAYERS, HIDDEN, DIM],
-    &[DIM],
-];
+pub fn family_dims(s: &Shape) -> [Vec<usize>; 11] {
+    let (v, d, h, l, kv) = (s.vocab, s.dim, s.hidden, s.layers, s.kv());
+    [
+        vec![v, d],
+        vec![l, d],
+        vec![l, d, d],
+        vec![l, kv, d],
+        vec![l, kv, d],
+        vec![l, d, d],
+        vec![l, d],
+        vec![l, h, d],
+        vec![l, d, h],
+        vec![l, h, d],
+        vec![d],
+    ]
+}
 
 /// Which families are matrices (weight decay applies) rather than gains.
 pub const IS_MATRIX: [bool; 11] =
@@ -57,19 +62,21 @@ pub fn download(flat: &[Flat]) -> Vec<Vec<f32>> {
 }
 
 impl Params {
-    pub fn view(flat: &[Flat]) -> Self {
+    pub fn view(flat: &[Flat], shape: Shape) -> Self {
         let s = |i: usize| flat[i].clone();
+        let (v, d, h, l, kv) = (shape.vocab, shape.dim, shape.hidden, shape.layers, shape.kv());
         Self {
-            emb: s(0).reshape([VOCAB, DIM]),
-            rms_att: s(1).reshape([LAYERS, DIM]),
-            wq: s(2).reshape([LAYERS, DIM, DIM]),
-            wk: s(3).reshape([LAYERS, KV, DIM]),
-            wv: s(4).reshape([LAYERS, KV, DIM]),
-            wo: s(5).reshape([LAYERS, DIM, DIM]),
-            rms_ffn: s(6).reshape([LAYERS, DIM]),
-            w1: s(7).reshape([LAYERS, HIDDEN, DIM]),
-            w2: s(8).reshape([LAYERS, DIM, HIDDEN]),
-            w3: s(9).reshape([LAYERS, HIDDEN, DIM]),
+            shape,
+            emb: s(0).reshape([v, d]),
+            rms_att: s(1).reshape([l, d]),
+            wq: s(2).reshape([l, d, d]),
+            wk: s(3).reshape([l, kv, d]),
+            wv: s(4).reshape([l, kv, d]),
+            wo: s(5).reshape([l, d, d]),
+            rms_ffn: s(6).reshape([l, d]),
+            w1: s(7).reshape([l, h, d]),
+            w2: s(8).reshape([l, d, h]),
+            w3: s(9).reshape([l, h, d]),
             rms_final: s(10),
         }
     }
@@ -89,22 +96,23 @@ fn rmsnorm(x: Tensor<2>, g: Tensor<2>) -> Tensor<2> {
     x * (ms + 1e-5).sqrt().recip() * g
 }
 
-/// cos and sin for adjacent-pair RoPE at positions 0..t, shape [t, DIM/2].
+/// cos and sin for adjacent-pair RoPE at positions 0..t, shape [t, dim/2].
 pub struct Rope {
     cos: Tensor<2>,
     sin: Tensor<2>,
 }
 
 impl Rope {
-    pub fn new(t: usize, device: &Device) -> Self {
-        assert!(t <= CONTEXT);
-        let half = DIM / 2;
+    pub fn new(t: usize, shape: &Shape, device: &Device) -> Self {
+        assert!(t <= shape.context);
+        let half = shape.dim / 2;
+        let head = shape.head();
         let mut c = Vec::with_capacity(t * half);
         let mut s = Vec::with_capacity(t * half);
         for pos in 0..t {
             for pair in 0..half {
-                let head_dim = (2 * pair) % HEAD;
-                let freq = 1.0_f64 / 10000.0_f64.powf(head_dim as f64 / HEAD as f64);
+                let head_dim = (2 * pair) % head;
+                let freq = 1.0_f64 / 10000.0_f64.powf(head_dim as f64 / head as f64);
                 let val = pos as f64 * freq;
                 c.push(val.cos() as f32);
                 s.push(val.sin() as f32);
@@ -116,7 +124,7 @@ impl Rope {
         }
     }
 
-    /// Rotate [b, t, width] where width is DIM (queries) or KV (keys).
+    /// Rotate [b, t, width] where width is dim (queries) or kv (keys).
     fn apply(&self, x: Tensor<3>) -> Tensor<3> {
         let [b, t, width] = x.dims();
         let half = width / 2;
@@ -131,39 +139,41 @@ impl Rope {
     }
 }
 
-/// Logits [b*t, VOCAB] for token IDs [b, t], every row starting at position 0.
+/// Logits [b*t, vocab] for token IDs [b, t], every row starting at position 0.
 pub fn forward(p: &Params, tokens: Tensor<2, Int>, rope: &Rope) -> Tensor<2> {
+    let s = p.shape;
+    let (dim, hidden, heads, kv_heads, head, kv) = (s.dim, s.hidden, s.heads, s.kv_heads, s.head(), s.kv());
     let [b, t] = tokens.dims();
     let n = b * t;
     let device = tokens.device();
     let mut x = p.emb.clone().select(0, tokens.reshape([n]));
-    let rep = HEADS / KV_HEADS;
-    let scale = 1.0 / (HEAD as f64).sqrt();
+    let rep = heads / kv_heads;
+    let scale = 1.0 / (head as f64).sqrt();
     // Burn's tril_mask is true outside the lower triangle: exactly the future keys.
     let future: Tensor<4, Bool> = Tensor::<2, Bool>::tril_mask([t, t], 0, &device).reshape([1, 1, t, t]);
-    for l in 0..LAYERS {
+    for l in 0..s.layers {
         let h = rmsnorm(x.clone(), gain(&p.rms_att, l));
-        let q = h.clone().matmul(layer(&p.wq, l, DIM, DIM)).reshape([b, t, DIM]);
-        let k = h.clone().matmul(layer(&p.wk, l, KV, DIM)).reshape([b, t, KV]);
-        let v = h.matmul(layer(&p.wv, l, KV, DIM));
-        let q = rope.apply(q).reshape([b, t, HEADS, HEAD]).swap_dims(1, 2);
-        let k = rope.apply(k).reshape([b, t, KV_HEADS, HEAD]).swap_dims(1, 2);
-        let v = v.reshape([b, t, KV_HEADS, HEAD]).swap_dims(1, 2);
+        let q = h.clone().matmul(layer(&p.wq, l, dim, dim)).reshape([b, t, dim]);
+        let k = h.clone().matmul(layer(&p.wk, l, kv, dim)).reshape([b, t, kv]);
+        let v = h.matmul(layer(&p.wv, l, kv, dim));
+        let q = rope.apply(q).reshape([b, t, heads, head]).swap_dims(1, 2);
+        let k = rope.apply(k).reshape([b, t, kv_heads, head]).swap_dims(1, 2);
+        let v = v.reshape([b, t, kv_heads, head]).swap_dims(1, 2);
         // Query head h reads key/value head h / rep.
         let widen = |m: Tensor<4>| {
-            m.unsqueeze_dim::<5>(2).repeat_dim(2, rep).reshape([b, HEADS, t, HEAD])
+            m.unsqueeze_dim::<5>(2).repeat_dim(2, rep).reshape([b, heads, t, head])
         };
         let (k, v) = (widen(k), widen(v));
         let scores = q.matmul(k.swap_dims(2, 3)) * scale;
-        let scores = scores.mask_fill(future.clone().expand([b, HEADS, t, t]), -1.0e9);
-        let att = softmax(scores, 3).matmul(v).swap_dims(1, 2).reshape([n, DIM]);
-        x = x + att.matmul(layer(&p.wo, l, DIM, DIM));
+        let scores = scores.mask_fill(future.clone().expand([b, heads, t, t]), -1.0e9);
+        let att = softmax(scores, 3).matmul(v).swap_dims(1, 2).reshape([n, dim]);
+        x = x + att.matmul(layer(&p.wo, l, dim, dim));
         let h = rmsnorm(x.clone(), gain(&p.rms_ffn, l));
-        let a = h.clone().matmul(layer(&p.w1, l, HIDDEN, DIM));
-        let g = h.matmul(layer(&p.w3, l, HIDDEN, DIM));
-        x = x + (silu(a) * g).matmul(layer(&p.w2, l, DIM, HIDDEN));
+        let a = h.clone().matmul(layer(&p.w1, l, hidden, dim));
+        let g = h.matmul(layer(&p.w3, l, hidden, dim));
+        x = x + (silu(a) * g).matmul(layer(&p.w2, l, dim, hidden));
     }
-    let xf = rmsnorm(x, p.rms_final.clone().reshape([1, DIM]));
+    let xf = rmsnorm(x, p.rms_final.clone().reshape([1, dim]));
     xf.matmul(p.emb.clone().transpose())
 }
 
@@ -177,10 +187,15 @@ pub fn loss(logits: Tensor<2>, targets: Tensor<1, Int>, weights: Tensor<1>) -> T
 
 #[cfg(test)]
 mod tests {
+    use crate::ckpt::Shape;
+
     #[test]
     fn shapes_match_the_checkpoint_families() {
-        for (shape, (name, n)) in super::SHAPES.iter().zip(crate::ckpt::FAMILIES.iter()) {
-            assert_eq!(shape.iter().product::<usize>(), *n, "{name}");
+        let other = Shape::parse("96,256,3,6,3", 128).unwrap();
+        for s in [Shape::STOCK, other] {
+            for (dims, (name, n)) in super::family_dims(&s).iter().zip(s.families().iter()) {
+                assert_eq!(dims.iter().product::<usize>(), *n, "{name}");
+            }
         }
     }
 }

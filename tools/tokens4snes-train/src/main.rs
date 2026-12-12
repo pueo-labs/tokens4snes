@@ -16,7 +16,7 @@ mod tok;
 mod train;
 
 use burn::tensor::{Device, Int, Tensor, TensorData};
-use ckpt::Checkpoint;
+use ckpt::{Checkpoint, Shape};
 use model::{Flat, Params, Rope};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -91,9 +91,22 @@ pub(crate) fn batch(rows: &[(&[usize], usize)], norm: f32, device: &Device) -> B
     }
 }
 
-pub(crate) fn loss_of(flat: &[Flat], b: &Batch, rope: &Rope) -> Tensor<1> {
-    let logits = model::forward(&Params::view(flat), b.tokens.clone(), rope);
+pub(crate) fn loss_of(flat: &[Flat], shape: Shape, b: &Batch, rope: &Rope) -> Tensor<1> {
+    let logits = model::forward(&Params::view(flat, shape), b.tokens.clone(), rope);
     model::loss(logits, b.targets.clone(), b.weights.clone())
+}
+
+/// The stories260K parent, for the fixtures that only hold for it.
+fn load_stock_parent(args: &[String], verb: &str) -> Result<Checkpoint, String> {
+    let parent = load_parent(args)?;
+    if parent.shape != Shape::STOCK {
+        return Err(format!(
+            "{verb} uses stories260K fixtures; parent shape {} is not the stock {}",
+            parent.shape.label(),
+            Shape::STOCK.label()
+        ));
+    }
+    Ok(parent)
 }
 
 fn leaves(families: &[Vec<f32>], device: &Device) -> Vec<Flat> {
@@ -107,12 +120,12 @@ fn leaves(families: &[Vec<f32>], device: &Device) -> Vec<Flat> {
 fn check(args: &[String]) -> Result<String, String> {
     let backend = flag(args, "--backend").unwrap_or(default_backend().into());
     let dev = device(&backend)?;
-    let parent = load_parent(args)?;
+    let parent = load_stock_parent(args, "check")?;
     let flat = leaves(&parent.families(), &dev);
     let ids = [1, 410, 447, 343, 269, 410, 447];
     let b = batch(&[(&ids, 3)], 0.25, &dev);
-    let rope = Rope::new(ids.len(), &dev);
-    let loss = loss_of(&flat, &b, &rope);
+    let rope = Rope::new(ids.len(), &parent.shape, &dev);
+    let loss = loss_of(&flat, parent.shape, &b, &rope);
     let value = loss.clone().into_scalar::<f32>() as f64;
     let grads = loss.backward();
     let g = |family: usize| -> Vec<f32> {
@@ -166,7 +179,8 @@ fn sgd_step(flat: Vec<Flat>, loss: Tensor<1>, lr: f64) -> Result<(Vec<Flat>, f64
 fn smoke(args: &[String]) -> Result<String, String> {
     let backend = flag(args, "--backend").unwrap_or(default_backend().into());
     let dev = device(&backend)?;
-    let parent = load_parent(args)?;
+    let parent = load_stock_parent(args, "smoke")?;
+    let shape = parent.shape;
     let rows: Vec<Vec<usize>> = [
         [1, 410, 447, 343], [1, 410, 269, 447], [1, 447, 343, 269], [1, 447, 410, 343],
         [1, 269, 447, 410], [1, 269, 343, 447], [1, 343, 410, 269], [1, 343, 269, 410],
@@ -174,17 +188,17 @@ fn smoke(args: &[String]) -> Result<String, String> {
     .iter()
     .map(|r| r.to_vec())
     .collect();
-    let rope = Rope::new(4, &dev);
+    let rope = Rope::new(4, &shape, &dev);
     let mut flat = leaves(&parent.families(), &dev);
     let start = Instant::now();
     for step in 0..100 {
         let b = batch(&[(&rows[step % 8], 3)], 1.0, &dev);
-        let loss = loss_of(&flat, &b, &rope);
+        let loss = loss_of(&flat, shape, &b, &rope);
         flat = sgd_step(flat, loss, 0.01)?.0;
     }
     let all: Vec<(&[usize], usize)> = rows.iter().map(|r| (r.as_slice(), 3)).collect();
     let b = batch(&all, 1.0 / 8.0, &dev);
-    let logits = model::forward(&Params::view(&flat), b.tokens.clone(), &rope);
+    let logits = model::forward(&Params::view(&flat, shape), b.tokens.clone(), &rope);
     let top: Vec<i64> = logits.clone().argmax(1).into_data().iter::<i64>().collect();
     let correct = (0..8).filter(|&r| top[r * 3 + 2] as usize == rows[r][3]).count();
     let final_loss = model::loss(logits, b.targets, b.weights).into_scalar::<f32>() as f64;
@@ -207,10 +221,21 @@ fn smoke(args: &[String]) -> Result<String, String> {
 
 /// Training throughput: full 64-token windows of synthetic IDs, forward,
 /// backward and one SGD step per batch. Reports scored tokens per second.
+/// `--shape DIM,HIDDEN,LAYERS,HEADS,KV_HEADS` times seeded random weights
+/// of that shape instead of the parent.
 fn bench(args: &[String]) -> Result<String, String> {
     let backend = flag(args, "--backend").unwrap_or(default_backend().into());
     let dev = device(&backend)?;
-    let parent = load_parent(args)?;
+    let (shape, families) = match flag(args, "--shape") {
+        Some(text) => {
+            let shape = Shape::parse(&text, 512)?;
+            (shape, train::init_scratch(&shape, 1))
+        }
+        None => {
+            let parent = load_parent(args)?;
+            (parent.shape, parent.families())
+        }
+    };
     let rows: usize = flag(args, "--batch").map_or(Ok(256), |v| v.parse()).map_err(|_| "--batch")?;
     let steps: usize = flag(args, "--steps").map_or(Ok(20), |v| v.parse()).map_err(|_| "--steps")?;
     let t = 64;
@@ -229,15 +254,15 @@ fn bench(args: &[String]) -> Result<String, String> {
         .collect();
     let refs: Vec<(&[usize], usize)> = ids.iter().map(|r| (r.as_slice(), 1)).collect();
     let b = batch(&refs, 1.0 / (rows * (t - 1)) as f32, &dev);
-    let rope = Rope::new(t - 1, &dev);
-    let mut flat = leaves(&parent.families(), &dev);
+    let rope = Rope::new(t - 1, &shape, &dev);
+    let mut flat = leaves(&families, &dev);
     // One warm-up step compiles and autotunes the kernels.
-    let warm = loss_of(&flat, &b, &rope);
+    let warm = loss_of(&flat, shape, &b, &rope);
     flat = sgd_step(flat, warm, 0.0)?.0;
     let start = Instant::now();
     let mut last = 0.0;
     for _ in 0..steps {
-        let loss = loss_of(&flat, &b, &rope);
+        let loss = loss_of(&flat, shape, &b, &rope);
         let (next, norm) = sgd_step(flat, loss, 0.0)?;
         flat = next;
         last = norm;
@@ -245,7 +270,9 @@ fn bench(args: &[String]) -> Result<String, String> {
     let s = start.elapsed().as_secs_f64();
     let tokens = (steps * rows * (t - 1)) as f64;
     Ok(format!(
-        "backend {backend}: batch {rows}x{t}, {steps} steps in {s:.3}s, {:.0} scored tokens/s, {:.1} ms/step (grad norm {last:.4})",
+        "backend {backend}: shape {}, {} trainable, batch {rows}x{t}, {steps} steps in {s:.3}s, {:.0} scored tokens/s, {:.1} ms/step (grad norm {last:.4})",
+        shape.label(),
+        shape.trainable(),
         tokens / s,
         1000.0 * s / steps as f64
     ))
@@ -304,20 +331,20 @@ fn sample(args: &[String]) -> Result<String, String> {
     let ckpt = Checkpoint::parse(std::fs::read(&path).map_err(|e| format!("read {path}: {e}"))?)?;
     let tok = corpus::tokenizer(args)?;
     let prompt = flag(args, "--prompt").unwrap_or_default();
-    let max: usize = flag(args, "--tokens").and_then(|v| v.parse().ok()).unwrap_or(200).min(ckpt::CONTEXT - 1);
+    let max: usize = flag(args, "--tokens").and_then(|v| v.parse().ok()).unwrap_or(200).min(ckpt.shape.context - 1);
     let temp: f64 = flag(args, "--temperature").and_then(|v| v.parse().ok()).unwrap_or(0.8);
     let count: usize = flag(args, "--count").and_then(|v| v.parse().ok()).unwrap_or(3);
     let mut state: u64 = flag(args, "--seed").and_then(|v| v.parse().ok()).unwrap_or(1) | 1;
     let flat = model::upload(&ckpt.families(), &dev);
-    let p = Params::view(&flat);
+    let p = Params::view(&flat, ckpt.shape);
     let mut out = String::new();
     for n in 0..count {
         let mut ids: Vec<u16> = tok.encode(&prompt, true, false);
         let start = ids.len();
-        while ids.len() < start + max && ids.len() < ckpt::CONTEXT {
+        while ids.len() < start + max && ids.len() < ckpt.shape.context {
             let t = ids.len();
             let x = Tensor::<2, Int>::from_data(TensorData::new(ids.iter().map(|&i| i as i64).collect::<Vec<_>>(), [1, t]), &dev);
-            let logits = model::forward(&p, x, &Rope::new(t, &dev));
+            let logits = model::forward(&p, x, &Rope::new(t, &ckpt.shape, &dev));
             let last: Vec<f32> = logits.slice(t - 1..t).into_data().iter::<f32>().collect();
             let next = if temp <= 0.0 {
                 last.iter().enumerate().fold((0, f32::MIN), |a, (i, &v)| if v > a.1 { (i, v) } else { a }).0
