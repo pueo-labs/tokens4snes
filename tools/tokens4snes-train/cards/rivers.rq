@@ -1,0 +1,7 @@
+# Well-known rivers: length in m, mouth, continent.
+SELECT ?answer (MAX(?len) AS ?length_m) (GROUP_CONCAT(DISTINCT ?mouth_v; separator="|") AS ?flows_into) (GROUP_CONCAT(DISTINCT ?continent_v; separator="|") AS ?continent) WHERE {
+  ?r wdt:P31 wd:Q4022; wikibase:sitelinks ?n; rdfs:label ?answer. FILTER(?n >= 45) FILTER(LANG(?answer) = "en")
+  OPTIONAL { ?r p:P2043/psv:P2043/wikibase:quantityAmount ?len }
+  OPTIONAL { ?r wdt:P403/rdfs:label ?mouth_v. FILTER(LANG(?mouth_v) = "en") }
+  OPTIONAL { ?r wdt:P30/rdfs:label ?continent_v. FILTER(LANG(?continent_v) = "en") }
+} GROUP BY ?answer

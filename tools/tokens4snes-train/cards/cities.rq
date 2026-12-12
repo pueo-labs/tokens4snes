@@ -1,0 +1,5 @@
+# Large, well-known cities: country, population.
+SELECT ?answer (GROUP_CONCAT(DISTINCT ?country_v; separator="|") AS ?country) (MAX(?pop) AS ?population) WHERE {
+  ?x wdt:P31 wd:Q515; wdt:P1082 ?pop; wikibase:sitelinks ?n; rdfs:label ?answer. FILTER(?n >= 100) FILTER(?pop >= 1000000) FILTER(LANG(?answer) = "en")
+  OPTIONAL { ?x wdt:P17/rdfs:label ?country_v. FILTER(LANG(?country_v) = "en") }
+} GROUP BY ?answer

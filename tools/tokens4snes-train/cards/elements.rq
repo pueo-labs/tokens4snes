@@ -1,0 +1,5 @@
+# Chemical elements: symbol, atomic number.
+SELECT ?answer (SAMPLE(?sym) AS ?symbol) (SAMPLE(?z) AS ?atomic_number) WHERE {
+  ?x wdt:P31 wd:Q11344; wdt:P246 ?sym; wdt:P1086 ?z.
+  ?x rdfs:label ?answer. FILTER(LANG(?answer) = "en")
+} GROUP BY ?answer

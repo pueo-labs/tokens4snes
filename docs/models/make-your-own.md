@@ -49,7 +49,9 @@ Measured on the RTX 4090: about 270 completion tokens per second across 16 slots
 
 ## 2. Generate teacher data
 
-`teach` builds deterministic briefs from a committed grammar and seed (stories in 15 voices, game dialogue with stated facts, townsfolk lines, item menu text, signs, quest log entries, picture captions, station logs, paired fact families), sends them to the teacher and keeps what passes the filter.
+`teach` builds deterministic briefs from a committed grammar and seed (stories, game dialogue with stated facts, townsfolk lines, item menu text, signs, quest log entries, picture captions, station logs, paired fact families), sends them to the teacher and keeps what passes the filter.
+
+Console games of the period were written for every age, so each brief also draws a tone. Grammar `t4s-scenes-6` uses seven: cozy 18%, adventure 22%, mystery 14%, drama 14%, comedy 10%, dark fantasy 11% and science fiction 11%. Each tone brings its own settings, casts, conflicts, endings, station events and items. Every brief asks for plain common words, because the student is very small, but for adult sentences that never write down to the reader. The content ceiling is a teen-rated game: danger, fights, grief and death may happen; gore, sexual content and slurs may not. Briefs also forbid real people, brands and existing games. The earlier grammar, `t4s-scenes-5`, was cozy only; its runs stay reproducible from the commit that defined it and serve as the all-ages slice. `specs` prints the tone beside each brief and the tone counts at the end.
 
 ```sh
 tokens4snes-train specs --seed 2 --start 0 --count 10        # preview the briefs
@@ -78,7 +80,7 @@ The judge scores each document against its own brief from 1 to 5 on coherence, a
 ```sh
 tokens4snes-train teach-export --out corpora/qwen4.txt --runs runs/gen-s2
 tokens4snes-train corpus --input corpora/qwen4.txt --out corpora/qwen4 \
-  --source "teach gen-s2" --revision "t4s-scenes-5 t4s-filter-2 seed 2" \
+  --source "teach gen-s2" --revision "t4s-scenes-6 t4s-filter-2 seed 2" \
   --license "project-made (teacher Apache-2.0)" --teacher Qwen/Qwen4-35B-A3B \
   --teacher-license Apache-2.0 --role train [--exclude sealed-texts.txt]
 ```

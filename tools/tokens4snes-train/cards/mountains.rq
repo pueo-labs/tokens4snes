@@ -1,0 +1,7 @@
+# Well-known mountains: elevation in m, country, range.
+SELECT ?answer (MAX(?e) AS ?elevation_m) (GROUP_CONCAT(DISTINCT ?country_v; separator="|") AS ?country) (GROUP_CONCAT(DISTINCT ?range_v; separator="|") AS ?range) WHERE {
+  ?x wdt:P31 wd:Q8502; wikibase:sitelinks ?n; rdfs:label ?answer. FILTER(?n >= 35) FILTER(LANG(?answer) = "en")
+  OPTIONAL { ?x p:P2044/psv:P2044/wikibase:quantityAmount ?e }
+  OPTIONAL { ?x wdt:P17/rdfs:label ?country_v. FILTER(LANG(?country_v) = "en") }
+  OPTIONAL { ?x wdt:P4552/rdfs:label ?range_v. FILTER(LANG(?range_v) = "en") }
+} GROUP BY ?answer

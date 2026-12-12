@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 /// Bump when any list or template below changes, so a resumed run with a
 /// different grammar is refused.
-pub const GRAMMAR: &str = "t4s-scenes-5";
+pub const GRAMMAR: &str = "t4s-scenes-6";
 /// Version of the keep/reject rules applied to teacher output.
 pub const FILTER: &str = "t4s-filter-2";
 
@@ -181,8 +181,179 @@ const EVENTS: &[&str] = &[
     "a child visits with a question", "snow covers the windows", "the radio plays an old song", "a seal sleeps on the rocks", "a supply boat brings a letter", "the clock stops for an hour", "a lantern answers from another island", "the keeper fixes the lens", "a flock of geese passes south", "a stranger knocks and asks for tea", "the stars are very bright", "the tide leaves a strange shell",
 ];
 
+/// One tone of 16-bit console writing. Console games of the period were
+/// written for every age: cozy villages sit beside wars, curses, murders,
+/// ruined futures and grief. Each document draws one tone, and the tone
+/// brings its own settings, casts, conflicts and endings, mixed with the
+/// shared lists above.
+struct Tone {
+    name: &'static str,
+    /// Percent of documents drawn with this tone; the table sums to 100.
+    weight: usize,
+    /// How the teacher should sound.
+    voice: &'static str,
+    /// One adjective for short game text, as in "a {adj} console adventure".
+    adj: &'static str,
+    styles: &'static [&'static str],
+    settings: &'static [&'static str],
+    cast: &'static [&'static str],
+    problems: &'static [&'static str],
+    endings: &'static [&'static str],
+    events: &'static [&'static str],
+    items: &'static [&'static str],
+}
+
+const TONES: &[Tone] = &[
+    Tone {
+        name: "cozy",
+        weight: 18,
+        voice: "warm, gentle and cozy, the voice of a good picture book or a gentle adventure game",
+        adj: "friendly",
+        styles: STYLES,
+        settings: SETTINGS,
+        cast: KINDS,
+        problems: PROBLEMS,
+        endings: ENDINGS,
+        events: EVENTS,
+        items: ITEMS,
+    },
+    Tone {
+        name: "adventure",
+        weight: 22,
+        voice: "a heroic adventure with real danger, courage and cost, written for teens and adults",
+        adj: "heroic",
+        styles: &["a heroic quest", "a sea voyage", "a treasure hunt in ruins", "a journey across a dangerous land", "a tale of a small band against a large army", "an escape from a fortress", "a sky pirate adventure", "a rescue mission", "a tournament story", "a dungeon delve"],
+        settings: &["a burning border fort", "a mountain pass held by bandits", "a sunken temple full of traps", "a sky harbor under attack", "a desert city behind high walls", "a ruined bridge over a gorge", "a pirate cove at low tide", "a fortress prison on a rock", "an ancient tower above the clouds", "a frozen battlefield", "a mine overrun by monsters", "a jungle river at night", "the deck of a warship in a storm", "a cave where a dragon sleeps", "a city gate at the last hour before it closes"],
+        cast: &["sellsword", "young squire", "disgraced knight", "sky pirate captain", "thief with a conscience", "royal guard", "wandering swordswoman", "old soldier", "exiled prince", "ranger", "treasure hunter", "war mage", "ship's gunner", "blacksmith's daughter", "deserter", "bounty hunter"],
+        problems: &["an army will reach the town by dawn", "the crown has been stolen", "a friend has been taken prisoner", "the only map is in enemy hands", "the bridge must be held until the others escape", "a monster blocks the only pass", "the ship is sinking far from shore", "the hero is badly wounded", "a traitor is among the crew", "the treasure is guarded by something old", "the gate key was lost in the river", "the band must split up to survive"],
+        endings: &["a victory that costs something", "triumphant and loud", "a last stand that holds", "with the band riding on toward a bigger fight", "hopeful, with wounds that will heal slowly", "with a friend lost and a promise kept", "with the enemy driven back for now"],
+        events: &["smoke rises from the mainland", "warships pass without lights", "a wounded soldier rows to the rocks", "signal fires burn along the coast", "the beam catches a sail that should not be there", "cannon sounds far out at sea"],
+        items: &["Iron Sword", "Oak Shield", "Healing Salve", "Smoke Bomb", "Grappling Hook", "Rope Bridge Kit", "Fire Arrows", "War Horn", "Sealed Orders", "Dragon Scale", "Climbing Spikes", "Bandage Roll"],
+    },
+    Tone {
+        name: "mystery",
+        weight: 14,
+        voice: "a tense, eerie mystery where clues add up and something is wrong, written for teens and adults",
+        adj: "eerie",
+        styles: &["a murder mystery in a closed house", "a ghost story", "a detective case", "a tale of a missing person", "a mystery on a stranded train", "a haunted manor story", "a cursed village tale", "a story of a secret society"],
+        settings: &["a manor cut off by snow", "a stranded night train", "an abandoned asylum on a hill", "a fog-bound fishing town where everyone lies", "a theater where the lead actor vanished", "a lighthouse whose keeper is missing", "a museum after a robbery", "a village that will not talk about the old well", "a ship found drifting with no crew", "a graveyard at the edge of a marsh", "a hotel where the clocks all stopped at once"],
+        cast: &["detective", "inspector", "nervous butler", "widow", "gravedigger", "medium", "doctor with a secret", "reporter", "heir to the house", "night porter", "priest", "stranger in a long coat"],
+        problems: &["a body is found in a locked room", "someone in the house is lying", "the same stranger appears in old photographs", "a letter arrives from someone long dead", "a guest disappears during the night", "the footprints lead in but not out", "the will has been changed", "the town forgets something every night", "a bell rings in a tower with no bell"],
+        endings: &["with the truth revealed and no one happy about it", "with one question left unanswered", "with the culprit caught by a small clue", "chilling, with the danger not quite over", "with a twist that changes an earlier scene", "quiet, with the case closed and a grave visited"],
+        events: &["a voice on a dead channel", "a ship that will not answer", "lights moving under the water", "footsteps on the stairs when no one is there", "the relief keeper does not arrive", "the log has a page that someone tore out"],
+        items: &["Brass Lantern", "Torn Letter", "Locket", "Skeleton Key", "Magnifier", "Old Photograph", "Diary Page", "Silver Bullet", "Black Candle", "Train Ticket", "Bloody Glove", "Grave Map"],
+    },
+    Tone {
+        name: "drama",
+        weight: 14,
+        voice: "a serious drama about loss, duty, regret and hard choices; sad things may happen and stay sad; written for teens and adults",
+        adj: "serious",
+        styles: &["a war story", "a tragedy", "a story of a family split by a choice", "a tale of an old hero's last journey", "a story of exile", "a story about a promise between two rivals", "a story of a town after a disaster"],
+        settings: &["a field hospital behind the lines", "a village rebuilt after a flood", "a refugee camp at the border", "a throne room during a coup", "a mining town after the mine closed", "an empty house the morning after a funeral", "a prison camp in winter", "a ship carrying soldiers home", "a castle under siege for a year"],
+        cast: &["widowed farmer", "veteran", "medic", "young queen", "general who lost the war", "orphan", "former friend turned enemy", "priestess", "exile", "dying king", "soldier going home", "mother searching for her son"],
+        problems: &["a friend must be left behind", "an old crime comes to light", "the war has taken someone dear", "the town must choose who leaves on the last ship", "a promise made long ago must now be broken or kept", "the hero is not welcome at home", "a sibling joined the other side", "an illness has no cure", "the kingdom will fall either way"],
+        endings: &["bittersweet, with grief and a small hope", "tragic but meaningful", "quiet, with a goodbye", "with forgiveness that comes too late", "with a sacrifice that saves others", "with a new life begun among ruins"],
+        events: &["the supply boat brings a list of the dead", "a soldier on leave asks to send a letter home", "the war ends on the radio and no one cheers", "a grave is dug on the hill", "an old friend arrives under guard"],
+        items: &["Dog Tags", "Last Letter", "Wedding Ring", "Medal of Valor", "Faded Flag", "Field Kit", "Pressed Flower", "Officer's Coat", "Burned Map", "Child's Drawing"],
+    },
+    Tone {
+        name: "comedy",
+        weight: 10,
+        voice: "dry, witty comedy for older players, with sharp lines and absurd situations, never silly baby talk",
+        adj: "comic",
+        styles: &["a comedy of errors", "a heist that goes wrong", "a story about a terrible hero", "a farce at a royal dinner", "a tale of a con artist", "a story about very bad wizards"],
+        settings: &["a royal banquet where everything goes wrong", "a wizard school during exams", "a tavern after a brawl", "a heist in a bank run by goblins", "a cursed castle where the curse is mostly rude", "a hero guild that never gets jobs", "a merchant ship full of the wrong cargo"],
+        cast: &["useless hero", "sarcastic familiar", "con artist", "overworked innkeeper", "pompous wizard", "bored dragon", "tax collector", "bard who cannot sing", "goblin accountant", "retired villain"],
+        problems: &["the hero has been paid to do nothing", "the prophecy named the wrong person", "the spell turned the king into a chair", "two thieves rob the same house the same night", "the monster wants a refund", "the ship carries ten thousand chickens", "the villain has retired and wants peace"],
+        endings: &["with a punchline that pays off an early detail", "warm and funny", "with everyone worse off and laughing", "with the fool somehow winning", "with a smug character getting what they deserve"],
+        events: &["a duck lands on the lens and refuses to leave", "the radio picks up a cooking show from far away", "the inspector arrives on the wrong day", "the fog horn is used to win an argument"],
+        items: &["Rubber Sword", "Fake Mustache", "Cursed Spoon", "Fake Map", "Royal Pardon", "Very Old Cheese", "Talking Hat", "Unpaid Bill", "Hero License", "Spare Crown"],
+    },
+    Tone {
+        name: "dark fantasy",
+        weight: 11,
+        voice: "dark fantasy: curses, fallen kingdoms, cruel bargains and grim courage, written for teens and adults; grim but never gory",
+        adj: "dark fantasy",
+        styles: &["a dark fantasy tale", "a tale of a curse and its price", "a story of a fallen kingdom", "a vampire hunter's tale", "a story of a bargain with a demon", "a witch trial story", "a tale of the last knight of a dead order"],
+        settings: &["a kingdom where the sun has not risen in a year", "a cathedral taken by the dead", "a black forest where the trees whisper", "a castle built on a sealed gate", "a plague city behind closed walls", "a battlefield of fallen giants", "a witch's tower above a drowned village", "a crypt beneath the royal palace", "a frozen throne room"],
+        cast: &["vampire hunter", "cursed knight", "witch", "necromancer's apprentice", "fallen paladin", "plague doctor", "demon in human form", "last priest of a dead god", "grave keeper", "masked queen", "werewolf who hides it"],
+        problems: &["a demon has come to collect a debt", "the dead are rising in the old city", "the curse spreads to anyone who touches the sword", "the king made a pact that his children must pay", "a holy relic was a lie", "the hero is slowly turning into the thing they hunt", "the seal on the gate is breaking"],
+        endings: &["grim, with the evil held back at a terrible price", "with the curse passed to someone new", "with a cruel bargain kept", "with dawn returning to a ruined land", "with the hero walking alone into the dark"],
+        events: &["a black ship anchors without a sound", "the beam shows figures walking on the water", "every bird on the island leaves at once", "a bell tolls from the drowned village", "a stranger asks for shelter and casts no shadow"],
+        items: &["Silver Dagger", "Holy Water", "Bone Charm", "Cursed Ring", "Black Grimoire", "Plague Mask", "Ward Candle", "Blood Moon Gem", "Iron Stake", "Soul Lantern"],
+    },
+    Tone {
+        name: "science fiction",
+        weight: 11,
+        voice: "science fiction: lonely stations, machines with minds, ruined future cities and strange worlds, written for teens and adults",
+        adj: "science fiction",
+        styles: &["a space adventure", "a tale of a robot who wakes up", "a story of a colony on a far world", "a cyber city mystery", "a story after the end of the old world", "a time travel story", "a story aboard a damaged starship"],
+        settings: &["a mining colony on a frozen moon", "a starship drifting with its engines dead", "a neon city under endless rain", "a robot factory that never stopped", "a desert of rusted war machines", "a research base under the sea", "a space station orbiting a dying star", "a city ruled by one computer", "a crashed ship on a jungle planet", "a train that runs across a ruined continent"],
+        cast: &["android", "starship pilot", "salvager", "colony doctor", "rogue AI", "cyborg soldier", "hacker", "mechanic", "last scientist", "smuggler", "clone", "station commander"],
+        problems: &["the air on the station is running out", "the ship's computer is hiding something", "a signal from a dead world is getting closer", "the colony's reactor is failing", "an android must decide whom to obey", "the crew wakes up with years missing", "the machines have stopped following orders", "the rescue ship will only take ten"],
+        endings: &["hopeful, with a new signal answering", "lonely and strange", "with a machine choosing to be kind", "with the ship limping home", "with a sacrifice no one will ever know about", "with the colony saved and the cost hidden"],
+        events: &["a satellite falls burning into the sea", "the radio picks up a machine voice counting down", "the beam lights a ship made of no known metal", "the stars in the north go out one by one", "a drone lands on the gallery and waits"],
+        items: &["Power Cell", "Keycard", "Med Kit", "Laser Cutter", "Ration Pack", "Data Chip", "Oxygen Tank", "Repair Drone", "Signal Beacon", "Plasma Pistol", "Star Map", "Memory Core"],
+    },
+];
+
+/// Extra names for the older tones, drawn alongside the shared names.
+const NAMES_OLDER: &[&str] = &[
+    "Kael", "Serra", "Vance", "Doran", "Ysolde", "Corvin", "Mireille", "Hask", "Talia", "Brenna", "Garrick", "Lyra",
+    "Edric", "Nadia", "Silas", "Varo", "Imre", "Zofia", "Cassius", "Orla", "Desmond", "Rhea", "Toma", "Unit Nine",
+];
+
+/// Story features for the older tones.
+const FEATURES_OLDER: &[&str] = &[
+    "a betrayal by someone trusted", "a sacrifice", "a reveal that changes an earlier scene", "a hard choice with no clean answer",
+    "a line of dialogue that is a lie", "an enemy who is right about something", "a death that matters", "a quiet moment before a fight",
+    "a clue hidden in plain sight", "a joke in a dark moment", "a promise that cannot be kept", "an old wound that still hurts",
+];
+
+/// Counted caption things for the older tones; plurals are formed with "s".
+const THINGS_OLDER: &[&str] = &["sword", "shield", "banner", "cannon", "crystal", "robot", "tombstone", "campfire", "skull", "crow", "helmet", "spear"];
+
+fn pick_tone(r: &mut Rng) -> &'static Tone {
+    let mut roll = r.below(100);
+    for t in TONES {
+        if roll < t.weight {
+            return t;
+        }
+        roll -= t.weight;
+    }
+    &TONES[0]
+}
+
+impl Tone {
+    fn cozy(&self) -> bool {
+        self.name == "cozy"
+    }
+    /// A tone list most of the time, the shared list otherwise.
+    fn mix<'a>(&self, r: &mut Rng, own: &[&'a str], shared: &[&'a str]) -> &'a str {
+        if self.cozy() || r.below(10) < 7 { r.pick(own) } else { r.pick(shared) }
+    }
+    /// Settings carry the tone, so the older tones borrow a shared one rarely.
+    fn setting(&self, r: &mut Rng) -> &'static str {
+        if self.cozy() || r.below(10) > 0 { r.pick(self.settings) } else { r.pick(SETTINGS) }
+    }
+    fn name(&self, r: &mut Rng) -> &'static str {
+        if self.cozy() || r.below(2) == 0 { r.pick(NAMES) } else { r.pick(NAMES_OLDER) }
+    }
+    fn role(&self, r: &mut Rng) -> &'static str {
+        self.mix(r, self.cast, ROLES)
+    }
+    fn feature(&self, r: &mut Rng) -> &'static str {
+        if self.cozy() { r.pick(FEATURES) } else { self.mix(r, FEATURES_OLDER, FEATURES) }
+    }
+    fn thing(&self, r: &mut Rng) -> &'static str {
+        if self.cozy() || r.below(3) > 0 { r.pick(THINGS) } else { r.pick(THINGS_OLDER) }
+    }
+}
+
 pub struct Spec {
     pub kind: &'static str,
+    /// The tone drawn for this document.
+    pub tone: &'static str,
     /// Paired documents share a family; the facts kind flips one fact.
     pub family: u64,
     pub prompt: String,
@@ -194,7 +365,13 @@ pub struct Spec {
 }
 
 const RULES: &str = "Use plain ASCII text only: straight quotes, no dashes longer than a hyphen, no emoji, \
-no markdown, no title, no headings, no lists unless asked. Output only the requested text.";
+no markdown, no title, no headings, no lists unless asked. Content fits a teen-rated 16-bit console game: danger, \
+fights, fear, grief and death may happen, but no gore, no sexual content and no slurs. Invent everything: no real \
+people, brands or existing games. Output only the requested text.";
+
+/// Plain wording for a small model, without writing down to the reader.
+const PLAIN: &str = "Use plain, common words, since the reader is a very small model, but write natural adult \
+sentences of varied length, never choppy and never babyish.";
 
 pub fn spec(seed: u64, index: u64) -> Spec {
     // The facts kind works in pairs: even and odd index share a family.
@@ -204,18 +381,20 @@ pub fn spec(seed: u64, index: u64) -> Spec {
         return facts(seed, index);
     }
     let roll = r.below(88) + 12;
+    let tone = pick_tone(&mut r);
     let family = index;
     if (60..84).contains(&roll) {
-        return game_text(roll, family, &mut r);
+        return game_text(roll, family, tone, &mut r);
     }
+    let base = Spec { kind: "", tone: tone.name, family, prompt: String::new(), need: "", lines: 0, max_words: 0 };
     if roll < 42 {
-        let name = r.pick(NAMES);
-        let who = r.pick(KINDS);
-        let mut other = r.pick(NAMES);
+        let name = tone.name(&mut r);
+        let who = tone.role(&mut r);
+        let mut other = tone.name(&mut r);
         while other == name {
-            other = r.pick(NAMES);
+            other = tone.name(&mut r);
         }
-        let other_kind = r.pick(KINDS);
+        let other_kind = tone.role(&mut r);
         let two = r.below(2) == 0;
         let words = [120, 180, 250, 320][r.below(4)];
         let cast = if two {
@@ -223,64 +402,67 @@ pub fn spec(seed: u64, index: u64) -> Spec {
         } else {
             format!("{name}, a {who}")
         };
-        let style = r.pick(STYLES);
+        let style = r.pick(tone.styles);
         let prompt = format!(
-            "Write {style}, about {words} words, in the voice of a good picture book or the story text of \
-             a gentle adventure game: plain everyday words, but natural sentences of varied length, never choppy. \
+            "Write {style}, about {words} words, as the story text of a 16-bit console game. Tone: {}. {PLAIN} \
              Setting: {}. Characters: {cast}. Important object: {}. Problem: {}. Include {}. The ending should be \
              {}. Plan the story first in your head: a clear start, a middle where someone tries something and it \
              changes things, and an end that resolves the problem. Every event must be caused by an earlier one, \
              objects stay where they were put, and characters want things and act on them. No sentence may be \
              there only to fill space. {RULES}",
-            r.pick(SETTINGS),
+            tone.voice,
+            tone.setting(&mut r),
             r.pick(OBJECTS),
-            r.pick(PROBLEMS),
-            r.pick(FEATURES),
-            r.pick(ENDINGS),
+            r.pick(tone.problems),
+            tone.feature(&mut r),
+            r.pick(tone.endings),
         );
-        Spec { kind: "story", family, prompt, need: "", lines: 0, max_words: 0 }
+        Spec { kind: "story", prompt, ..base }
     } else if roll < 60 {
-        let role = r.pick(ROLES);
-        let name = r.pick(NAMES);
+        let role = tone.role(&mut r);
+        let name = tone.name(&mut r);
         let lines = 4 + r.below(7);
         let fact_a = format!("the {} is {}", r.pick(&["key", "map", "boat", "letter", "lamp", "bell", "coin purse"]), r.pick(PLACES));
         let fact_b = format!("the {} leaves {}", r.pick(&["ferry", "mail boat", "caravan", "night train"]), r.pick(TIMES));
         let prompt = format!(
-            "Write a short scene of dialogue from a friendly adventure video game. The speakers are {name}, a \
+            "Write a short scene of dialogue from a {} console adventure game. Tone: {}. The speakers are {name}, a \
              {role}, and the Traveler (the player). Setting: {}. Situation: {}. These facts are true and any line \
              that mentions them must agree: {fact_a}; {fact_b}. Write exactly {lines} lines. Each line starts with \
-             the speaker's name and a colon, like \"{name}: \" or \"Traveler: \", and has at most 15 words. Simple \
-             words, warm tone, a little personality. {RULES}",
-            r.pick(SETTINGS),
+             the speaker's name and a colon, like \"{name}: \" or \"Traveler: \", and has at most 15 words. Plain \
+             words and a clear personality. {RULES}",
+            tone.adj,
+            tone.voice,
+            tone.setting(&mut r),
             r.pick(SITUATIONS),
         );
-        Spec { kind: "dialogue", family, prompt, need: "", lines, max_words: 15 }
+        Spec { kind: "dialogue", prompt, lines, max_words: 15, ..base }
     } else if roll < 92 {
         let n = 2 + r.below(3);
         // Three different things: two placed objects and one counted kind.
-        let ta = r.pick(THINGS);
-        let mut tb = r.pick(THINGS);
+        let ta = tone.thing(&mut r);
+        let mut tb = tone.thing(&mut r);
         while tb == ta {
-            tb = r.pick(THINGS);
+            tb = tone.thing(&mut r);
         }
-        let mut tc = r.pick(THINGS);
+        let mut tc = tone.thing(&mut r);
         while tc == ta || tc == tb {
-            tc = r.pick(THINGS);
+            tc = tone.thing(&mut r);
         }
         let a = format!("a {} {ta}", r.pick(COLORS));
         let b = format!("a {} {tb}", r.pick(COLORS));
         let count = ["two", "three", "four", "five"][r.below(4)];
         let prompt = format!(
-            "Write the caption for a single picture, like the text under a scene in a storybook or a game. Use \
+            "Write the caption for a single picture, like the text under a scene in a {} console game. Use \
              exactly {n} sentences. Setting: {}. The picture shows {a} {} {b}. There are exactly {count} {}s in \
              the scene; write the word \"{count}\" once when you mention them and never give a different number. \
              Say where things are and what color they are, in plain words. Say only what can be seen, nothing \
              about sounds, smells or feelings. {RULES}",
-            r.pick(SETTINGS),
+            tone.adj,
+            tone.setting(&mut r),
             r.pick(RELATIONS),
             tc,
         );
-        Spec { kind: "caption", family, prompt, need: count, lines: 0, max_words: 0 }
+        Spec { kind: "caption", prompt, need: count, ..base }
     } else {
         let station = r.pick(STATIONS);
         let entries = 3 + r.below(4);
@@ -288,56 +470,60 @@ pub fn spec(seed: u64, index: u64) -> Spec {
         let prompt = format!(
             "Write the logbook of the night keeper at {station}, a lonely radio and lighthouse station. Write \
              {entries} short entries, starting with night {night} and counting up. Each entry starts with \
-             \"Night N.\" and has two to four short sentences. Events to include, in any order: {}; {}. The tone \
-             is quiet, curious and kind, never scary. Keep details consistent between entries. {RULES}",
-            r.pick(EVENTS),
-            r.pick(EVENTS),
+             \"Night N.\" and has two to four short sentences. Events to include, in any order: {}; {}. Tone: {}. \
+             Keep details consistent between entries. {RULES}",
+            tone.mix(&mut r, tone.events, EVENTS),
+            tone.mix(&mut r, tone.events, EVENTS),
+            tone.voice,
         );
-        Spec { kind: "log", family, prompt, need: "", lines: 0, max_words: 0 }
+        Spec { kind: "log", prompt, ..base }
     }
 }
 
 /// Short game text: townsfolk remarks, item descriptions, signs and quest
 /// log entries, the kinds of lines a console adventure shows in a text box.
-fn game_text(roll: usize, family: u64, r: &mut Rng) -> Spec {
-    let setting = r.pick(SETTINGS);
+fn game_text(roll: usize, family: u64, tone: &Tone, r: &mut Rng) -> Spec {
+    let setting = tone.setting(r);
+    let adj = tone.adj;
+    let base = Spec { kind: "", tone: tone.name, family, prompt: String::new(), need: "", lines: 0, max_words: 0 };
     if roll < 68 {
-        let name = r.pick(NAMES);
-        let role = r.pick(ROLES);
+        let name = tone.name(r);
+        let role = tone.role(r);
         let lines = 1 + r.below(3);
         let prompt = format!(
-            "Write what {name}, a {role} in {setting}, says when the player talks to them in a friendly console \
+            "Write what {name}, a {role} in {setting}, says when the player talks to them in a {adj} console \
              adventure game. Write {lines} line(s), each starting with \"{name}: \" and at most 14 words. Give the \
              character a clear personality and mention one concrete detail of the place: {}. {RULES}",
-            r.pick(EVENTS),
+            tone.mix(r, tone.events, EVENTS),
         );
-        Spec { kind: "townsfolk", family, prompt, need: "", lines, max_words: 14 }
+        Spec { kind: "townsfolk", prompt, lines, max_words: 14, ..base }
     } else if roll < 74 {
-        let item = r.pick(ITEMS);
+        let item = tone.mix(r, tone.items, ITEMS);
         let prompt = format!(
-            "Write the description shown in a console adventure game's item menu for the {item}. The first line is \
-             exactly \"{item}\". Then one or two short sentences, at most 24 words in total, saying what it is and \
-             hinting at a use, with a little charm. {RULES}"
+            "Write the description shown in a {adj} console adventure game's item menu for the {item}. The first \
+             line is exactly \"{item}\". Then one or two short sentences, at most 24 words in total, saying what it \
+             is and hinting at a use, with a little character. {RULES}"
         );
-        Spec { kind: "item", family, prompt, need: item, lines: 0, max_words: 0 }
+        Spec { kind: "item", prompt, need: item, ..base }
     } else if roll < 78 {
         let prompt = format!(
-            "Write the text of a sign, note or notice the player reads in {setting} in a friendly console adventure \
-             game. Two to four short lines. It should be useful or funny and fit the place, for example {}. {RULES}",
+            "Write the text of a sign, note or notice the player reads in {setting} in a {adj} console adventure \
+             game. Two to four short lines. It should be useful, funny or unsettling and fit the place, for \
+             example {}. {RULES}",
             r.pick(SITUATIONS),
         );
-        Spec { kind: "sign", family, prompt, need: "", lines: 0, max_words: 0 }
+        Spec { kind: "sign", prompt, ..base }
     } else {
-        let name = r.pick(NAMES);
+        let name = tone.name(r);
         let prompt = format!(
-            "Write a quest log entry from a friendly console adventure game. The first line starts with \"Quest: \" \
+            "Write a quest log entry from a {adj} console adventure game. The first line starts with \"Quest: \" \
              and a short title. Then two or three short sentences: who asked ({name}, a {}), what is needed ({}), \
              and where to look ({}). {RULES}",
-            r.pick(ROLES),
+            tone.role(r),
             r.pick(OBJECTS),
             r.pick(PLACES),
         );
-        Spec { kind: "quest", family, prompt, need: "", lines: 0, max_words: 0 }
+        Spec { kind: "quest", prompt, ..base }
     }
 }
 
@@ -346,7 +532,8 @@ fn game_text(roll: usize, family: u64, r: &mut Rng) -> Spec {
 fn facts(seed: u64, index: u64) -> Spec {
     let family = index / 2;
     let mut r = Rng::new(seed ^ 0xFAC7, family);
-    let name = r.pick(NAMES);
+    let tone = pick_tone(&mut r);
+    let name = tone.name(&mut r);
     let item = r.pick(&["key", "map", "lantern", "letter", "kite", "compass", "bell", "basket"]);
     let a = r.below(PLACES.len());
     let mut b = r.below(PLACES.len());
@@ -354,15 +541,16 @@ fn facts(seed: u64, index: u64) -> Spec {
         b = r.below(PLACES.len());
     }
     let place = PLACES[if index.is_multiple_of(2) { a } else { b }];
-    let setting = r.pick(SETTINGS);
+    let setting = tone.setting(&mut r);
     let words = [80, 120, 160][r.below(3)];
     let prompt = format!(
-        "Write a short passage of about {words} words for a young reader. Setting: {setting}. {name} puts the \
-         {item} {place} early in the passage, then other small things happen. Mention where the {item} is only \
-         once. End with these two lines exactly:\nQ: Where is the {item}?\nA: {cap}.\n{RULES}",
+        "Write a short passage of about {words} words from a console game's story text. Tone: {}. {PLAIN} \
+         Setting: {setting}. {name} puts the {item} {place} early in the passage, then other things happen. \
+         Mention where the {item} is only once, and nobody moves it afterwards. End with these two lines exactly:\nQ: Where is the {item}?\nA: {cap}.\n{RULES}",
+        tone.voice,
         cap = capitalize(place),
     );
-    Spec { kind: "facts", family: family | (1 << 63), prompt, need: "", lines: 0, max_words: 0 }
+    Spec { kind: "facts", tone: tone.name, family: family | (1 << 63), prompt, need: "", lines: 0, max_words: 0 }
 }
 
 fn capitalize(s: &str) -> String {
@@ -716,14 +904,16 @@ pub fn specs(args: &[String]) -> Result<String, String> {
     let count: u64 = flag(args, "--count").unwrap_or("10".into()).parse().map_err(|_| "bad --count")?;
     let mut out = String::new();
     let mut kinds = std::collections::BTreeMap::new();
+    let mut tones = std::collections::BTreeMap::new();
     for i in start..start + count {
         let s = spec(seed, i);
         *kinds.entry(s.kind).or_insert(0u64) += 1;
+        *tones.entry(s.tone).or_insert(0u64) += 1;
         if count <= 50 {
-            out.push_str(&format!("[{i} {} {}]\n{}\n\n", s.kind, s.family, s.prompt));
+            out.push_str(&format!("[{i} {} {} {}]\n{}\n\n", s.kind, s.tone, s.family, s.prompt));
         }
     }
-    out.push_str(&format!("{kinds:?}"));
+    out.push_str(&format!("{kinds:?}\n{tones:?}"));
     Ok(out)
 }
 
@@ -787,6 +977,20 @@ mod tests {
                 assert_ne!(twin.prompt, s.prompt);
             }
         }
+    }
+
+    #[test]
+    fn tones_cover_every_age_and_pairs_share_one() {
+        assert_eq!(TONES.iter().map(|t| t.weight).sum::<usize>(), 100);
+        let mut seen = HashSet::new();
+        for i in 0..4000u64 {
+            let s = spec(7, i);
+            seen.insert(s.tone);
+            if s.kind == "facts" {
+                assert_eq!(s.tone, spec(7, i ^ 1).tone);
+            }
+        }
+        assert_eq!(seen.len(), TONES.len());
     }
 
     #[test]

@@ -1,0 +1,6 @@
+# Famous novels: author, year of first publication.
+SELECT ?answer (GROUP_CONCAT(DISTINCT ?author_v; separator="|") AS ?author) (MIN(YEAR(?d)) AS ?year) WHERE {
+  ?x wdt:P31 wd:Q7725634; wdt:P7937 wd:Q8261; wikibase:sitelinks ?n; rdfs:label ?answer. FILTER(?n >= 40) FILTER(LANG(?answer) = "en")
+  OPTIONAL { ?x wdt:P50/rdfs:label ?author_v. FILTER(LANG(?author_v) = "en") }
+  OPTIONAL { ?x wdt:P577 ?d }
+} GROUP BY ?answer

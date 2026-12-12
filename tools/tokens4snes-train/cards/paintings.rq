@@ -1,0 +1,7 @@
+# Famous paintings: painter, year, collection.
+SELECT ?answer (GROUP_CONCAT(DISTINCT ?painter_v; separator="|") AS ?painter) (MIN(YEAR(?d)) AS ?year) (GROUP_CONCAT(DISTINCT ?museum_v; separator="|") AS ?museum) WHERE {
+  ?x wdt:P31 wd:Q3305213; wikibase:sitelinks ?n; rdfs:label ?answer. FILTER(?n >= 30) FILTER(LANG(?answer) = "en")
+  OPTIONAL { ?x wdt:P170/rdfs:label ?painter_v. FILTER(LANG(?painter_v) = "en") }
+  OPTIONAL { ?x wdt:P571 ?d }
+  OPTIONAL { ?x wdt:P195/rdfs:label ?museum_v. FILTER(LANG(?museum_v) = "en") }
+} GROUP BY ?answer

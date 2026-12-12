@@ -1,0 +1,4 @@
+# Widely spoken languages: number of speakers.
+SELECT ?answer (MAX(?sp) AS ?speakers) WHERE {
+  ?x wdt:P31/wdt:P279? wd:Q34770; wdt:P1098 ?sp; wikibase:sitelinks ?n; rdfs:label ?answer. FILTER(?n >= 80) FILTER(LANG(?answer) = "en")
+} GROUP BY ?answer

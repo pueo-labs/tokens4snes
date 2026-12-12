@@ -1,0 +1,9 @@
+# Current countries (no dissolution date): capital, continent, population, currency.
+SELECT ?answer (GROUP_CONCAT(DISTINCT ?capital_v; separator="|") AS ?capital) (GROUP_CONCAT(DISTINCT ?continent_v; separator="|") AS ?continent)
+  (MAX(?pop) AS ?population) (GROUP_CONCAT(DISTINCT ?currency_v; separator="|") AS ?currency) WHERE {
+  ?c wdt:P31 wd:Q6256; rdfs:label ?answer. FILTER(LANG(?answer) = "en") FILTER NOT EXISTS { ?c wdt:P576 [] }
+  OPTIONAL { ?c wdt:P36/rdfs:label ?capital_v. FILTER(LANG(?capital_v) = "en") }
+  OPTIONAL { ?c wdt:P30/rdfs:label ?continent_v. FILTER(LANG(?continent_v) = "en") }
+  OPTIONAL { ?c wdt:P1082 ?pop }
+  OPTIONAL { ?c wdt:P38/rdfs:label ?currency_v. FILTER(LANG(?currency_v) = "en") }
+} GROUP BY ?answer

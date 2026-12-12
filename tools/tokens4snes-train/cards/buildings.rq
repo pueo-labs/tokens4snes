@@ -1,0 +1,8 @@
+# Famous skyscrapers and towers: height in m, city, year opened.
+SELECT ?answer (MAX(?h) AS ?height_m) (GROUP_CONCAT(DISTINCT ?city_v; separator="|") AS ?city) (MIN(YEAR(?d)) AS ?opened) WHERE {
+  VALUES ?k { wd:Q11303 wd:Q12518 }
+  ?x wdt:P31 ?k; wikibase:sitelinks ?n; rdfs:label ?answer. FILTER(?n >= 30) FILTER(LANG(?answer) = "en")
+  OPTIONAL { ?x p:P2048/psv:P2048/wikibase:quantityAmount ?h }
+  OPTIONAL { ?x wdt:P131/rdfs:label ?city_v. FILTER(LANG(?city_v) = "en") }
+  OPTIONAL { ?x wdt:P1619 ?d }
+} GROUP BY ?answer

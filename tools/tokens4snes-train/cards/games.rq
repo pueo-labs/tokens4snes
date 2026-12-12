@@ -1,0 +1,8 @@
+# Video games released for the SNES or the NES: developer, year. A game on both lists both platforms and loses that field.
+SELECT ?answer (GROUP_CONCAT(DISTINCT ?platform_v; separator="|") AS ?platform) (GROUP_CONCAT(DISTINCT ?developer_v; separator="|") AS ?developer) (MIN(YEAR(?d)) AS ?year) WHERE {
+  VALUES ?pl { wd:Q183259 wd:Q172742 }
+  ?x wdt:P31 wd:Q7889; wdt:P400 ?pl; wikibase:sitelinks ?n; rdfs:label ?answer. FILTER(?n >= 12) FILTER(LANG(?answer) = "en")
+  ?pl rdfs:label ?platform_v. FILTER(LANG(?platform_v) = "en")
+  OPTIONAL { ?x wdt:P178/rdfs:label ?developer_v. FILTER(LANG(?developer_v) = "en") }
+  OPTIONAL { ?x wdt:P577 ?d }
+} GROUP BY ?answer

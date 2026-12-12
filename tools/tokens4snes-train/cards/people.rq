@@ -1,0 +1,9 @@
+# Historical figures who died before 2000, with articles in many languages: occupation, birth and death year, country.
+SELECT ?answer (GROUP_CONCAT(DISTINCT ?job_v; separator="|") AS ?occupation) (MIN(YEAR(?b)) AS ?born) (MIN(YEAR(?dd)) AS ?died) (GROUP_CONCAT(DISTINCT ?country_v; separator="|") AS ?country) WHERE {
+  { SELECT ?x WHERE { ?x wikibase:sitelinks ?n. FILTER(?n >= 150) ?x wdt:P31 wd:Q5. } }
+  ?x wdt:P570 ?dd. FILTER(YEAR(?dd) < 2000)
+  ?x rdfs:label ?answer. FILTER(LANG(?answer) = "en")
+  OPTIONAL { ?x wdt:P569 ?b }
+  OPTIONAL { ?x wdt:P106/rdfs:label ?job_v. FILTER(LANG(?job_v) = "en") }
+  OPTIONAL { ?x wdt:P27/rdfs:label ?country_v. FILTER(LANG(?country_v) = "en") }
+} GROUP BY ?answer
