@@ -20,4 +20,5 @@ metal = ["burn/metal"]
 burn = { version = "0.22.1", default-features = false, features = ["std", "autodiff"] }
 sha2 = "0.11"
 bytes = "1"
-parquet = { version = "60.2.0", default-features = false, features = ["snap", "zstd"] }
+parquet = { version = "60.2.0", default-features = false, features = ["snap", "zstd", "json"] }
+serde_json = "1.0.157"
