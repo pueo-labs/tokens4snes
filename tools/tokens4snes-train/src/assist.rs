@@ -511,7 +511,7 @@ pub fn probe(args: &[String]) -> Result<String, String> {
     for m in models {
         let ckpt = Checkpoint::parse(std::fs::read(m).map_err(|e| format!("read {m}: {e}"))?)?;
         let flat = crate::model::upload(&ckpt.families(), &dev);
-        let p = crate::model::Params::view(&flat);
+        let p = crate::model::Params::view(&flat, ckpt.shape);
         let mut tally: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
         for (kind, prompt, expect) in &probes {
             let (reply, stopped) = greedy(&p, &tok, &dev, prompt, max);
@@ -585,7 +585,7 @@ pub fn heldout(args: &[String]) -> Result<String, String> {
     for m in models {
         let ckpt = Checkpoint::parse(std::fs::read(m).map_err(|e| format!("read {m}: {e}"))?)?;
         let flat = crate::model::upload(&ckpt.families(), &dev);
-        let p = crate::model::Params::view(&flat);
+        let p = crate::model::Params::view(&flat, ckpt.shape);
         // kind -> (cases, good form, tool called, right tool, F1 sum)
         let mut t: BTreeMap<&str, (usize, usize, usize, usize, f64)> = BTreeMap::new();
         for (kind, prompt, want) in &cases {
@@ -661,16 +661,17 @@ fn greedy(
     let mut ids: Vec<u16> = tok.encode(prompt, true, false);
     let start = ids.len();
     let mut text = Vec::new();
-    while ids.len() < start + max && ids.len() < crate::ckpt::CONTEXT {
+    let context = p.shape.context;
+    while ids.len() < start + max && ids.len() < context {
         let t = ids.len();
         // Pad to a multiple of 64 so the backend sees a handful of shapes, not
         // one per length (each new shape costs cached kernels and buffers).
         // Attention is causal, so padding after t cannot change logits at t-1.
-        let w = t.next_multiple_of(64).min(crate::ckpt::CONTEXT);
+        let w = t.next_multiple_of(64).min(context);
         let mut padded: Vec<i64> = ids.iter().map(|&i| i as i64).collect();
         padded.resize(w, 0);
         let x = Tensor::<2, Int>::from_data(TensorData::new(padded, [1, w]), dev);
-        let logits = crate::model::forward(p, x, &crate::model::Rope::new(w, dev));
+        let logits = crate::model::forward(p, x, &crate::model::Rope::new(w, &p.shape, dev));
         let last: Vec<f32> = logits.slice(t - 1..t).into_data().iter::<f32>().collect();
         let next = last
             .iter()
