@@ -243,7 +243,7 @@ Table 5. Clocks per weight for the matrices of section 5 (d = 192, f = 64), cycl
 | expert down-projection | 64 | 192 | 24.2 / 27.0 | 23.2 / 28.7 | 33.0 / 40.8 |
 | head | 192 | 512 | 21.1 / 22.1 | 19.2 / 21.3 | 22.0 / 25.7 |
 
-Break-even depends on placement [derived from the model]. For T3 in the mirror and T4 in long WRAM at width 192, the crossover is `R = (b_4 - b_3) / (58/3 - 64/4)`. This gives 216 rows by the cycle table and 381 with planning builds. At width 64 both tables fit the mirror, giving about 149 and 263 rows. A 192-row down-projection therefore favors T4 in the first estimate and T3 in the second. Measure table builds and rows by width and placement before selecting the format.
+Break-even depends on placement [derived from the model]. For T3 in the mirror and T4 in long WRAM at width 192, the crossover is `R = (b_4 - b_3) / (58/3 - 64/4)`. This gives 216 rows by the cycle table and 381 with planning builds. At width 64 both tables fit the mirror. The continuous estimate there is about 149 and 263 rows. For a packed row, replace `n/g` by `ceil(n/g)` and charge the actual partial-group table build. T3 needs 22 groups at width 64 and T4 needs 16. Measure table builds and rows by width and placement before selecting the format.
 
 Break-even against a multiplier. A lookup beats a multiply chain costing c_mul clocks per MAC when R > b_g / (c_mul - c_grp / g).
 
