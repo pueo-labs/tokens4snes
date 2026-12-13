@@ -1,0 +1,414 @@
+# Training playbook: from data to a two-emulator receipt on one RTX 4090
+
+> **Status.** Operating guide, December 12, 2026. It turns the research pages in this directory into defaults, commands and checks. Commands marked **today** were checked against the trainer and CLI source; everything marked **planned** does not exist yet. Training rates are host GPU rates, not console speeds. Every console speed or size for a custom model is an estimate with no parity tier. This page supersedes [model-design-spec.md](model-design-spec.md) section 4 where the two disagree. Where this page disagrees with the [start-here page](README.md), the start-here page wins. Model types, capacity budgets, the flagship design and the order of work are in [model-program.md](model-program.md).
+
+Use this page with [Make your own model](make-your-own.md), which walks one stock-shape model through every step with commands that ran end to end. This page covers every model type, says which default to use and why, and lists the experiments that would change a default.
+
+Section references look like "pre 2.4": `pre` is [pretraining-and-distillation.md](pretraining-and-distillation.md), `post` is [post-training.md](post-training.md), `quant` is [quantization-and-cores.md](quantization-and-cores.md), `tools` is [rust-tooling.md](rust-tooling.md), `agent` is [agentic-system.md](agentic-system.md), `carts` is [cartridge-slate.md](cartridge-slate.md), `spec` is [model-design-spec.md](model-design-spec.md).
+
+## 1. Ground rules
+
+1. **One heavy job at a time on the training machine.** Training, evaluation, the teacher server, a dataset download and an emulator bench never overlap. No model server runs during a download. Chain jobs in one shell with `&&` until the `queue` verb exists (section 2.3).
+2. **Integer results promote. Float never does.** A float score chooses what to try next. Only the Rust integer reference and the two-emulator replay decide what ships.
+3. **Never train on sealed text.** That means everything under `test/` that is a sealed set (#88), `test/painter/held-out-prompts.txt` and `test/assist/probes.tsv`. Pass sealed texts to `corpus --exclude`. Run a sealed set once per candidate and log its digest.
+4. **Nothing heavy is committed.** No weights, corpora, teacher output, ROM images or run directories in the repository. Name a model by the SHA-256 of its checkpoint.
+5. **No paid or rented compute without the owner's explicit approval.** Decision D23 ([decisions.md](../decisions.md)) allows no hosted teacher calls for now and caps any later approved hosted teacher use at 50 US dollars in total. The owner's direction is local first: ask for any spend only after the recipe is validated locally. Rented GPUs are a new spend and need their own approval.
+6. **Teachers are Apache-2.0 open weights on loopback only.** `teach`, `judge` and `assist-teach` refuse any server address that is not loopback. Record runner, release, weights revision and quantization in every manifest (D23).
+7. **Two holds.** No architecture lock-in until the kernel receipts (#87) report. No QAT export until the single-rounding quantizer (#94) lands.
+8. **Every speed sits beside its parity tier.** A host training rate is labeled as one. A console figure without a receipt is "estimate, no parity tier".
+9. **The author never certifies their own work.** CI or an independent reviewer does. Never weaken a check to get green.
+10. **One variable at a time, and keep every result,** including failures. Screen with 2 seeds; use 3 seeds for anything that promotes a model or fixes an architecture (pre 7 and post 7 use 2, quant 8 uses 3; the stricter number applies when the result is hard to undo).
+
+**Terms used below.** Parity tiers T0 to T3 are the ladder in [ROADMAP.md](../../ROADMAP.md) (kernel, layer, token, model fidelity). QAT is quantization-aware training; SFT is supervised fine-tuning on chat and tool traces. WSD is a warmup, stable, decay learning-rate schedule. ASHA is asynchronous successive halving: start many arms and stop the weak ones early. KTO, ORPO and DPO are preference-tuning losses (KTO learns from single good or bad labels, ORPO and DPO from chosen and rejected pairs); GRPO is a policy-gradient method that scores a group of samples against each other. Canon taps are short weighted sums of neighbouring token states with a residual. A STEM table replaces a feed-forward up-projection with a token-indexed table in ROM (it is also the name of one science and technology data source). READ-lite is the arm of experiment X1 in which no routed expert runs while the model reads.
+
+## 2. Tool map
+
+Two Rust crates hold everything. `tools/tokens4snes-train` is the optional GPU trainer (D22; build with `--features cuda`, `rocm`, `vulkan` or `metal`, CPU otherwise). `tools/tokens4snes-cli` is the host CLI with the integer reference, the converter and the emulator harness.
+
+```sh
+cargo build --release --features cuda --manifest-path tools/tokens4snes-train/Cargo.toml
+cargo build --release --manifest-path tools/tokens4snes-cli/Cargo.toml
+```
+
+### 2.1 Verbs that exist today
+
+Verbs marked (PR #120) are on the `assistant-corpus` branch and land with that pull request.
+
+| Verb | What it does | Key flags | Output |
+| --- | --- | --- | --- |
+| `tokens4snes-train check` | Gradient fixture: Burn forward and backward against the CLI float reference | `--backend`, `--parent` | pass or fail with the measured difference |
+| `tokens4snes-train smoke` | Eight-row wiring run, 100 SGD updates, compared with the CLI | `--backend`, `--parent` | pass or fail |
+| `tokens4snes-train bench` | Training throughput on synthetic 64-token windows | `--backend`, `--shape D,H,L,HEADS,KV`, `--batch` (256), `--steps` (20) | scored tokens per second, ms per step |
+| `tokens4snes-train inspect`, `stats` | Parquet schema peek; row counts by format, audience and seed | `--input` | text report |
+| `tokens4snes-train text-export` (PR #120) | Parquet `text` and `license` columns to plain pretraining text; drops paragraphs that cannot be shown | `--out`, `--sources`, `--licenses a,b`, `--min-bytes` (200), `--max-bytes` | text file, counts by license |
+| `tokens4snes-train assist-export` (PR #120) | OpenAI-style `messages` JSONL to `User:` / `Call:` / `Result:` / `Bot:` conversations that fit the window | `--out`, `--sources`, `--max-tokens` (256), `--per-source`, `--too-long FILE`, `--probes FILE` (default `test/assist/probes.tsv`; required to exist) | conversations with a split-family line each, refusal counts, rewrite candidates. Never overwrites an output |
+| `tokens4snes-train assist-teach` (PR #120) | Local teacher shortens over-long reference answers to console length; resumable | `--candidates`, `--out`, `--count`, `--start`, `--parallel`, `--server`, `--temperature`, `--max-doc-tokens` (256), and the teacher's provenance, all required: `--teacher`, `--teacher-revision`, `--teacher-license`, `--runtime`, `--quant`, `--role`; `--export FILE --runs DIR...` | `gen.tsv`, `rejects.tsv` and a manifest per run, or one conversation file |
+| `tokens4snes-train specs`, `teach`, `teach-export` | Deterministic briefs from a committed grammar and seed; teacher generation with a form filter; export | `--seed`, `--start`, `--count`, `--parallel`, `--teacher`, `--teacher-revision`, `--teacher-license`, `--runtime`, `--quant`, `--role`, `--server`; export: `--out`, `--runs`, `--split dev` | `gen.tsv`, `rejects.tsv`, `manifest.tsv`; text file |
+| `tokens4snes-train judge`, `judge-report` | Local judge scores each teacher document against its brief, 1 to 5 on four axes | `--run`, `--judge`, `--judge-revision`, `--judge-license`, `--runtime`, `--quant`, `--parallel`; report: `--runs` | `judge.tsv`, `judge-manifest.tsv`, means per kind |
+| `tokens4snes-train corpus` | Tokenize, dedupe, split by content hash, write provenance | `--input` (text file or parquet directory), `--out`, `--source`, `--revision`, `--license`, `--teacher`, `--teacher-license`, `--role`, `--exclude`, `--max-docs`, `--formats` | token splits and `manifest.tsv` |
+| `tokens4snes-train train` | AdamW on any llama2.c-format shape, byte-exact pause and resume | `--corpus`, `--run`, `--init` (`scratch` or `parent`), `--parent`, `--shape`, `--context`, `--seed`, `--steps`, `--batch`, `--seq`, `--lr`, `--wd`, `--eval-every`, `--eval-docs`, `--pause-after`, `--backend`; `--loss-on` (`all` or `replies`; PR #120) | `config.txt`, `log.tsv`, one checkpoint per eval, `state.t4s` |
+| `tokens4snes-train score` | Float dev bits per byte for any checkpoints on one corpus, same windows as `train` | `--corpus`, `--models`, `--seq`, `--eval-docs`, `--backend`; `--loss-on replies` also prints the score on reply tokens alone (PR #120) | table |
+| `tokens4snes-train sample` | Float sampling for reading only | `--model`, `--prompt`, `--tokens`, `--temperature`, `--seed`, `--count` | text |
+| `tokens4snes-train probe` (PR #120) | Greedy float decode on `test/assist/probes.tsv`, stopped where the runtime would stop | `--models`, `--probes`, `--tokens` (120), `--positions` (256, the cartridge cache), `--show`, `--backend` | form and pass counts per kind |
+| `tokens4snes-train heldout` (PR #120) | Held-out benchmark from the corpus test bucket: tool choice, answer and chat token F1 | `--conversations`, `--models`, `--limit` (600), `--tokens` (120), `--positions` (256), `--backend` | scores and case counts per kind |
+| `tokens4snes-train tok-train`, `tok-eval` | Train a 512-piece BPE in the tok512 layout; bytes per token on the test bucket | train: `--input`, `--out`, `--coverage`, `--max-bytes`, `--vocab` (512 only); eval: `--tokenizer`, `--input` | tokenizer file, slot report, table |
+| `tokens4snes-train planner`, `g2p`, `decide` | Host experiments for the picture planner (#73), the speech front end (#77) and decision models (#78) | see each module header | Markdown reports |
+| `tokens4snes-cli eval` | Float and integer bits per byte, rows quantized as the cartridge does; stock shape only | `--corpus`, `--model`, `--model-sha256` | float BPB, integer BPB |
+| `tokens4snes-cli console-bench --suite inference --emu` | Converts a checkpoint, builds SlowROM and FastROM, replays on Snes9x and Mesen-S, compares with the integer reference; stock shape only | `--model`, `--model-sha256` | token IDs, 1,360 KV bytes, 512 logits and layer checksums matched or not; frame counts |
+| `tokens4snes-cli convert` | Checkpoint to cartridge tables | `--model`, `--tokenizer`, `--out`, `--dry-run`; `--allow-custom-hashes` for any checkpoint that is not the pinned one | packed tables |
+| `tokens4snes-cli student-warmup`, `student-train`, `student-refine` | The older CPU stock-shape trainer; kept as the independent gradient reference | see `--help` text in `main.rs` | checkpoints |
+
+### 2.2 What is strong and what is missing
+
+Strong today (tools 5):
+
+- **End-to-end parity for the stock shape.** One command takes a GPU-trained checkpoint to a byte-level comparison on two emulators and two mappings. A GPU-trained student has passed it.
+- **Gradient parity gates.** `check` and `smoke` pin the Burn path to the CLI float reference and an independent derivative fixture.
+- **Reproducibility.** Seeded init and order, byte-identical pause and resume, write-once checkpoints with their SHA-256 logged beside them, a config line that refuses a changed setting on resume.
+- **Provenance.** Content-hash splits that never depend on shard order, a sealed test bucket that no verb exports, teacher and judge manifests with grammar and filter versions, loopback-only servers.
+
+Missing, in order of damage to final console quality (tools 5):
+
+1. **No integer path for any non-stock shape.** `ref_model.rs` handles only the stock shape. Every result for the 1.1M and 3.5M students is float, so by rule 2 none of them can be promoted yet.
+2. **No quantization in the training loop.** No fake-quant, no ternary path, and post-hoc int8 error is not measured during training.
+3. **No distillation loss.**
+4. **Only the llama2.c transformer.** The recurrent core, untied head, n-gram tables and routed experts that the designs call for are not in the trainer.
+5. **No intervals on any figure** (#96), no run manifest, no results table, no sweep driver, no job queue.
+6. **The training loop is overhead-bound.** Step time barely changes from 1.1M to 3.5M parameters (tools 2).
+7. **A run holds about 15 GB of RAM** because the corpus and window table are copied (tools 3).
+
+### 2.3 Planned verbs and trainer changes, ranked
+
+Effort: S is up to 2 days, M up to 1 week, L 2 weeks or more (tools 7). Rank is expected effect on the shipped integer model per unit of work.
+
+| Rank | Change | Why it ranks here | Effort | Depends on | Verified by | Issue |
+| ---: | --- | --- | --- | --- | --- | --- |
+| 1 | Shape-generic integer reference and `eval-int` (float BPB, integer BPB, gap, top-1 agreement, KL, bootstrap intervals, same windows as `score`) | Without it no non-stock model can be promoted | M | #94, #96, #104 | Stock T0 receipts unchanged byte for byte; `stories260K` integer BPB on the fixture still 0.823991; a small synthetic shape matches a hand-computed fixture | #121 |
+| 2 | Bit-exact QAT contract: int8 fake-quant that reproduces `convert.rs`, then ternary and 2-bit (section 3, stage 7) | Removes the float to integer gap at the source; quant 1.2 | M | 1, #94; ternary export also #87 | Trainer forward logits equal integer-reference logits with 0 mismatches; exported codes equal last-forward codes byte for byte | #122, #123 |
+| 3 | `queue add` and `queue run`: one exclusive lock, one job at a time, preflight on free RAM and VRAM | Enforces rule 1 unattended; tools 6c | S | none | Lock, stale-lock and resume unit tests; a two-job smoke where the second starts only after the first exits | #124 |
+| 4 | Loop overhead fixes: no per-step host readback, on-device clip, one flat parameter buffer with a fused AdamW kernel, prefetch thread, then graph capture | 2 to 5 times more tokens per GPU-hour is plausible (estimate, to be measured with `bench`); tools 2 | M | none | `check` and `smoke` unchanged; CPU resume still byte-exact; `bench` before and after with setup | #125 |
+| 5 | Logit distillation: KD loss term and an online same-vocabulary teacher | Largest expected quality lever for extra compute; pre 3 | M | a trained teacher | PRE-E3 on `eval-int` with intervals | #135 |
+| 6 | Memory-mapped corpus, mapped window table, bitset reply mask, Feistel order | About 15 GB to near zero resident per run; makes the queue and any rented box practical | S | none | Identical batches step for step against today's loader; resident memory measured | #126 |
+| 7 | Run manifest (`run.json`), model card generator, `runs` results table | Every promotion needs traceable receipts; trainer half of #104 | S | #104 fields, #88 digests | Manifest round-trips; table reproduces `log.tsv`; CI test on a tiny CPU run | #127 |
+| 8 | WSD schedule, `--decay-from` cooldown branches, mixture schedule for the cooldown, `L(D)` fit with Huber loss and bootstrap | One trunk serves many budgets and gives the data-scaling curve; pre 2 | S | 7 | PRE-E1 | #128 |
+| 9 | Integer `heldout` and `probe` with a KV cache on the CPU | Measures what the cartridge will say; removes the quadratic float decode | S | 1 | Stock-shape generations equal `console-bench` token IDs for the same prompt | #121 |
+| 10 | Prompt-token loss weight (`--loss-on` with a weight), counterfactual and distractor `Result:` generator | Needed for POST-E1 and POST-E3 | S | PR #120 | Unit tests on the mask; POST-E1 | #142 |
+| 11 | Recurrent ternary family in `model.rs`: token-shift gated recurrence, untied head, optional Canon taps, gated-delta recall head, STEM and n-gram tables | The design default for every custom language model | L | 1, 2; lock-in waits on #87 | QA-E1 to QA-E5 | #130 |
+| 12 | MoE FFN: family routing from labels, hash and learned member routers, balance and flip-rate receipts | Decides the flagship shape; agent 2.6 | L | 11 for the final model; X1 and X2 can use the llama shape | X1, X2 | #131 |
+| 13 | Turn-machine host reference (grammar, masks, wire codec, slot table, tool references) and the sealed agent benchmark | Every agent claim is judged by it; agent 9 item 1 | L | #88 conventions | Deterministic scoring reproduces; rules-only and MODEL OFF baselines logged | #139 |
+| 14 | Packed multi-model training (a model axis over every family) and an ASHA driver | Sweeps and seeds in one process; spec 4.4 search in hours | L | 3, 4, 7, 8 | Each packed member equals the same config trained alone (bit-exact on CPU) | #129 |
+| 15 | `cards`: fact cards, impact-ordered hashed index, binary fuse filter (carts 5.0 says Bloom; quant 6.4 prices the fuse filter lower per fact), question templates, #49 entries | Facts come from ROM, not weights; post 4.4 | M | Wikidata snapshot | POST-E4 | #146 |
+| 16 | `memo`: memo tables and anchor states built by the integer reference, each entry verified | Instant replies that are provably the model's own; agent 6.5 | M | 1 | Every entry equals live integer output; a planted mismatch fails | #147 |
+| 17 | Document scoring for difference sampling, and a hashed n-gram quality classifier | Data selection that serves every student; pre 1.2, 3.3 | M | 5 for the teacher | PRE-E4 | #134 |
+| 18 | `typing-sim`: presses per word for each pad keyboard design with the real predictor | Settles the input design before any cartridge depends on it; carts 3.2 | S | none | Replays held-out sentences with the real predictor | #148 |
+| 19 | Tokenizer unpin: `corpus`, `train` and the CLI accept a named tokenizer digest; `tok-train` reserves wire tokens | Needed before any vocabulary change; section 3 stage 1 | M | owner decision on a swap | PRE-E6, X3 | #136 |
+| 20 | Rented-box kit: Linux build recipe, tune-cache bundle, `--checkpoint-every`, SIGTERM save, arrival hash check | Lets an approved paid run use every minute; tools 6a | S | 6, 7; owner approval before any use | A WSL run killed and resumed reproduces the uninterrupted checkpoints on CPU | #154 |
+
+Not on the list on purpose: distributed data-parallel training. One GPU is mostly idle at these sizes, so packed models beat it (tools 6a).
+
+## 3. The pipeline
+
+Each stage lists its purpose, the default, the command, the check that must pass, the evidence to keep and the rule for moving on.
+
+### Stage 0. Recipe and fit
+
+- **Purpose.** Fix the use case, the board (4 MiB HiROM or 6 MiB ExHiROM, D24) and the budget row before any training.
+- **Default.** Take the budget row from spec 1.2 or from [model-program.md](model-program.md). A shape is infeasible, not merely penalized, if it breaks one of: widest matrix input within the low-mirror cap (about 340 to 450 inputs for the three-per-byte kernel and 150 to 200 for four per byte, or tables in a long bank at a small cost per weight; estimates, [capacity-math.md](capacity-math.md) section 2), lookup tables plus stack, direct page and NMI state within 8 KiB, state within the WRAM allowance, resume state within the board's SRAM, ROM within the board, and the accumulator guard provable from activation clamps (spec 4.4).
+- **Command.** Planned: `model fit` (#39, #129). Today: check by hand, and time the shape with `tokens4snes-train bench --backend cuda --shape D,H,L,HEADS,KV`.
+- **Check.** The recipe names its baseline, its sealed set and its ship bar before the first run.
+- **Record.** The recipe as key=value text in the run directory.
+- **Move on when** the shape passes every static check on the pessimistic cost band. Until #87 reports, every non-stock shape is host-only and provisional.
+
+### Stage 1. Tokenizer
+
+- **Purpose.** Choose the vocabulary once, because a change invalidates every checkpoint, teacher, anchor state and memo table.
+- **Default today.** The pinned `models/tok512.bin`. `corpus` and `train` refuse any other tokenizer digest, and `tok-train` writes 512 pieces only.
+- **What the study found.** A 512-piece vocabulary trained on our text (`chatmix512-c0.99`) gives 13.5% more bytes per token on `Bot:` replies and 16% to 20% on prose and chat, at the same head cost. A swap needs a retrained model and touches about 25 places ([tokenizer-study.md](tokenizer-study.md)). 259 of the 512 slots are specials and byte fallback. The wire format in agent 3.2 would reserve about 63 IDs.
+- **Commands (today).**
+
+```sh
+tokens4snes-train tok-train --input mix.txt sft.txt --vocab 512 --coverage 0.99 --out new512.bin
+tokens4snes-train tok-eval --tokenizer models/tok512.bin new512.bin --input mix.txt sft.txt
+```
+
+- **Check.** Every held-out text decodes back to itself byte for byte.
+- **Record.** Tokenizer SHA-256, training files and their digests, coverage, the slot report.
+- **Decision rule.** Keep tok512 for every current run. Adopt another vocabulary only at a full retrain boundary, and only if PRE-E6 shows at least 10% more displayed bytes per second at no more than 0.01 worse bits per byte and X3 has fixed the reserved wire tokens. The spec's 256 to 384 output pieces (spec 4.1) and the survey's 384 to 1,024 sweep (pre 6.8) disagree on the best size; PRE-E6 settles it, and 512 stays until then because it is the only size the cartridge loads.
+- **Ordering consequence.** The long trunks of stage 3 and the teacher of stage 4 are tied to a vocabulary. Decide the tokenizer before spending multi-day runs that would be discarded by a swap.
+
+### Stage 2. Data
+
+- **Purpose.** Build a corpus whose every source is licensed, recorded and split the same way everywhere.
+- **License order.** Project-made first, then CC0 or public domain, then CC BY with attribution. No NC, ND, SA or GPL material in a ROM. Teachers are Apache-2.0 only. TinyStories and SimpleStories-JA are comparison corpora, not training data for shipped models ([README.md](README.md)).
+- **Split rule.** Bucket = the first two bytes of SHA-256(text) as a big-endian u16, mod 100. Bucket 0 is dev, bucket 1 is test and is never exported, the rest is train. Generated families split by family key so a paired family never straddles a split. Assistant exports carry a family line keyed by the first `User:` turn, so the same opening question never sits in both train and test, and the export refuses any conversation that opens with a probe prompt.
+- **Where the first corpora stand against that order.** `pre-mix1` includes Wikipedia-derived text under CC BY-SA 4.0 and GFDL, CC BY 4.0 text, and chat data under openmdw-1.1; `sft2` is openmdw-1.1 and CC BY 4.0 data. Share-alike material is barred from the ROM, and no decision yet says whether weights trained on it may ship or be published ([model-program.md](model-program.md) section 12). Until the owner decides, models trained on these corpora are host experiments, and a release candidate needs either that decision or a mix without share-alike sources.
+- **Corpora on the training machine today** (outside the repository): `pre-mix1`, about 3.535B training tokens of general text (Wikipedia, STEM and question-answer text, chat); `sft2`, 101,422 conversations and 17.5M tokens of console chat and tool traces. `sft2` was built before the exporter fixes in PR #120 (an English filter that rejected valid short text, markdown stripping that changed content, parallel tool calls in the wrong order, and a document-hash split), so it is stale: rebuild it with the corrected `assist-export` before any fine-tuning run. Probe and held-out scoring also became stricter in the same PR, so earlier counts do not compare with new ones.
+- **Commands.** `corpus`, `teach` and `judge` are on main; the `text-export` and `assist-*` verbs land with PR #120.
+
+```sh
+tokens4snes-train text-export --out mix.txt --licenses cc-by-4.0,cc0-1.0 --sources a.parquet b.parquet
+tokens4snes-train assist-export --out assist.txt --max-tokens 256 --too-long candidates.tsv \
+  --sources chat.jsonl tool_calling.jsonl
+tokens4snes-train assist-teach --candidates candidates.tsv --out runs/rewrite-1 --count 50000 --parallel 16 \
+  --teacher "..." --teacher-revision "..." --teacher-license "..." --runtime "..." --quant "..." --role train
+tokens4snes-train assist-teach --export rewrites.txt --runs runs/rewrite-1
+tokens4snes-train corpus --input assist.txt --out corpora/assist --source "..." --revision "..." \
+  --license "..." --teacher "none" --teacher-license "n/a" --role train --exclude sealed-texts.txt
+```
+
+- **Defaults.**
+  - Filter by form and length only (plain ASCII, no code, tables or links, one exchange within 256 tokens).
+  - Teacher rewrites are short and plain: at most three short sentences, facts and numbers kept exactly, nothing added (the `assist-teach` prompt; post 1.8).
+  - Rewrite the weakest quarter of documents instead of dropping them, and keep real text in the mix (pre 1.3, 1.4).
+  - Planned: a hashed n-gram quality classifier trained on a few thousand local judge labels, used to down-weight the bottom 10% to 20%, never as a hard top slice (pre 1.2, 1.7).
+  - Repeat data up to about 4 passes. Never repeat teacher-generated text many times (pre 1.8, 3.5).
+  - Unknown facts are not taught in SFT. Rewrite them as `Call: lookup` traces or hedged answers (post 4.5, POST-E2).
+- **Check.** The export report lists every refusal reason. `judge-report` on a sample is not below the previous data on the same seed. No sealed text appears in the corpus (`--exclude`).
+- **Record.** `manifest.tsv` (its SHA-256 goes into the trainer's config line automatically), source URL, revision, license and SHA-256 per source for the #49 manifest, and for teacher data the teacher, runner, release and quantization (D23).
+- **Move on when** dev and test buckets exist, provenance is complete, and the license of every source has been rechecked for this run.
+
+### Stage 3. Pretraining
+
+- **Purpose.** Give each console shape as much general language as the data supports. Model size is fixed by console cycles, so the question is how long to train, not how big (pre 0.1).
+- **Target.** 3 to 4 passes of the 3.535B-token corpus, 10B to 14B tokens seen (pre 6.1). The spec's 100 to 300 tokens per active parameter (spec 4.1.5) is superseded: at the measured rate a student sees thousands of tokens per parameter in a day, and the over-training evidence says that is safe. PRE-E2 tests the repetition limit at our size.
+- **Measured host training rate (not a console speed).** At batch 256 x 256 on the RTX 4090 with the GPU to itself: about 143K tokens per second for the 1.1M shape and about 129K for the 3.5M shape, which is about 12.4B and 11.1B tokens per GPU-day.
+- **Command (today).** This is the first run as it was made: 15,000 steps is about a quarter of one pass. A step at this batch sees about 61,000 tokens, so one pass is about 58,000 steps and the 3 to 4 pass target is about 175,000 to 230,000 steps.
+
+```sh
+tokens4snes-train check --backend cuda && tokens4snes-train smoke --backend cuda
+tokens4snes-train train --backend cuda --corpus corpora/pre-mix1 --run runs/pre1-s1 \
+  --init scratch --shape 128,344,6,8,2 --seed 1 --steps 15000 --batch 256 --seq 256 \
+  --lr 0.002 --eval-every 1000
+```
+
+- **Schedule today.** Fixed in the trainer: AdamW betas 0.9 and 0.95, weight decay 0.01 on matrices only, clip 1.0, linear warmup over 5% of updates, cosine to 10% of peak.
+- **Schedule default once built (planned, rank 8).** Warmup, constant, then linear decay to zero over the last 15% to 20%, beta2 raised in the cooldown, last checkpoints averaged, cooldown branches at each doubling of tokens (pre 6.2). For int8 QAT runs a 33% warmdown is the published optimum below 100M parameters (quant F1.8); it is an arm of PRE-E1, not the default, because that study started QAT from initialization and ours will not.
+- **Learning rate.** Sweep 5 values a factor of 2 apart at 200M tokens on two widths, then lower the best value for the long run, because the optimum falls as the horizon grows (pre 2.5). Rescale weight decay with run length to hold the AdamW timescale (pre 2.9). No gradient accumulation (pre 2.8).
+- **Results so far (float, dev split of `pre-mix1`).** 1.1M shape, 15,000 steps at learning rate 0.002: 1.68162 bits per byte. 3.5M shape, 23,000 steps at 0.0015: 1.45536. The runs saw 0.91B and 1.40B tokens, well under one pass of the corpus, so both are far from the target above.
+- **Check.** `check` and `smoke` pass on the backend first. `log.tsv` shows dev bits per byte falling. A paused and resumed run reproduces its checkpoints.
+- **Record.** `config.txt` (the full config line with the corpus digest), `log.tsv`, every checkpoint SHA-256, backend, GPU, trainer revision.
+- **Move on when** a fitted `L(D) = E + B / D^beta` (Huber loss, bootstrap intervals, at least four branch points; pre 2) predicts less than about 0.01 bits per byte from another GPU-day. The 0.01 floor is proposed here; it is the smallest difference the experiments below treat as real. Until the fit exists, stop at the 10B to 14B target.
+
+### Stage 4. Same-vocabulary teacher and distillation (planned)
+
+- **Purpose.** One larger model on our own tokenizer teaches every student: each size, the int8 and ternary variants, and each per-game fine-tune. Distillation pays when one teacher serves many students (pre 3.1).
+- **Default.** A 30M teacher on the current tokenizer, trained on the full corpus plus teacher-written text for about 10B tokens, then online forward-KL into each student with alpha 0.5 and temperature 1. The older plans disagree on the teacher: spec 4.1.3 names `tiny1m`, and tools 7 item 5 a cached top-k logit file. This page takes the larger online teacher, because a 512-way distribution is cheap to compute in the same process and cached top-k logits bias the student (pre 3.4). Use the local Qwen teacher for text and data selection, not for logits (pre 6.4, 6.9).
+- **What can run today.** The 13.6M shape (`--shape 512,1376,5,16,1`) can be trained with `train` as a first teacher. The KD loss itself is planned (rank 5).
+- **Check.** PRE-E3: the 30M teacher improves the 1.1M student by at least 0.04 bits per byte at equal tokens. If the 10M teacher beats the 30M, do not build a 100M one.
+- **Record.** Teacher checkpoint SHA-256, its dev score, alpha, temperature, and the no-KD control at equal tokens and seeds.
+- **Move on when** PRE-E3 passes. If neither teacher gains more than 0.02, drop KD and spend the time on data.
+
+### Stage 5. Chat format and supervised fine-tuning
+
+- **Purpose.** Teach the turn format, tool calls and short answers without teaching facts the model cannot hold.
+- **Default.**
+  1. Put chat and tool-trace text into the last 5% to 10% of pretraining tokens (post 6.4). Planned: it needs the mixture schedule of rank 8. PRE-E5 measures the gain.
+  2. Fine-tune from the pretrained checkpoint with reply-only loss, at most about 4 passes of the SFT set (post 1.3, 1.11). `--loss-on replies` scores `Bot:` and `Call:` lines and the closing EOS, so `User:`, `System:` and `Result:` lines are already unscored.
+  3. Order the data: general chat first, then tool and question-answer traces, as two consecutive runs (post 1.7).
+  4. Include no-tool requests, out-of-catalog requests, error results, and counterfactual, distractor and empty results at about 20%, 10% and 5% of result-bearing examples (post 6.7, 6.8, POST-E3).
+- **Command (PR #120).** Windows are document-aligned, one per conversation, so one pass of the first `sft2` build (101,422 conversations) was about 390 updates at batch 256 and four passes about 1,560 [derived]; recount after the rebuild. The commands below assume the rebuilt corpus is `corpora/assist`, made from `assist.txt` as in stage 1. A reply-only run logs the usual all-token dev score and appends `dev_reply_nats` and `dev_reply_bpb`.
+
+```sh
+tokens4snes-train train --backend cuda --corpus corpora/assist --run runs/sft-s1 \
+  --init parent --parent runs/pre1-s1/step0015000.bin --loss-on replies \
+  --seed 1 --steps 1500 --batch 256 --seq 256 --lr 0.0005 --eval-every 250
+tokens4snes-train probe --models runs/sft-s1/step0001500.bin --show
+tokens4snes-train heldout --conversations assist.txt --models runs/sft-s1/step0001500.bin --limit 600
+```
+
+- **Learning rate.** 0.0005 is the starting point (the make-your-own setting for a parent start, and the rate the closest published micro models used; post 1.1). Sweep one step either side.
+- **Ablation.** A prompt-token weight of 0.1 or 0.3 instead of 0 (POST-E1). Today only weight 0 (`replies`) and weight 1 (`all`) exist.
+- **Check.** Run `probe` and `heldout` alone on the machine, after training ends. Form counts rise; the action-class confusion matrix (answer, call, ask, refuse) is reported, not only an average (post 3.13).
+- **Baseline to beat.** Stock shape, first chat corpus: 1.42250 (parent start) and 1.42140 (scratch) dev bits per byte; probes 5 form and 0 pass, and 11 form and 1 pass, of 26; `stories260K` 0 and 0. Those probe counts used the first, more lenient scoring and have not been rerun under the stricter rules of PR #120, which can only lower them. A 260K model learns some format and almost no content.
+- **Record.** Parent SHA-256, loss mode, probe and held-out tables with the probe file digest, the SFT dev curve.
+- **Move on when** the model is fluent on the assistant dev split and its held-out scores beat the previous size with a paired interval that excludes zero.
+
+### Stage 6. After SFT: selection, preferences, reinforcement (planned)
+
+Run in this order and stop at the first stage that does not beat its control (post 6.6).
+
+| Step | What | Guard | Adopt when (POST-E5) |
+| --- | --- | --- | --- |
+| 1 | Rejection-sampling fine-tuning: sample 8 replies per prompt, keep those that pass deterministic verifiers (call syntax tree match, result copied, answer in the first clause), fine-tune | Only prompts the model sometimes solves | Paired win rate against SFT at least 55% with the interval above 50%, call match not lower, length up by under 20%, and at least 5 points above a random-label control |
+| 2 | KTO on pass or fail labels, or ORPO; pairs are teacher rewrite (chosen) against a failing student sample (rejected) | Track the chosen log-probability for likelihood displacement; validated judge only (POST-E6) | Same bar |
+| 3 | GRPO, only for verifiable call correctness | fp32 updates, ratio guards, weight rollback, a random-reward arm at the same budget | Beats the random-reward arm; no format collapse |
+
+### Stage 7. Quantization
+
+- **Today.** Float training, then post-hoc int8 through the converter, for the stock shape only. `tokens4snes-cli eval` reports the float and integer scores side by side.
+- **Planned contract (rank 2; quant 1.2).** The training forward pass is the integer graph:
+  1. One integer graph, two executors: the Rust integer reference and the trainer's fake-quant forward.
+  2. Every matmul operand integer-valued and every accumulator below 2^24, so the GPU forward is exact, not approximate.
+  3. Round half up on the magnitude, as the cartridge does. Ties-to-even only where the offline converter uses it.
+  4. Static power-of-two activation scales, learned on the log2 scale and frozen for the last 10% to 20% of steps.
+  5. Sigmoid, SiLU and exp as the same tables the ROM holds.
+  6. Export the codes the trainer used in its last forward pass, never re-quantize.
+- **Ternary and 2-bit recipe (quant 2.2, 7.5).** Float warm start, then QAT for about the final 45% of tokens, Adam state kept, the stage-2 peak learning rate swept from 1x to 30x the float peak, cooldown inside the QAT phase. Absmean per-tensor ternary; the recurrent gate projection and the output head at 2-bit as the first ablation (same kernel cost, largest measured penalty). Watch the zero ratio per tensor. Sources disagree on the QAT share: spec 4.1.2 and the 1B result give 80% to 90%, the fitted law extrapolates to 40% to 50% at our tokens per parameter byte. This page starts at 45% because the law accounts for run length; QA-E3 tests 20% and 45% against ternary from step 0.
+- **Storage format.** Four ternary weights per byte is the proposed default and an open decision (#133; #87 measures the kernel, and three per byte is the fallback): it is the densest code a byte can index directly and the fastest unconstrained one (estimate, no parity tier; [capacity-math.md](capacity-math.md) section 1). Five per byte is an experiment on expert matrices only (P1 and P2 in section 6, #133). Train to the format that will ship: the integer reference asserts each format's accumulator and activation bounds.
+- **Holds.** No QAT export before #94. No ternary shape lock-in before #87. Int4 weights are not used (about 58 clocks per weight, estimate, no parity tier; quant 1.2).
+- **Check.** QA-E1: 0 logit mismatches between trainer forward and integer reference on a fixed set, a count and not a tolerance; exported codes equal last-forward codes byte for byte; clamp counters as in the stock T3 gate.
+- **Record.** Scales, switch point, stage-2 learning rate, zero ratios, mismatch count.
+
+### Stage 8. Integer evaluation
+
+- **Today, stock shape.**
+
+```sh
+tokens4snes-cli eval --corpus TinyStories-valid.txt --model runs/student-a/step0001500.bin --model-sha256 <sha>
+```
+
+- **Today, any other shape.** Float only (`score`, `probe`, `heldout`). Such results are progress reports and cannot promote a model.
+- **Planned.** `eval-int` on the corpus dev windows (rank 1) and integer `heldout` with a KV cache (rank 9), as queued CPU jobs that still obey rule 1.
+- **Rules.** Dev split only while refining. The sealed set runs once per candidate, with its digest, the named baseline on the same set and thresholds fixed beforehand. Paired bootstrap for scores, Wilson intervals for rates, exact McNemar for paired binary outcomes (spec 5). Report a risk and coverage curve for abstention, never one accuracy (agent 5.4).
+- **Judges.** A local judge may rank data and open chat only after POST-E6: kappa at least 0.6 against owner labels, swap consistency at least 90%, dummy-answer acceptance under 5%, self-preference gap under 5 points. Teacher and judge are both Qwen-family today, so self-preference is a live risk (post 5.5). Prefer reference "contains" checks where a reference exists.
+- **Move on when** the candidate clears its ship bar on dev with margin. Then run the sealed set once.
+
+### Stage 9. Pack and two-emulator parity
+
+- **Command (today, stock shape).** On Windows run it inside WSL, where the pinned Snes9x and Mesen-S libretro cores are installed in `/usr/lib/libretro` and `ca65` and `ld65` are on the path ([make-your-own.md](make-your-own.md), "Before you start").
+
+```sh
+tokens4snes-cli console-bench --suite inference --emu --model runs/sft-a/step0001000.bin --model-sha256 <sha>
+```
+
+- **What it proves.** Generated token IDs, all 1,360 KV-cache bytes, the final 512 logits and every layer checksum equal the Rust integer reference on both cores, in SlowROM and FastROM (T1/T2 parity).
+- **Non-stock shapes.** Planned: the model package (#104), the shape-generic reference (rank 1) and the measured kernels (#87).
+- **Record.** The receipt text, core versions, frame counts, the checkpoint SHA-256. A speed is quoted only beside this receipt and its tier.
+- **Move on when** both cores and both mappings match with zero differences.
+
+### Stage 10. Model card, rights manifest and release readiness
+
+- **Model card.** Name, digest, architecture and shape, tokenizer digest, data cutoff of every source, teacher and its cutoff, backend, seed, trainer revision, budget row, eval receipts, parity receipt ([README.md](README.md), "What a run must hand back"). Planned generator: rank 7.
+- **Rights manifest (#49).** One entry per dataset, teacher and asset: URL, revision or snapshot date, SHA-256, license, obligations, attribution text.
+- **Ready to publish means** the card is complete, every source is in the manifest with its license rechecked, no sealed text was trained on (digests), teacher text came only from Apache-2.0 models, and the package carries the checkpoint, the tokenizer and the integer receipts.
+- **Two boundaries.** Wikipedia text is CC BY-SA. Share-alike text must never ship in a ROM, so ROM fact cards come from Wikidata (CC0). Whether it may be training text for a shipped or published model is an open owner decision ([model-program.md](model-program.md) section 12). Synthetic datasets are regenerated from recipe and seed and are not published (D21).
+- **Publishing anywhere, Hugging Face included, needs the owner's explicit go.** Nothing in this playbook uploads anything. This is engineering diligence, not legal advice.
+
+## 4. Recipes per model type
+
+Shapes for custom kernels are provisional until #87. Ship bars are from spec 5.1 unless another page is named.
+
+| Model type | Shape | Data | Loss and training | Evaluation | Ship bar |
+| --- | --- | --- | --- | --- | --- |
+| **Stock-shape student** (runs on today's kernels) | The `stories260K` shape, int8, tok512; `--init parent` or `--init scratch` with no `--shape` | A game or chat corpus from `teach` or `assist-export` | Cross-entropy; `--loss-on replies` for chat; post-hoc int8 | `score`, `tokens4snes-cli eval`, `probe`, `heldout`, `console-bench` | Beats `stories260K` on the feature's sealed set; T1/T2 parity on both cores and both mappings |
+| **Fast dialogue model** (#76) | Ternary recurrent core, d96 (d128 if ternary needs the width), 3 recurrent layers plus 1 recall layer, FFN 256, at most 0.35M active weights per token (spec 1.2, 6) | Pretraining mix, then game dialogue with paired-fact families; facts through retrieve, rerank and fill | Cross-entropy plus KD; float warm start then ternary QAT; grammar masks on during training for constrained tasks (spec 4.1.6) | Integer path only: paired-fact families, recall probe, sealed domain text | Parity; at least 1.0 live token per second measured; Wilson lower bound at least 0.75 on 60 sealed families; recall at least stock plus 15 points; blind preference at least 60% |
+| **General assistant** | Routed experts over a recurrent trunk; see [model-program.md](model-program.md) and agent 2.5. Host stand-ins today: the 1.1M, 3.5M and 13.6M llama shapes | Pretraining mix, console chat, execution-first tool traces with the negative families (agent 7.1) | Dense float warm start, upcycle into experts, family from labels, freeze the router before the ternary switch, nested member dropout for the 4 MiB sibling (agent 2.6); reply-only loss; stage 6 after SFT | The sealed agent benchmark on the integer model, with rules-only and MODEL OFF runs on the same items (agent 7.2) | Hard gates at zero (invalid call executed, unsupported numeral shown, resume or parity mismatch); action class accuracy at least 90%; the full table in agent 7.3 |
+| **Dense overnight model** | Every stored weight active on every token; sized in [model-program.md](model-program.md). Host stand-in today: the 13.6M llama shape | The full pretraining mix to exhaustion, plus letters and long-form replies | Cross-entropy plus KD; ternary QAT under the contract | Integer bits per byte on sealed text; replies matched to their letters by blind raters; ledger audit for invented facts | Parity; identical tokens after a power cut and resume; blind match at least 70% against a shuffled control and zero invented player facts (carts 5.2) |
+| **Picture planner and critic** (#73, #75) | Hashed word and bigram bag into a small MLP with factorized slot heads under legality masks; exact checklist critic first, learned critic second | Project-made: a deterministic generator of legal plans with authored caption templates | Multi-task cross-entropy over slot heads; `tokens4snes-train planner` | Held-out caption strata; the owner's 22 prompts are a sealed showcase and are never read in training | 100% legal plans; every-subject recall at least 0.95; checklist all-correct at least keyword plus 0.15 on the compositional-novel stratum; plan within 1 s live, measured on both cores |
+| **Speech front end** (#77) | Frequency-ranked exception lexicon plus per-letter CART letter-to-sound trees and a duration tree of at most 64 leaves | CMUdict (permitted with notice), the models' own output vocabulary, permitted aligned speech | No gradient language-model training: EM alignment and tree growing; `tokens4snes-train g2p` | Held-out words by hash bucket; held-out generated text | At least 97% token-weighted word accuracy on held-out model output within 16 KiB; rhyme test at least 75% with 24 listeners |
+| **Decision models** (#78) | Compiled ROM tables when inputs fit about 15 bits; a 3 KiB bag-of-token linear model; trees; bit-sliced logic-gate networks and Tsetlin learners where tables stop fitting (quant 6.1, 6.3) | Self-play, exact solutions, search teachers | No gradient language-model training: solve exactly when enumerable, else imitate a search teacher and extract a tree or table (spec 4.2); `tokens4snes-train decide`. Gate-network trainer planned | Sealed held-out requests, exploit analyzer, counterfactual sensitivity; for on-console learners, a lesson log replayed by the Rust reference gives the same SRAM bytes (carts 5.3) | Beats or ties the strongest authored rule and wins a paired playtest of at least 23 players; until then authored rules ship |
+| **SPC700 music models** (#83, #13) | Tables or a few KiB of int8 or gate logic resident in audio RAM, stepped by the SPC700's own timers (carts 5.5) | Project-made patterns and the rule songwriter's output | Counting and small fits on the host; no language-model training | Event-log hash for repetition, beat timing under full 65816 load, audio compared across both cores | No dropped beat under full 65816 load with audio compared across both cores; at least 65% of 12 or more musicians prefer it to a fixed loop (carts 5.5; listening protocol in [pulse-deck-fun.md](pulse-deck-fun.md)) |
+| **Memo tables and fact cards** | Reply token IDs and anchor states in ROM; cards with an impact-ordered hashed index and a binary fuse filter | Cards from Wikidata (CC0); memo contexts from the most likely first turns | Nothing is trained: the integer reference generates each memo entry; `cards` and `memo` builders planned | Every entry recomputed and compared; POST-E4 for the index | Every memo entry equals live integer output on both cores and a planted mismatch fails CI; index under 1.5 MiB with top-1 at least 60% on owner-written in-store questions; a filter hit is confirmed against the retrieved card before anything is marked as checked (carts 5.0) |
+
+## 5. Compute plan for one RTX 4090
+
+**What a GPU-day buys (measured host training rates, batch 256 x 256, GPU to itself).**
+
+| Job | Rate | One GPU-day |
+| --- | --- | --- |
+| 1.1M shape `128,344,6,8,2` | about 143K tokens per second | about 12.4B tokens, about 3.5 passes of `pre-mix1` |
+| 3.5M shape `256,688,5,8,1` | about 129K tokens per second | about 11.1B tokens, about 3.1 passes |
+| 13.6M shape `512,1376,5,16,1` | not measured; run `bench` first | unknown |
+| One pass of the first `sft2` build (about 390 updates at batch 256) | same loop | about 3 minutes [derived] |
+| Local teacher (Qwen4-35B-A3B, 16 slots) | about 270 completion tokens per second | about 23M teacher tokens ([make-your-own.md](make-your-own.md); pre 1.4) |
+
+So one student reaches the 10B to 14B target in about a day, and the scarce resources are unique data and teacher tokens, not student compute (pre 5a). The loop fixes of rank 4 would shift that further.
+
+**Order runs so nothing is repeated.**
+
+1. Measure first. `bench` every new shape. Run the short learning-rate sweep before any long run.
+2. Settle the tokenizer before the long trunks (stage 1).
+3. One trunk per shape. With the planned WSD schedule, cooldown branches at each doubling give a final-quality model at every budget and the `L(D)` curve from a single run; SFT, KD and QAT then fork from saved stable checkpoints. With today's cosine schedule a run cannot be extended, so size it deliberately.
+4. Train each teacher once and reuse it for every student, variant and fine-tune.
+5. Pack seeds and sweep arms into one process and prune with ASHA once rank 14 exists. Until then, run arms back to back through the queue.
+6. Keep evaluation off the GPU's clock where possible, but still serial: integer evaluation is a queued CPU job, not a background task.
+
+**Budgets at the measured student rate (pre 5a).**
+
+| Budget | Plan |
+| --- | --- |
+| 1 GPU-day | Learning-rate sweep at two widths (about 10 runs of 200M tokens); one trunk of the production shape through one full pass with cooldown branches; a cooldown data-mix check. No teacher. |
+| 7 GPU-days | The same for three shapes; a 30M same-vocabulary teacher on about 10B tokens (1 to 3 days, estimate); every student distilled over 2 to 4 passes; difference sampling with the teacher. Teacher generation on other days. |
+| 30 GPU-days | A 100M teacher only if PRE-E3 says size still pays; 15 to 20 days of interleaved teacher generation for about 30% more unique data; students retrained on the larger corpus with KD; the vocabulary study; per-game fine-tunes. |
+
+**When renting would be justified.** Only for batched teacher generation, the one step the local card cannot match and whose output never needs redoing (pre 5b). Not for student training, evaluation, export or parity. All of these must be true first:
+
+1. The generation prompts are frozen and piloted locally, and the judge is validated (POST-E6).
+2. The rented-box kit exists and has survived a kill and resume in WSL (rank 20).
+3. The owner approves the specific spend in writing. One shot, sized so it will not need redoing.
+4. Token files only leave the machine. Teacher text is regenerated, never uploaded (D23).
+
+For scale: late-2026 on-demand prices were about 3 to 5 US dollars per H100-hour, so 50 dollars is 10 to 17 hours (pre 5c).
+
+## 6. Experiment queue
+
+IDs keep their page numbers with a prefix: PRE is pre 7, POST is post 7, QA is quant 8, X is agent 10, P is the packing pair from [capacity-math.md](capacity-math.md) section 1.4. Cost is GPU-hours for all arms and seeds, derived at the measured 1.1M or 3.5M rate; rates for recurrent and routed models are unmeasured, so those rows are estimates. "Today" says whether the current trainer can run it and names any other tool it waits on. Order is value per GPU-hour.
+
+| # | ID | Question | Arms | Metric and threshold | GPU-h | Unlocks | Today? |
+| ---: | --- | --- | --- | --- | ---: | --- | --- |
+| 1 | POST-E6 | Can the local judge be trusted? | Judge against 300 owner-labeled replies; swap, dummy and self-preference probes | Keep if kappa at least 0.6, swap consistency at least 90%, dummy acceptance under 5%, self-preference under 5 points | 0 (about 1 h of judge server) | Every judged row in stages 5 to 8 | No: needs owner labels and a judge harness for student replies |
+| 2 | POST-E4 | Does a hashed, quantized ROM index find the right card? | Float BM25 against the 8-bit index, with and without query expansion, on 30K to 40K facts | Under 1.5 MiB; top-1 within 1 point of float; expansion adds at least 5 points; top-1 at least 60% on owner-written questions; at most 1,500 postings per query. Rejected below 40% | 0 (CPU; teacher expansion overnight) | The fact-card design | No: needs `cards` |
+| 3 | X8 part 1 | Does word-level input keep reading at typing pace? | Cost model: pieces, words, READ-lite at 6 and 12 words per minute | Word-level halves the median wait at 6 words per minute | 0 (CPU) | Whether to price a second input vocabulary (part 2: two student runs) | No: needs the cost simulator |
+| 4 | POST-E1 | Does a small loss weight on prompt tokens help? | Weight 0, 0.1, 0.3; `Result:` unscored | Adopt nonzero only if judge pass rate rises at least 3 points, interval excluding 0 on both seeds, format validity down at most 1 point | 1 to 2 | The SFT loss default | Partly: weights 0 and 1 only |
+| 5 | X3 | Does the compact wire format cut steps without hurting chat? | Same verified traces as text and as wire format v2, equal steps | Median steps per solved tool turn down at least 60%, zero numeral copy errors, task success within 1 point. Falsified if chat bits per byte worsens over 0.02 or rules mis-slot over 2% of real turns | 1 to 2 | The turn format and the reserved token IDs | Trainer yes; needs the wire codec |
+| 6 | POST-E3 | Does counterfactual result training make replies follow the result? | True results only, against plus 20% counterfactual, 10% distractor, 5% empty; at 1.1M and 3.5M | Memorization ratio at most 0.10, true-result copy at least 90%, at most 2 points lost | about 2 | The SFT data mix for grounding | Yes, once the generator exists |
+| 7 | X4 | Rules, model or both for the action decision? | Rule router; model first-token decision; hybrid with a calibrated margin | Hybrid at least 95% action accuracy with at most 2% wrong actions; model adds at least 5 points where rules do not cover | under 1 | Which tools ship rule-only | Trainer yes; needs the turn-machine reference |
+| 8 | PRE-E5 | Does a high-quality cooldown mix help chat? | Uniform cooldown against chat and top-quality text upsampled 4x, from one checkpoint | Chat dev better by at least 0.03 with general dev worse by at most 0.01. Falsified under 0.01 | about 6 | Stage 5 step 1 | No: needs rank 8 |
+| 9 | QA-E1 | Is the static integer contract exact, and what does it cost? | Float-scale int8 activations against the full contract, 100M tokens | 0 mismatches, cost at most 0.02 bits per byte. Any mismatch blocks every other QA experiment | about 1 [estimate] | All quantized training | No: needs ranks 1, 2, 11 |
+| 10 | PRE-E1 | WSD with decay to zero against cosine; does `L(D)` extrapolate? | Cosine to 10%; WSD with 20% linear decay and three branches; 2B tokens | WSD better by at least 0.01; extrapolation error at most 0.01. Falsified if worse by 0.005 or error above 0.03 | about 17 | The schedule default and the stopping rule | No: needs rank 8 |
+| 11 | PRE-E3 | Does a same-vocabulary teacher pay, and how big? | No KD; 10M teacher; 30M teacher; 1B student tokens | 30M teacher gains at least 0.04. Falsified if neither gains over 0.02 | 25 to 40 [estimate, teacher rate unmeasured] | Stage 4 and whether to build 100M | Teachers yes; KD no |
+| 12 | QA-E2 | Where does precision matter at equal clocks? | All ternary; 2-bit gate; 2-bit gate and head; all 2-bit; float | Adopt the cheapest arm within 0.01 of the best. Reject the gate hypothesis under 0.02 gain | about 6 [estimate] | Precision map of the core | No |
+| 13 | QA-E3 | Float then ternary, and at what share? | Ternary from step 0; switch with 20% or 45% QAT; stage-2 rate 1x, 3x, 10x | Best switch arm beats from-scratch by at least 0.02. Under 0.01: keep from-scratch | about 9 [estimate] | The QAT schedule | No |
+| 14 | PRE-E2 | How much repetition is safe at 1.1M? | 2B tokens seen from pools of 2B, 0.5B, 0.125B | 4 passes within 0.01 of 1 pass; 16 passes worse by at least 0.03. If 4 passes lose over 0.02, make more data first | about 23 | The 10B to 14B target | Yes, with sub-corpora from a shuffled export (`corpus --max-docs`) |
+| 15 | X1 | Do routed matrix experts beat dense at equal active compute? | Dense; family only; family x hash; family x learned; flat learned; lookup rows instead; READ-lite | Keep experts only if the best routed arm beats dense by at least 0.03 and is not worse than lookup rows. Under 0.015: drop to the last rung of agent 2.7 | about 12 [estimate at 70K tokens per second] | The flagship shape and ROM split | No: needs rank 12 |
+| 16 | X2 | Does routing survive the ternary switch? | Router frozen; router trained through; hash members; dense control | At most 2% flips with zero trainer-to-integer flips; routed penalty at most dense plus 0.02 | about 6 [estimate] | Learned against hash members | No |
+| 17 | QA-E5 | Which ROM capacity pays per byte at 500M tokens? | None; n-gram tables; STEM; STEM by hashed bigram; lookup experts; tables plus STEM | Keep arms gaining at least 0.02. Drop n-gram tables as default under 0.03 | about 18 [estimate] | How the ROM beyond the core is spent | No |
+| 18 | QA-E4 | Which recall layer? | 4 recurrent; plus one gated-delta head; plus one window layer; plus repetition data | Delta head recovers at least 50% of the window layer's recall gain at no more than 25% of its extra clocks | about 7 [estimate] | The recall head | No |
+| 19 | PRE-E4 | Does difference sampling help on our data? | Top 50% by teacher minus reference, 2 passes, against uniform, 1 pass | Chat dev better by at least 0.02, uniform dev worse by at most 0.01 | about 10 | Data selection for every student | No: needs rank 17 |
+| 20 | POST-E2 | Does removing unknown facts from SFT cut confident errors? | All examples; known kept and unknown rewritten as lookups | Confident-wrong rate down at least 30% relative, known-fact accuracy within 2 points | 1 to 2 | The SFT fact policy | Partly: needs the known-fact scorer |
+| 21 | POST-E5 | Which post-SFT method earns its place? | Rejection sampling; KTO; DPO; random-label control | Stage 6 table | 3 to 5 | Stage 6 | No |
+| 22 | X7 | Can abstention be calibrated, and is the end marker worth keeping? | Threshold and margin sweeps; marker trained on supported labels | At 80% coverage, confident-wrong at most 3% and at least 90% abstention out of store; marker AUROC at least 0.80 | about 2 | The grounding thresholds | Trainer yes; needs the card pipeline |
+| 23 | X6 | Where does exact memory live? | State only; plus slot table; plus state card after re-anchor | Slot arms at least 98% at every distance | 2 to 4 [estimate] | Slots for names or digits only | Trainer yes (window transformer stand-in); needs the slot table |
+| 24 | X5 | Can a ROM state replace a system line? | Text prompt; folded state; trained state; folded plus persona token | A state arm within 2 points at turn 1 and 5 at turn 6 | 2 to 4 [estimate] | Anchor design | No |
+| 25 | PRE-E6 | Is 512 the right vocabulary? | 384, 512, 768, 1,024; 512 with reclaimed byte slots; 512 with superwords | Adopt only for at least 10% more bytes per second at no more than 0.01 worse bits per byte | about 23 | Stage 1 | No: needs rank 19 |
+| 26 | P1, P2 | Can the experts use a five-per-byte format? | Four per byte (control); 8-bit accumulator with activations limited so each group of five has L1 at most 127; two zeros in every five weights, projected during training; equal ROM bytes | Adopt for experts only if at least 0.02 better at equal ROM bytes (25% more experts) and the measured kernel cost adds under about 10% to a step | about 6 [estimate] | Whether 6 MiB holds 22M or 27M weights (#133) | No: needs ranks 2 and 12 |
+| 27 | QA-E6 | Do auxiliary losses or exits help? | Next-token; plus multi-token; plus token order; plus distilled exits | Keep only if at least 0.005 better; predicted to fail | about 5 [estimate] | Closes the question | No |
+
+What can run now without new tooling: PRE-E2, the learning-rate sweep, the 13.6M trunk as a first teacher, and chat fine-tuning with both existing loss modes. Everything else is waiting on the ranked list in section 2.3, which is why ranks 1 to 3 come first.
+
+## 7. What a run hands back
+
+A run is finished when it returns all of these ([README.md](README.md)):
+
+- [ ] The run directory: `config.txt`, `log.tsv`, checkpoints (`stepNNNNNNN.bin`) with their SHA-256 in `log.tsv`, and when rank 7 lands `run.json`.
+- [ ] Corpus manifest digest, tokenizer digest, and for teacher data the teacher, runner, release and quantization.
+- [ ] Backend, GPU, seed, trainer revision.
+- [ ] Dev curves for every refinement step, and every result kept, failures included.
+- [ ] The named baseline on the same windows or items, seed variance, and intervals once #96 lands.
+- [ ] Integer scores beside float scores, with the gap. Float-only results are labeled as such and promote nothing.
+- [ ] The single sealed run with its digest, for a candidate only.
+- [ ] The two-emulator, two-mapping parity receipt, for a candidate only.
+- [ ] Any speed beside its parity tier and setup. Host training rates labeled as host rates.
+- [ ] Model card and a #49 rights manifest entry for every dataset, teacher and asset.
+- [ ] A reviewer other than the author, or CI, signs off the claim.
+
+## 8. What we do not do
+
+| Not done | Why |
+| --- | --- |
+| Promote on a float score, or accept parity within a tolerance | The console runs integers, and tolerances hide whole classes of faults (quant F1.2) |
+| Apply ternary after training | Over-trained models are the most sensitive to post-hoc quantization (pre 1) |
+| Int4 weights; Hadamard activation transforms | Poor clocks per weight on this CPU; a per-vector transform the console cannot afford, and unstable at small scale (quant 1.2, F1.7, F5.4) |
+| Multi-token prediction as a training loss; early exit through a shared head | Both hurt small models (quant F5.1, F5.2, F5.4) |
+| Tied input and output embeddings | ROM makes the saving worthless and tying forces one matrix into two precisions (pre 4) |
+| Gradient accumulation; distributed data-parallel training | Wasteful on one device; the GPU is mostly idle at these sizes (pre 2.8, tools 6a) |
+| A hard top-10% data filter; many passes over teacher text | We repeat data, and students overfit a teacher's flaws (pre 1.7, 3.5) |
+| Cross-tokenizer logit distillation as a default | Thin evidence below 100M and high cost; research track only (pre 3b) |
+| Cached top-k teacher logits when the teacher can run online | Biased and miscalibrating at a 512-way vocabulary (pre 3.4) |
+| Teaching unknown facts by fine-tuning | Learned slowly and raises hallucination; route to lookup (post 4.5) |
+| Reinforcement steps without a random-reward control, or in bf16 | Gains can be spurious; ratio overflow (post 2.10, 2.11) |
+| JSON tool schemas, reasoning traces, model-written queries or summaries | Each costs minutes of steps in 256 positions (agent 5.1, 8) |
+| Run-time judges, self-consistency sampling, context-aware decoding, draft-model speculation | Each multiplies forward passes on a scalar CPU (agent 5.6, 8; post 4.18) |
+| Renting compute for student training, evaluation or parity | Students are data-bound, not compute-bound (pre 5b) |
+| Another framework | Burn is the only Rust option with training, custom kernels, fusion and capture (tools 1) |
+| Two heavy jobs at once | Parallel runs were killed for memory, and a benchmark taken beside training measures nothing |
