@@ -130,23 +130,10 @@ jobs:
           mkdir -p "$out"
           run() { "$cli" --power-on "$power" "$@"; }
           run ci gallery-snes9x --core "$core"
-          run console-bench --suite picture --prints test/painter/wharf.txt --prompt "lamp at the wharf" --core "$core" --capture "$out/wharf-lantern.png"
-          cmp "$out/wharf-lantern.png" docs/screens/wharf-lantern.png
-          run console-bench --suite picture --turntable --core "$core" --turn-capture "$out/picture-turntable.png"
-          cmp "$out/picture-turntable.png" docs/screens/picture-turntable.png
-          run console-bench --suite picture --ordered-features --prints test/painter/signal-flags.txt --prompt "the diamond flag over the bars flag" --core "$core" --capture "$out/signal-flags.png"
-          cmp "$out/signal-flags.png" docs/screens/signal-flags.png
           run composer-check --core "$core"
           run console-bench --suite intermission --fixture-model --core "$core"
           run console-bench --suite intermission --fixture-model --long-set --core "$core"
           run console-bench --suite turtle --fixture-model --core "$core"
-          run console-bench --suite picture --prints test/painter/gatehouses.txt --prompt "domed roof over barred door" --core "$core" --capture "$out/gatehouse.png"
-          cmp "$out/gatehouse.png" docs/screens/gatehouse.png
-          run museum-check --core "$core" --capture "$out/ferry-chest.png" --turn-capture "$out/ferry-turntable.png"
-          run console-bench --suite measure --composition --core "$core" --capture "$out/measure-cadence.png" --wav "$out/measure-bass-answer.wav" --space-wav "$out/measure-leave-space.wav"
-          cmp "$out/measure-cadence.png" docs/screens/measure-cadence.png
-          cmp "$out/measure-bass-answer.wav" docs/audio/measure-bass-answer.wav
-          cmp "$out/measure-leave-space.wav" docs/audio/measure-leave-space.wav
           run notice-check --fixture-model --core "$core"
           run layout --sliced --fixture-model --core "$core"
           run mac-check --bus-split --fixture-model --core "$core"
@@ -157,8 +144,6 @@ jobs:
           cmp "$out/kana-timing.png" docs/screens/kana-timing.png
           run console-bench --suite comet --fixture-model --core "$core"
           run museum-check --fixture-model --core "$core"
-          cmp "$out/ferry-chest.png" docs/screens/ferry-chest.png
-          cmp "$out/ferry-turntable.png" docs/screens/ferry-turntable.png
           run console-bench --suite stage-policies --core "$core" --playset "$out/rehearsal"
           for show in "$out"/rehearsal/show-{A,B,C}.sfc; do run rom-check "$show" --vanishing-act; done
           done

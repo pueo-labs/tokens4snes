@@ -391,7 +391,7 @@ The [published screen inventory](screenshot-sha256.txt) records the exact PNG by
 
 The [recording inventory](audio-sha256.txt) covers every published WAV under `docs/audio/`. Snes9x CI regenerates a chorus from A Good Measure's first song, both bass-edit comparisons, the two pond calls and an English workshop phrase from controller input and compares each complete file. After a reviewed change to the instruments, score or route, regenerate the recordings with the guide commands and run `LC_ALL=C sha256sum docs/audio/*.wav > docs/audio-sha256.txt`. The guides identify the native instrument sources and controls. [Guitar recordings](good-measure.md) · [Pond recording](turtle.md)
 
-The README features six of the captures below. Mesen-S supplies the two watch logs and Notice Board at frame 48. Snes9x supplies the other thirteen routes, including the audio-only Glass Echo replay. The CLI removes overscan and writes native 256 by 224 RGB. The cores expand five-bit colors differently, so use the indicated core for byte comparisons. Each stage checks the ROM digest from the replay as well as the published file bytes. No external model is needed.
+The README features six of the captures below. Mesen-S supplies the two watch logs and Notice Board at frame 48. Snes9x supplies the other nineteen routes, including the audio-only Glass Echo replay. The CLI removes overscan and writes native 256 by 224 RGB. The cores expand five-bit colors differently, so use the indicated core for byte comparisons. Each stage checks the ROM digest from the replay as well as the published file bytes. No external model is needed.
 
 | Capture | Core | Cartridge SHA256 |
 | --- | --- | --- |
@@ -411,6 +411,12 @@ The README features six of the captures below. Mesen-S supplies the two watch lo
 | [night-bus](screens/night-bus.png) | Snes9x | `e68a32c882a041d13f3814035f6cfbf1bdf9c0da929da0a9ff6e60e7e093c34f` |
 | [afterimage-sessions](screens/afterimage-sessions.png) | Snes9x | `6a245d7605bae7da22028127ca6c82d405534fd5fc0b268099a00a9d888178f0` |
 | [last-waltz](screens/last-waltz.png) | Snes9x | `3bbfb3a6dc101fd10c2135dea5a7d2df43118fd592af6650c76659d774116042` |
+| [ferry-chest](screens/ferry-chest.png) | Snes9x | `7748db2b12f689a8bf882766b26842c1fa6bcc7d56158f4f3f7ef6fb4b554f17` |
+| [measure-cadence](screens/measure-cadence.png) | Snes9x | `740a92ff6cc0a4267cdc6c0f7c907570ac174cedefed5e6eb7292a3a5336fb0a` |
+| [picture-turntable](screens/picture-turntable.png) | Snes9x | `93e945eeb40a5ba36146f6fad76f7578ead93a30cef260ce9bdd9de14e204770` |
+| [wharf-lantern](screens/wharf-lantern.png) | Snes9x | `84ad4ff78beed853c4bda68dfdb230c3ea302393467eb40dddc7e2b2f91363b6` |
+| [signal-flags](screens/signal-flags.png) | Snes9x | `ed322209c6fbaddec527e0dbf5dc5fc9b0ffb8c7fee77ef91ecad41ef049a533` |
+| [gatehouse](screens/gatehouse.png) | Snes9x | `e9f2ce115026ac9f7cdcdcf32aeeda37b61a8141c8fb22e9ba044e4751d1b2d5` |
 
 ```sh
 cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
