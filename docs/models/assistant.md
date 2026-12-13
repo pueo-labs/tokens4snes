@@ -107,6 +107,8 @@ All four first-seed arms passed zero of six strict tool probes. The bounded eval
 
 The reply-only arms score better on reply tokens across both seeds. Tool name matching on this dataset and the separate strict probes measure different behavior. Seed 2 still needs held-out behavior checks. Cartridge integer evaluation and parity for both larger shapes are open under #121 and #142.
 
+**Integer generation.** `probe-int` and `heldout-int` now decode token by token on the host. They reset the integer KV cache for each case. The trainer and CLI use the same transcript rules and evaluator. Greedy ties go to the lowest ID. Either BOS or EOS ends the reply, and a completed call line ends it with a separate syntax check. A new user turn or exhausted budget is an unsuccessful stop. Byte fallbacks are joined before UTF-8 decoding. Verbose output includes prompt IDs, decisions through the stop and the reason. Use [paired decoder comparisons](training-playbook.md) to check whether rounding or precision changes the generated reply. These lexical scores cannot establish correct tool arguments, state changes or factual accuracy. Those require #139.
+
 The corpus manifest SHA-256 is `c471296885cb8cdf721e1630ddb3d8d2ea33fafb2bb1caec47641a7d436ba3cb`. The deduplicated test input export SHA-256 is `96b6d0bcb87e85ae2f51e886ae115f671ce231387c7423433c0cf2cf302abd14`.
 
 ### Integer calibration

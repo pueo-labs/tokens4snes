@@ -276,6 +276,52 @@ fn metrics(docs: &[Totals]) -> Result<String, String> {
     Ok(out)
 }
 
+pub(crate) struct Inputs {
+    pub(crate) net: FloatTransformer,
+    pub(crate) tokenizer: Tokenizer,
+    pub(crate) digest: String,
+    pub(crate) format: Format,
+}
+
+pub(crate) fn load_inputs(repo: &Path, args: &[String]) -> Result<Inputs, String> {
+    let verb = &args[0];
+    let fractions: [i32; 3] = crate::flag_value(args, "--fraction-bits")
+        .unwrap_or_else(|| "11,11,11".into())
+        .split(',')
+        .map(str::parse)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| "invalid --fraction-bits")?
+        .try_into()
+        .map_err(|_| "--fraction-bits requires three values")?;
+    let rounding = match crate::flag_value(args, "--rounding").as_deref() {
+        None | Some("single") => Rounding::Single,
+        Some("legacy") => Rounding::Legacy,
+        _ => return Err("--rounding expects single or legacy".into()),
+    };
+    let model =
+        crate::flag_path(args, "--model").ok_or_else(|| format!("{verb} requires --model FILE"))?;
+    let digest = crate::flag_value(args, "--model-sha256")
+        .ok_or_else(|| format!("{verb} requires --model-sha256 HEX"))?
+        .to_ascii_lowercase();
+    let net = FloatTransformer::load_trainer_candidate(&model, &digest)?;
+    let tok =
+        crate::flag_path(args, "--tokenizer").unwrap_or_else(|| repo.join("models/tok512.bin"));
+    let raw = read_capped(&tok, 16384)?;
+    if sha256_hex(&raw) != EXPECTED_TOK_SHA256 {
+        return Err("expected the pinned tok512 tokenizer".into());
+    }
+    let tokenizer = Tokenizer::from_bytes(&raw)?;
+    Ok(Inputs {
+        net,
+        tokenizer,
+        digest,
+        format: Format {
+            rounding,
+            fractions,
+        },
+    })
+}
+
 pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     let mut seen = std::collections::HashSet::new();
     let mut it = args.iter().skip(1);
@@ -312,32 +358,16 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         Some("replies") => true,
         _ => return Err("--loss-on expects all or replies".into()),
     };
-    let fractions: [i32; 3] = crate::flag_value(args, "--fraction-bits")
-        .unwrap_or_else(|| "11,11,11".into())
-        .split(',')
-        .map(str::parse)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| "invalid --fraction-bits")?
-        .try_into()
-        .map_err(|_| "--fraction-bits requires three values")?;
-    let rounding = match crate::flag_value(args, "--rounding").as_deref() {
-        None | Some("single") => Rounding::Single,
-        Some("legacy") => Rounding::Legacy,
-        _ => return Err("--rounding expects single or legacy".into()),
-    };
+    let Inputs {
+        net,
+        tokenizer,
+        digest,
+        format: Format {
+            rounding,
+            fractions,
+        },
+    } = load_inputs(repo, args)?;
     let dir = crate::flag_path(args, "--corpus").ok_or("eval-int requires --corpus DIR")?;
-    let model = crate::flag_path(args, "--model").ok_or("eval-int requires --model FILE")?;
-    let digest = crate::flag_value(args, "--model-sha256")
-        .ok_or("eval-int requires --model-sha256 HEX")?
-        .to_ascii_lowercase();
-    let net = FloatTransformer::load_trainer_candidate(&model, &digest)?;
-    let tok =
-        crate::flag_path(args, "--tokenizer").unwrap_or_else(|| repo.join("models/tok512.bin"));
-    let raw = read_capped(&tok, 16384)?;
-    if sha256_hex(&raw) != EXPECTED_TOK_SHA256 {
-        return Err("expected the pinned tok512 tokenizer".into());
-    }
-    let tokenizer = Tokenizer::from_bytes(&raw)?;
     let manifest = read_capped(&dir.join("manifest.tsv"), 16 * 1024 * 1024)?;
     let split = read_verified_split(
         &manifest,

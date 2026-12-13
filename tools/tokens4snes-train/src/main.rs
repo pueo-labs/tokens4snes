@@ -5,6 +5,8 @@
 //! Parity with the CLI's CPU reference is checked by `check` and `smoke`.
 
 mod assist;
+#[path = "../../assistant_decode.rs"]
+mod assistant_decode;
 mod bpe;
 mod ckpt;
 mod corpus;
