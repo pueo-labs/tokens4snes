@@ -1,4 +1,5 @@
 # Held-out assistant probes. Never train on this file. Columns: kind, prompt, expected (any of, |-separated, case-insensitive; empty = form only).
+# An expected string must start at a word start; one of three characters or fewer, or a number, must also end at a word end. Exports refuse conversations that open with a prompt listed here.
 # In prompts, \n is a newline. Each prompt ends where the model should begin its reply.
 chat	User: Hi there!\n	hello|hi|help
 chat	User: Say thank you in Spanish.\n	gracias
