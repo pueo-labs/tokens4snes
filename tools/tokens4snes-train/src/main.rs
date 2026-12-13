@@ -354,6 +354,7 @@ fn dispatch(args: &[String]) -> Result<String, String> {
         Some("assist-export") => assist::export(args),
         Some("probe") => assist::probe(args),
         Some("heldout") => assist::heldout(args),
+        Some("heldout-compare") => assist::heldout_compare::run(args),
         Some("assist-teach") => assist::teach(args),
         Some("text-export") => assist::text_export(args),
         Some("planner") => planner::run(args),
