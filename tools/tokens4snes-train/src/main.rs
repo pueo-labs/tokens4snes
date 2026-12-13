@@ -4,6 +4,7 @@
 //! evaluates and replays, so every native parity gate applies unchanged.
 //! Parity with the CLI's CPU reference is checked by `check` and `smoke`.
 
+mod assist;
 mod bpe;
 mod ckpt;
 mod corpus;
@@ -84,6 +85,35 @@ pub(crate) fn batch(rows: &[(&[usize], usize)], norm: f32, device: &Device) -> B
             w.push(if scored { norm } else { 0.0 });
         }
     }
+    let b = rows.len();
+    Batch {
+        tokens: Tensor::from_data(TensorData::new(tok, [b, t]), device),
+        targets: Tensor::from_data(TensorData::new(tgt, [b * t]), device),
+        weights: Tensor::from_data(TensorData::new(w, [b * t]), device),
+    }
+}
+
+/// The flat rows of `batch_masked` and their length: input IDs, target IDs
+/// and weights. Row r position p predicts ids[p + 1] at weight `norm` when
+/// flags[p] is set, else 0; padding past a row's end has weight 0.
+pub(crate) fn masked_rows(rows: &[(&[usize], &[bool])], norm: f32) -> (Vec<i32>, Vec<i32>, Vec<f32>, usize) {
+    let t = rows.iter().map(|r| r.0.len() - 1).max().unwrap();
+    let (mut tok, mut tgt, mut w) = (Vec::new(), Vec::new(), Vec::new());
+    for (ids, flags) in rows {
+        for p in 0..t {
+            let scored = p + 1 < ids.len() && flags.get(p).copied().unwrap_or(false);
+            tok.push(*ids.get(p).unwrap_or(&0) as i32);
+            tgt.push(*ids.get(p + 1).unwrap_or(&0) as i32);
+            w.push(if scored { norm } else { 0.0 });
+        }
+    }
+    (tok, tgt, w, t)
+}
+
+/// Like `batch`, with an explicit scored flag per target: row r position p
+/// predicts ids[p + 1] at weight `norm` when flags[p] is set, else 0.
+pub(crate) fn batch_masked(rows: &[(&[usize], &[bool])], norm: f32, device: &Device) -> Batch {
+    let (tok, tgt, w, t) = masked_rows(rows, norm);
     let b = rows.len();
     Batch {
         tokens: Tensor::from_data(TensorData::new(tok, [b, t]), device),
@@ -305,6 +335,11 @@ fn main() {
         Some("teach") => teach::run(&args),
         Some("specs") => teach::specs(&args),
         Some("teach-export") => teach::export(&args),
+        Some("assist-export") => assist::export(&args),
+        Some("probe") => assist::probe(&args),
+        Some("heldout") => assist::heldout(&args),
+        Some("assist-teach") => assist::teach(&args),
+        Some("text-export") => assist::text_export(&args),
         Some("planner") => planner::run(&args),
         Some("g2p") => g2p::run(&args),
         Some("judge") => judge::run(&args),

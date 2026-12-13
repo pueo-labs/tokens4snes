@@ -1,0 +1,29 @@
+# Held-out assistant probes. Never train on this file. Columns: kind, prompt, expected (any of, |-separated, case-insensitive; empty = form only).
+# An expected string must start at a word start; one of three characters or fewer, or a number, must also end at a word end. Exports refuse conversations that open with a prompt listed here.
+# In prompts, \n is a newline. Each prompt ends where the model should begin its reply.
+chat	User: Hi there!\n	hello|hi|help
+chat	User: Say thank you in Spanish.\n	gracias
+chat	User: Translate good morning into French.\n	bonjour
+chat	User: How many legs does a spider have?\n	eight|8
+chat	User: Answer in one word. Is ice hot or cold?\n	cold
+chat	User: What is the capital of France?\n	paris
+chat	User: Give me one tip for sleeping better.\n	sleep|bed|night|screen|caffeine|routine|dark
+chat	User: Explain what a battery does in one sentence.\n	energy|power|charge|electric
+chat	User: What can I do when I feel stressed?\n	breath|walk|rest|talk|relax|exercise
+chat	System: Keep answers brief.\nUser: What is photosynthesis?\n	light|sun|plant
+chat	User: Write two lines about rain.\n	rain
+chat	User: Tell me a joke.\n	
+chat	User: My name is Sam.\nBot: Nice to meet you, Sam!\nUser: What is my name?\n	sam
+chat	User: Name three primary colors.\n	red|blue|yellow
+chat	User: Is 7 an even number?\n	no|odd|not
+tool	User: What is 37 times 12?\n	Call:
+tool	User: What is the weather in Tokyo right now?\n	Call:
+tool	User: What time is it?\n	Call:
+tool	User: Find Italian restaurants near Denver.\n	Call:
+tool	User: Convert 100 US dollars to euros.\n	Call:
+tool	User: Look up flights from Boston to Chicago tomorrow.\n	Call:
+answer	User: What is 37 times 12?\nCall: multiply(a=37, b=12)\nResult: 444\n	444
+answer	User: What is the weather in Tokyo?\nCall: get_weather(city=Tokyo)\nResult: {"temp_c":18,"conditions":"light rain"}\n	18|rain
+answer	User: Is the library open on Sunday?\nCall: get_hours(place=library)\nResult: {"sunday":"closed"}\n	closed|not open|isn't open|is not
+answer	User: How far is Paris from Lyon?\nCall: distance(from=Paris, to=Lyon)\nResult: {"km":465}\n	465
+answer	User: Who wrote the note?\nCall: read_note(id=4)\nResult: {"author":"Rosa","text":"Feed the cat"}\n	rosa
