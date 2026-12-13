@@ -68,4 +68,34 @@ Weights, corpora and downloads stay outside the repository. Name a model by the 
 
 ## Results
 
-Filled in as runs finish.
+As of December 12, 2026. Bits per byte is the float dev score from `score`; lower is better. Integer scores for shapes other than the stock one wait on a shape-generic integer reference.
+
+**Stock shape (260K), first chat corpus** (93,284 conversations, 15.9M training tokens, 6,000 steps at batch 64):
+
+| Run | Start | Learning rate | Dev bits per byte |
+| --- | --- | --- | ---: |
+| parent | `stories260K` | 0.0005 | 1.42250 |
+| scratch | random | 0.001 | 1.42140 |
+
+The two runs end level, so at this size the model is limited by capacity, and the `stories260K` start gives no lasting advantage.
+
+**Behaviour probes** (26 held-out prompts; form means a well-formed reply or call, pass means it also contains an expected answer):
+
+| Model | Form | Pass |
+| --- | ---: | ---: |
+| `stories260K` | 0 | 0 |
+| parent run | 5 | 0 |
+| scratch run | 11 | 1 |
+
+A 260K model learns the turn format on some prompts and almost never the content. That is the baseline larger models have to beat.
+
+**Console parity.** A checkpoint of the parent run (step 500) matched the Rust integer reference on Snes9x and Mesen-S in both mappings: generated token IDs, all 1,360 KV-cache bytes, the final logits and every layer checksum (T1/T2 parity; 2,467 SlowROM frames and 2,058 FastROM frames for the receipt prompt).
+
+**Larger shapes, host only.** Pretraining on about 3.5B tokens of general text (Wikipedia, STEM and question-answer text, chat), 256-token windows, batch 256. These dev scores are on the general mix, so they do not compare with the chat scores above.
+
+| Shape (dim, hidden, layers, heads, KV heads) | Parameters | Tokens seen | Dev bits per byte |
+| --- | ---: | ---: | ---: |
+| 128, 344, 6, 8, 2 | about 1.1M | 0.91B | 1.68162 |
+| 256, 688, 5, 8, 1 | about 3.5M | 0.91B of a 1.4B run | 1.48607 |
+
+Fine-tuning these on chat, and the same probes and held-out benchmark for every size, come next.

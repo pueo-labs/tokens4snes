@@ -30,6 +30,7 @@ Rules that keep this honest:
 | [japanese-support.md](japanese-support.md) | Japanese data, teachers, fonts, tokenizer and the timing refit. |
 | [pulse-deck-fun.md](pulse-deck-fun.md) | Pulse Deck and the agentic song maker pipeline (input for #83). |
 | [arch-experiments.md](arch-experiments.md) | Matched-cost architecture comparison trained on the host. Source of the model-maker default below. |
+| [assistant.md](assistant.md) | The console assistant: turn format, data, probes and results so far. |
 | [tokenizer-study.md](tokenizer-study.md) | Host-only study: a 512-piece tokenizer trained on our assistant data against the pinned tok512, with the cartridge impact of a swap. |
 
 Each research file starts with a status note. Where a report disagrees with this page, this page wins.
