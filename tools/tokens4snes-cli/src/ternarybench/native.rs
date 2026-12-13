@@ -6,6 +6,8 @@ use super::{Cpu, RunOptions, activation, bias_for, emit, patterns};
 use crate::emu;
 use std::{fmt::Write, path::Path};
 
+mod q2;
+
 const ROWS: usize = 256;
 
 const MARKER: &[u8] = b"TOKENS4SNES-NATIVE-TERNARY\0";
@@ -402,7 +404,14 @@ pub(crate) fn both(repo: &Path) -> Result<String, String> {
 
 pub(crate) fn verify(repo: &Path, cores: &[(&str, &str)]) -> Result<Vec<String>, String> {
     let mut lines = Vec::new();
-    for layout in LAYOUTS {
+    // These controls use identical weight matrices and receive prequantized
+    // signed bytes for free. The ROM experiment pays for its quantizer.
+    let controls = [64, 192].map(q2::control);
+    for (layout, quantized) in LAYOUTS
+        .into_iter()
+        .map(|l| (l, false))
+        .chain(controls.map(|l| (l, true)))
+    {
         let Layout {
             name: format,
             width,
@@ -410,6 +419,11 @@ pub(crate) fn verify(repo: &Path, cores: &[(&str, &str)]) -> Result<Vec<String>,
         } = layout;
         let input = activation(width);
         let weights = matrix(&input);
+        let input = if quantized {
+            input.into_iter().map(q2::quantize).collect()
+        } else {
+            input
+        };
         let expected: Vec<_> = weights
             .iter()
             .map(|w| i16::try_from(crate::mac::dot(w, &input)).unwrap())
@@ -463,6 +477,7 @@ pub(crate) fn verify(repo: &Path, cores: &[(&str, &str)]) -> Result<Vec<String>,
             }
         }
     }
+    lines.extend(q2::verify(repo, cores)?);
     Ok(lines)
 }
 

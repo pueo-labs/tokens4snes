@@ -194,7 +194,7 @@ pub(crate) fn check(repo: &Path) -> Result<String, String> {
     let rows = prove(&rom, &cpu.wram)?;
     native::verify(repo, &[])?;
     Ok(format!(
-        "ternary-check: {rows} prebuilt T3/T4 rows of width 60 and 64 plus 20 native ROMs and 5120 width-64/192 rows match Rust on the 65816 core"
+        "ternary-check: {rows} prebuilt T3/T4 rows of width 60 and 64 plus 40 native ROMs and 10240 width-64/192 rows including Q2 match Rust on the 65816 core"
     ))
 }
 
