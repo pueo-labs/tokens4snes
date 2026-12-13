@@ -45,7 +45,7 @@ The Scene Composer builds a picture on the console with no language model. Choos
 
 **Picture Letters** is a second, experimental cartridge. Give it a short prompt and its own image model draws a four-ink print on the console. Try `a sailboat and a pine tree at dusk`, then reverse the two subjects to swap the panels. End a prompt with “at dawn” or “at dusk” to change the paper and inks while keeping the drawing in place. Press Start to edit the prompt, X to save a postcard and Y to browse the last three prints after a restart. [Build a picture cartridge](model-lab.md#picture-letters) · [See an unseen roof and doorway drawn on the console](model-lab.md#an-unseen-roof-and-door-on-one-print)
 
-**The Vanishing Act** uses a 32-byte decision policy. Distract a volunteer, swap three stage props while their eyes are elsewhere and take a bow. The battery saves your best catch count for each volunteer. Try the same trick on an attentive or distracted volunteer to see which cues still work. [Build and play the stage rehearsal](model-lab.md#the-vanishing-act)
+**The Vanishing Act** uses a 32-byte decision policy. Distract a volunteer, swap three stage props while their eyes are elsewhere and take a bow. The battery saves your best catch count for each volunteer. Try the same trick on an attentive or distracted volunteer to see which cues still work. [Build and play the stage rehearsal](model-lab.md#the-vanishing-act). At curtain call press A for a replay. The three tricks get different punchlines depending on whether you got caught. B returns to the score.
 
 | Picture Letters, "a little sailboat at dusk" | The Vanishing Act, curtain call |
 | --- | --- |

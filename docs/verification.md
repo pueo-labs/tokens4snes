@@ -89,7 +89,19 @@ The workflow builds the libretro core from [Snes9x 1.63](https://github.com/snes
 cargo run --release --manifest-path tools/tokens4snes-cli/Cargo.toml -- snes9x-check --core /absolute/path/to/snes9x_libretro.so
 ```
 
-The Rust frontend gives each boot an isolated directory and uses the core defaults. On frame eight it checks every active pixel against the six intended glyphs, their shadows and the field. A second valid-checksum ROM swaps the first two glyphs. It must reach the pixel mismatch. These two boots preserve ordinary power-on WRAM. The seven kernel images use explicitly cleared WRAM so the unwritten tail guards have defined values. Receipts include core and ROM SHA-256, frames, WRAM offsets and the exact bytes matched against the Rust runner. This job uses model-free vectors. The packed-model sequence receipts and D14 emulator pair have separate evidence.
+The Rust frontend gives each boot an isolated directory and uses the core defaults. On frame eight it checks every active pixel against the eleven title glyphs, their shadows and the field. A second valid-checksum ROM swaps the first two glyphs. It must reach the pixel mismatch. These two boots preserve ordinary power-on WRAM. The seven kernel images use explicitly cleared WRAM so the unwritten tail guards have defined values. Receipts include core and ROM SHA-256, frames, WRAM offsets and the exact bytes matched against the Rust runner. This job uses model-free vectors. The packed-model sequence receipts and D14 emulator pair have separate evidence.
+
+The following jobs run on each core. Rust compares the result at the listed WRAM address against the host proof. A cursor check also requires a clear fault byte at `$0011` and the exact byte count at `$0018`. The unit suite compares every row with the jobs used by the emulator harness.
+
+| Both-core kernel | WRAM start | Zero tail bytes | Check fault and cursor |
+| --- | --- | ---: | --- |
+| t0 | `$0400` | 2 | no |
+| math | `$0400` | 2 | no |
+| tok | `$0400` | 0 | yes |
+| scan | `$0400` | 0 | yes |
+| rescale | `$0400` | 0 | yes |
+| attn | `$1200` | 0 | yes |
+| av-mix | `$1200` | 0 | yes |
 
 A second GitHub-hosted job builds the Mesen-S libretro port at commit `9e4fdeb9b336470bc96beb8765b2e79c86a2da1e` and runs the same title, seven kernel images and live controller checks. Both jobs reject an incorrect CRC in the first result word and a ROM that finishes its arithmetic but never signals completion. The Mesen-S title uses its ordinary random power-on RAM option. The scalar and controller cases select `All 0s` at boot so the unwritten result guards have defined bytes. The command checks the loaded library identity and requires exported WRAM for every kernel. Each run logs the actual built library's SHA-256. The Mesen-S job also compares the Notice Board, both Cape Orion gallery captures and the speaking portrait byte for byte. The assembly language auditor still assembles with the Rust scanner enforcing its rules. Executing an equivalent 65816 auditor remains open in #17. [Mesen-S build instructions](https://github.com/libretro/Mesen-S/blob/9e4fdeb9b336470bc96beb8765b2e79c86a2da1e/COMPILING.md) and [pinned workflow](../.github/workflows/mesen-s.yml).
 
@@ -347,6 +359,8 @@ The Vanishing Act also keeps the stage map resident. Replaying the same wing upl
 
 The stage also keeps the 2048-byte tilemap in WRAM between controller fields. Changing wings rewrites five tile words. A message change writes the new text and clears the rest of its 30-word caption area, so shorter messages erase their predecessors. Either edit previously rebuilt the entire shadow map and all its labels. A diagnostic seeds two untouched tile words after boot. Both survive the message and hand edits, then the next gaze change replaces them. The VRAM transfer sizes above are unchanged. Before and after this change, the curtain-call PNG matched byte for byte on each core and the eight interrupted-save checks passed.
 
+At curtain call the stage suite now holds A to open the trick with the most catches, cycles through every successful cue and pose, checks that B restores the scores and resets from inside the replay. A spotless run opens on the finale and leaves the same clean battery record as a show without a replay. Each snapshot uses the gaze and cue saved at the successful swap, so replay never asks the volunteer to decide again.
+
 A second rehearsal sends one-field Right, bell, Left, reveal and encore inputs at boundaries 12, 24, 36, 48 and 60. The test reads all three caption rows on every completed field through five fields after each edge, and captures stereo PCM on the same run. Both cores first showed each complete change two fields after its input boundary (maximum and nearest-rank p95 both two across these five moves). Every sampled screen matched the old or new captions in full. The bell was active on both channels through the reveal and encore. These counts describe the emulator input and framebuffer callbacks on this route. Controller polling, television output and other games have separate timing.
 
 ### Picture Letters, Vanishing Act and Museum battery profiles
@@ -376,7 +390,7 @@ The [published screen inventory](screenshot-sha256.txt) records the exact PNG by
 
 The [recording inventory](audio-sha256.txt) covers every published WAV under `docs/audio/`. Snes9x CI regenerates a chorus from A Good Measure's first song, both bass-edit comparisons, the two pond calls and an English workshop phrase from controller input and compares each complete file. After a reviewed change to the instruments, score or route, regenerate the recordings with the guide commands and run `LC_ALL=C sha256sum docs/audio/*.wav > docs/audio-sha256.txt`. The guides identify the native instrument sources and controls. [Guitar recordings](good-measure.md) · [Pond recording](turtle.md)
 
-The README features six of the captures below. Mesen-S supplies the two watch logs and Notice Board at frame 48. Snes9x supplies the other seven routes. The CLI removes overscan and writes native 256 by 224 RGB. The cores expand five-bit colors differently, so use the indicated core for byte comparisons. Each stage checks the ROM digest from the replay as well as the published file bytes. No external model is needed.
+The README features six of the captures below. Mesen-S supplies the two watch logs and Notice Board at frame 48. Snes9x supplies the other thirteen routes, including the audio-only Glass Echo replay. The CLI removes overscan and writes native 256 by 224 RGB. The cores expand five-bit colors differently, so use the indicated core for byte comparisons. Each stage checks the ROM digest from the replay as well as the published file bytes. No external model is needed.
 
 | Capture | Core | Cartridge SHA256 |
 | --- | --- | --- |
@@ -385,11 +399,17 @@ The README features six of the captures below. Mesen-S supplies the two watch lo
 | [notices](screens/notices.png) | Mesen-S | `0ed17bd38a6063113b6b975004673395c948c5465bf83634cffb62af951a7a88` |
 | [picture-letters](screens/picture-letters.png) | Snes9x | `0e9f7e3b8b4859014b5c465099a3a72a3f7e65d59ef8162812717eee9522a25e` |
 | [picture-pair](screens/picture-pair.png) | Snes9x | `cceb8c1f889f4a5d884ee4f1759f41c405a66af82a459549a3afe8bf735cd4c1` |
-| [vanishing-act](screens/vanishing-act.png) | Snes9x | `bf2082e3719ca68f36da60d2b92ee9fc203051db7a8a989ec19df57a12f01e45` |
+| [vanishing-act](screens/vanishing-act.png) | Snes9x | `1bfeba96c05d96077299c589a268039e2a4071300347b41ef4cf4ab3f4b312e0` |
 | [intermission-matinee](screens/intermission-matinee.png) | Snes9x | `7e095c6ada518db3a6d98028d94a7bccf0f55b16fb957dfa2ba787200174935d` |
 | [turtle-dive](screens/turtle-dive.png) | Snes9x | `51f27794e353cf6b1f235f16ddbb094c66ddcce1305946c008bc8a8471daaf5f` |
 | [comet-dispatch](screens/comet-dispatch.png) | Snes9x | `0b1ab728d3bb3e0597416d94e98a2a5010d8cf27cfaed30f1172927a97000647` |
 | [measure-yard](screens/measure-yard.png) | Snes9x | `5954d031f8c45568e03898323cdd0714a701eef6516b9ffa5bdbf8abab33e765` |
+| [pulse-deck](screens/pulse-deck.png) | Snes9x | `4cb7ba0a8f28bf087e574fbe0cb9390b05bbc729261c307efa27b13fc2e9bbcb` |
+| [pulse-jam](screens/pulse-jam.png) | Snes9x | `796374de5500edce4790840ee9764c706440b900509d3a561b1fc47d3073e07b` |
+| [pulse-glass-echo](audio/pulse-glass-echo.wav) | Snes9x | `47bf2fecc6f50afb6fe946171314d8702d91fbc1ce1cca46587e5364ebd9c8f5` |
+| [night-bus](screens/night-bus.png) | Snes9x | `e68a32c882a041d13f3814035f6cfbf1bdf9c0da929da0a9ff6e60e7e093c34f` |
+| [afterimage-sessions](screens/afterimage-sessions.png) | Snes9x | `6a245d7605bae7da22028127ca6c82d405534fd5fc0b268099a00a9d888178f0` |
+| [last-waltz](screens/last-waltz.png) | Snes9x | `3bbfb3a6dc101fd10c2135dea5a7d2df43118fd592af6650c76659d774116042` |
 
 ```sh
 cli=tools/tokens4snes-cli/target/release/tokens4snes-cli

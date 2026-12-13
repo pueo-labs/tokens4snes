@@ -525,7 +525,7 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
         // The curtain call adds the saved best below this show's result.
         for (row, controls, curtain) in [
             (24, "LEFT RIGHT MOVE   B SWAP", "BEST SHOW   RECOVERED"),
-            (26, "A SILK  Y BELL  SELECT RESET", ""),
+            (26, "A SILK  Y BELL  SELECT RESET", "A REPLAY THE TRICKS"),
         ] {
             scene_tiles::verify_caption(&picture, row, if act == 3 { curtain } else { controls })?;
         }
@@ -594,7 +594,89 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
     if save != expected {
         return Err("one-catch score or SRAM guard differs".into());
     }
+    // Hold A across several paints, step through all three frozen poses,
+    // wrap to the first, dismiss the replay and reset from inside it.
+    let review = |f| match f {
+        172..=186 | 192 | 204 | 216 | 240 => 1 << 8,
+        228 => 1,
+        252 => 1 << 2,
+        _ => play(f),
+    };
+    emu::drive_pad_checkpoints(
+        &core,
+        &rom,
+        review,
+        &[188, 198, 210, 222, 234, 246, 258],
+        0x82,
+        |run| {
+            let view = emu::crop_black(run.frame.as_ref().ok_or("missing replay frame")?);
+            let (act, page) = (run.wram[0x40], run.wram[0x6c]);
+            if run.frames == 258 {
+                if act != 0 || page != 0 || run.wram[0x70..0x76] != [0; 6] {
+                    return Err("encore kept earlier catches".into());
+                }
+                return scene_tiles::verify_caption(&view, 20, "CUE ONE SIDE  SWAP THE OTHER");
+            }
+            if act != 3 || run.wram[0x4c] != 1 {
+                return Err("replay changed the score".into());
+            }
+            let (index, cue, setup, payoff) = match run.frames {
+                198 => (
+                    1,
+                    "YOUR CUE   SILK ON THE LEFT",
+                    "A GLOVE FLEW TO THE BALCONY",
+                    "FIVE FINGERS WAVED GOODBYE",
+                ),
+                210 => (
+                    2,
+                    "YOUR CUE   BELL ON THE RIGHT",
+                    "NOBODY SAT IN THE CHAIR",
+                    "NOBODY STOOD UP AND CLAPPED",
+                ),
+                234 => return scene_tiles::verify_caption(&view, 22, "THIS SHOW   RECOVERED"),
+                _ => (
+                    0,
+                    "YOUR CUE   BELL ON THE RIGHT",
+                    "THE CROWD SAW THE STRING",
+                    "THE BIRD TOOK A BOW ANYWAY",
+                ),
+            };
+            if usize::from(page) != 2 * (index + 1) {
+                return Err(format!("wrong replay at field {}", run.frames));
+            }
+            for (row, line) in [
+                (20, cue),
+                (22, setup),
+                (24, payoff),
+                (26, "A NEXT   B BACK   SELECT NEW"),
+            ] {
+                scene_tiles::verify_caption(&view, row, line)?;
+            }
+            for y in 0..128 {
+                for x in 0..256 {
+                    let ink = COLORS[pixel(x, y, index, 1 - index % 2) as usize];
+                    for (plane, &channel) in view.rgb[y * 256 + x].iter().enumerate() {
+                        let expected = (((ink >> (plane * 5)) & 31) * 255 / 31) as u8;
+                        if expected.abs_diff(channel) > 8 {
+                            return Err(format!("replay pose differs in trick {index} at {x},{y}"));
+                        }
+                    }
+                }
+            }
+            Ok(())
+        },
+    )?;
     let clean = |f| if f < 44 { 0 } else { play(f) };
+    let mut replay_save = save.clone();
+    let finale = emu::drive_battery(
+        &core,
+        &rom,
+        188,
+        |f| if f == 172 { 1 << 8 } else { clean(f) },
+        &mut replay_save,
+    )?;
+    let replay = emu::crop_black(finale.frame.as_ref().ok_or("missing clean replay")?);
+    scene_tiles::verify_caption(&replay, 18, "THE EMPTY CHAIR   LEFT TABLE")?;
     let clean_run = emu::drive_battery(&core, &rom, 162, clean, &mut save)?;
     let frame = emu::crop_black(
         clean_run
@@ -605,6 +687,7 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
     scene_tiles::verify_caption(&frame, 22, "THIS SHOW   NO CAUGHT SWAPS")?;
     scene_tiles::verify_caption(&frame, 24, "BEST SHOW   NO CAUGHT SWAPS")?;
     expected[8..14].copy_from_slice(&[b'1', b'V', 0, 0, 0xff, 0xff]);
+    if replay_save != expected {return Err("replay changed the clean battery record".into());}
     if save != expected {
         return Err("clean show failed to preserve previous record".into());
     }
@@ -668,7 +751,7 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
     let bell = crate::sound::verify_windows(&sound, &[(30, 45, 0), (90, 110, 500), (210, 235, 0)])?;
     let visible = visible_rehearsal(&core, &rom)?;
     Ok(format!(
-        "{}: cue required, caught swap, recovery, three reveals, repeated silk, encore, cold best score and eight save-write boundaries matched; stereo bell {bell}; active DMA frame=bytes V,H {}, same wing 0B; {visible}; ROM {}",
+        "{}: cue required, caught swap, recovery, three reveals, curtain replay, repeated silk, encore, cold best score and eight save-write boundaries matched; stereo bell {bell}; active DMA frame=bytes V,H {}, same wing 0B; {visible}; ROM {}",
         core.display(),
         dma.join(" / "),
         sfc::sha256_hex(&rom)

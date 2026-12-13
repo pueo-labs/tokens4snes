@@ -209,5 +209,27 @@ pub(super) fn panel(echo: bool, jam: bool) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
             map[2 * (y * 32 + x)..2 * (y * 32 + x) + 2].copy_from_slice(&id.to_le_bytes());
         }
     }
+    if jam {
+        let letters = scene_tiles::lettering();
+        for (n, &letter) in b"REPLACE  SELECT YES  B NO".iter().enumerate() {
+            let tile = scene_tiles::tile_id(
+                &mut ids,
+                &mut tiles,
+                |x, y| {
+                    if letter != b' '
+                        && letters[usize::from(letter - b'A' + 1)][2 * y] & (0x80 >> x) != 0
+                    {
+                        12
+                    } else {
+                        2
+                    }
+                },
+                0,
+                0,
+            );
+            let offset = (28 * 32 + 2 + n) * 2;
+            map[offset..offset + 2].copy_from_slice(&tile.to_le_bytes());
+        }
+    }
     (palette, map, tiles)
 }

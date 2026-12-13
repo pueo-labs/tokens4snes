@@ -148,7 +148,7 @@ Images 14 to 16. You are the emcee in two rooms. Land the callback that this aud
 
 Images 17 to 19 have three volunteers: learned, attentive and distracted. Cue the volunteer, then swap the prop while they look away.
 
-**Controls:** D-pad Left and Right move your hand. A raises a silk on your side. Y rings the bell. B swaps the prop. Select starts a new show, and is the only button on the curtain call. The opening line gives the rule: cue one side, then swap on the other while the volunteer looks away. The curtain call shows this show's result and the saved best show.
+**Controls:** D-pad Left and Right move your hand. A raises a silk on your side. Y rings the bell. B swaps the prop. Select starts a new show. The opening line gives the rule: cue one side, then swap on the other while the volunteer looks away. The curtain call shows this show's result and the saved best show. Press A to revisit the trick with the most catches. Ties go to the later trick. A steps through the three reveals, B returns to the scores and Select starts over.
 
 **Try this:** press B with no cue. Cue the side you are swapping and get caught. Cue the other side, then swap. Finish three acts, then compare the same cues on the other two volunteers without knowing which is which.
 
@@ -177,7 +177,7 @@ Images 22 and 23. Night Ferry loops on a four-voice groovebox. Changes land on t
 
 Image 40 adds Jam. Tap Down, Y and Up to play low, middle and high. Rest for a bar to hear the Pilot play your rhythm back with a different tune. Press R during a reply to keep it for the next bar, play over it, then press B to clear. The two rows show note height. The R lamp lights when the loop starts.
 
-**Keep a reply** Press Select during a call or reply. The SAVED light turns amber, then green after a complete nonempty Pilot bar. Power off, reopen image 40 and press L. Wait for the R light and play over the saved melody. B clears the live loop while keeping the saved part.
+**Keep a reply** Press Select during a call or reply. To replace an existing melody, release Select and press it again at REPLACE. B cancels the question without clearing the loop. The SAVED light turns amber, then green after a complete nonempty Pilot bar. Power off, reopen image 40 and press L. Wait for the R light and play over the saved melody. B clears the live loop while keeping the saved part.
 
 **Try this in Jam** Play a short rhythm twice with different pitches. Can you recognize each answer by ear? Try catching an answer after its last note. Record whether you wanted to keep playing and which button you reached for first.
 

@@ -254,7 +254,7 @@ pub(super) fn check(args: &[String], rom: &[u8], hash: &str) -> Result<String, S
         sound::publish_wav(&audio, &path)?;
     }
     Ok(format!(
-        "Pulse Deck Jam {hash}: {} steps, call {call:?}, reply {reply:?}, duet {both:?}, restored {clear:?}, pin, cancellation, save, 26 interrupted writes, restore and recall passed",
+        "Pulse Deck Jam {hash}: {} steps, call {call:?}, reply {reply:?}, duet {both:?}, restored {clear:?}, pin, cancellation, save, replacement prompt, timeout, 26 interrupted writes, restore and recall passed",
         steps.len()
     ))
 }
@@ -299,9 +299,45 @@ fn battery(core: &Path, rom: &[u8]) -> Result<(), String> {
         ));
     }
     let old = save.clone();
+    // Hold Select past a full answer and a bar boundary. A second edge
+    // is required even if the first press lasts longer than the prompt.
+    let held = |f| match f {
+        63..=65 => MID,
+        175..=385 => 1 << 2,
+        _ => 0,
+    };
+    let question = emu::drive_battery(core, rom, 270, held, &mut save)?;
+    let view = emu::crop_black(
+        question
+            .frame
+            .as_ref()
+            .ok_or("missing overwrite question")?,
+    );
+    scene_tiles::verify_caption(&view, 25, "REPLACE  SELECT YES  B NO")?;
+    lamp(&question, 14)?;
+    if save != old || question.wram[0x58] != 0 {
+        return Err("held Select overwrote or armed a reply".into());
+    }
+    let expired = emu::drive_battery(core, rom, 390, held, &mut save)?;
+    if save != old || expired.wram[0x58] != 0 || expired.wram[0x62..0x66] != [0; 4] {
+        return Err("overwrite question did not expire safely".into());
+    }
+    // Pin the new reply, decline replacement with B and let the loop
+    // come in. The cancel edge must never reach the SPC clear command.
+    let decline = |f| match f {
+        63..=65 => MID,
+        161..=163 => 1 << 11,
+        175..=177 => 1 << 2,
+        191..=193 => CLEAR,
+        _ => 0,
+    };
+    let kept = emu::drive_battery(core, rom, 315, decline, &mut save)?;
+    if save != old || kept.wram[0x50] & 16 == 0 || kept.wram[0x62..0x66] != [0; 4] {
+        return Err("declining replacement changed the loop or battery".into());
+    }
     let replace = |f| match f {
         63..=65 => MID,
-        175..=177 => 1 << 2,
+        175..=177 | 191..=193 => 1 << 2,
         _ => 0,
     };
     emu::drive_battery(core, rom, 270, replace, &mut save)?;

@@ -62,6 +62,11 @@ NOTES=$1300
     stz TS
     jsr install_station_audio
     sta a:EPOCH
+.ifdef JAM_GAME
+    ldx #0
+    stx a:CONFIRM
+    stx a:PROMPT
+.endif
     lda #1
     sta BGMODE
     sta TM

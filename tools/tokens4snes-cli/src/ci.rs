@@ -14,6 +14,49 @@ type Scene = (
 );
 const SNES9X: &[Scene] = &[
     (
+        "pulse-deck",
+        &["pulse-check"],
+        &[("--capture", "pulse-deck.png"), ("--wav", "pulse-deck.wav")],
+    ),
+    (
+        "pulse-jam",
+        &["pulse-check", "--jam"],
+        &[("--capture", "pulse-jam.png"), ("--wav", "pulse-jam.wav")],
+    ),
+    (
+        "pulse-glass-echo",
+        &["pulse-check", "--echo"],
+        &[("--wav", "pulse-glass-echo.wav")],
+    ),
+    (
+        "night-bus",
+        &["night-bus-check"],
+        &[
+            ("--out-dir", "night-bus.png"),
+            ("--out-dir", "salt-air.wav"),
+            ("--out-dir", "slipstream.wav"),
+            ("--out-dir", "blue-hour.wav"),
+        ],
+    ),
+    (
+        "afterimage-sessions",
+        &["afterimage-check"],
+        &[
+            ("--capture", "afterimage-sessions.png"),
+            ("--wav", "afterimage-return.wav"),
+            ("--late-wav", "afterimage-late.wav"),
+        ],
+    ),
+    (
+        "last-waltz",
+        &["ferry-check", "--night-crossing"],
+        &[
+            ("--capture", "last-waltz.png"),
+            ("--finale", "last-waltz-dance.png"),
+            ("--wav", "last-waltz.wav"),
+        ],
+    ),
+    (
         "picture-letters",
         &[
             "console-bench",
@@ -108,6 +151,14 @@ fn published(repo: &Path, out: &Path, file: &str) -> Result<(), String> {
     compare(file, &read(&repo.join(folder))?, &read(out)?)
 }
 
+fn row_prefix(name: &str) -> String {
+    if name == "pulse-glass-echo" {
+        format!("| [{name}](audio/{name}.wav) | ")
+    } else {
+        format!("| [{name}](screens/{name}.png) | ")
+    }
+}
+
 fn check_rom(guide: &str, name: &str, core: &str, report: &str) -> Result<(), String> {
     // Picture receipts also contain training and cell digests. Only accept the ROM field.
     let field = match name {
@@ -117,6 +168,12 @@ fn check_rom(guide: &str, name: &str, core: &str, report: &str) -> Result<(), St
         "turtle-dive" => "Super TURTLE ",
         "comet-dispatch" => "Stock authored dispatch ",
         "measure-yard" => "A Good Measure ",
+        "pulse-deck" => "Super Pulse Deck ",
+        "pulse-jam" => "Pulse Deck Jam ",
+        "pulse-glass-echo" => "Pulse Deck glass echo ",
+        "night-bus" => "Night Bus ",
+        "afterimage-sessions" => "Afterimage Sessions ",
+        "last-waltz" => "The Last Waltz ",
         _ => "; ROM ",
     };
     let digest = report
@@ -128,7 +185,7 @@ fn check_rom(guide: &str, name: &str, core: &str, report: &str) -> Result<(), St
         })
         .filter(|s| s.len() == 64)
         .ok_or_else(|| format!("{name}: missing ROM digest in {report}"))?;
-    let prefix = format!("| [{name}](screens/{name}.png) | ");
+    let prefix = row_prefix(name);
     let expected = format!("{prefix}{core} | `{digest}` |");
     let mut rows = guide.lines().filter(|l| l.starts_with(&prefix));
     let row = rows.next();
@@ -173,9 +230,22 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
                 let mut argv: Vec<String> = command.iter().map(|s| s.to_string()).collect();
                 argv.extend(["--core".into(), core.display().to_string()]);
                 for &(flag, file) in outputs {
-                    argv.extend([flag.into(), out.join(file).display().to_string()]);
+                    if flag == "--out-dir" {
+                        if !argv.iter().any(|v| v == flag) {
+                            argv.extend([flag.into(), out.display().to_string()]);
+                        }
+                    } else {
+                        argv.extend([flag.into(), out.join(file).display().to_string()]);
+                    }
                 }
-                let report = console_bench::run(repo, &argv)?;
+                let report = match command[0] {
+                    "console-bench" => console_bench::run(repo, &argv),
+                    "pulse-check" => crate::pulse::run(repo, &argv, true),
+                    "night-bus-check" => crate::night_bus::run(repo, &argv, true),
+                    "afterimage-check" => crate::afterimage::run(repo, &argv, true),
+                    "ferry-check" => crate::projection::ferry_post::run(repo, &argv, true),
+                    other => Err(format!("unknown gallery route {other}")),
+                }?;
                 check_rom(&guide, name, "Snes9x", &report)?;
                 for &(_, file) in outputs {
                     published(repo, out, file)?;
@@ -209,8 +279,7 @@ mod tests {
             .chain(SNES9X.iter().map(|scene| scene.0))
         {
             assert!(
-                rows.iter()
-                    .any(|row| row.starts_with(&format!("| [{name}](screens/{name}.png) | "))),
+                rows.iter().any(|row| row.starts_with(&row_prefix(name))),
                 "{name}"
             );
         }
@@ -219,6 +288,15 @@ mod tests {
             assert!(
                 table.contains(&format!("](screens/{file})")),
                 "unverified README image {file}"
+            );
+        }
+        for link in readme.split("](docs/audio/").skip(1) {
+            let (file, _) = link.split_once(')').unwrap();
+            assert!(
+                SNES9X
+                    .iter()
+                    .any(|scene| scene.2.iter().any(|(_, output)| *output == file)),
+                "unverified README recording {file}"
             );
         }
     }

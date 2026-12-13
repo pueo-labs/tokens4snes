@@ -25,6 +25,11 @@ MAP_BYTES = $60
 ACTIVE_PEAK = $62
 HV_START = $64
 HV_END = $68
+REPLAY = $6c
+HIGHLIGHT = $6e
+FALLS = $70                   ; three words, indexed by twice the act
+SCENES = $76
+CUES = $7c
 SAVE = $700000
 SAVE_STRIDE = 8
 SAVE_COMPLEMENT = 4
@@ -131,9 +136,35 @@ MAP = $0800
 @playing:
     ldx a:ACT
     cpx #3
-    bcc :+
+    bcc @hand
+    bit #$8000
+    beq @review
+    lda a:REPLAY
+    beq @idle
+    lda #0
+    bra @change
+@review:
+    bit #$0080
+    beq @idle
+    lda a:REPLAY
+    bne @next
+    lda a:HIGHLIGHT
+    bra @change
+@next:
+    inc
+    inc
+    cmp #8
+    bcc @change
+    lda #2
+@change:
+    sta a:REPLAY
+    ; A replay replaces scenery and captions, but leaves ACT at curtain.
+    lda #$ffff
+    sta a:PAINTED_ACT
+    jmp @update
+@idle:
     jmp @frame
-:
+@hand:
     bit #$0200
     beq @right
     stz a:WING
@@ -227,11 +258,16 @@ MAP = $0800
     cmp #$fffe
     beq :+
     inc a:MISSES
+    lda a:ACT
+    asl
+    tax
+    inc a:FALLS,x
 :
     lda #2
     sta a:MESSAGE
     jmp @update
 @reveal:
+    jsr remember
     inc a:ACT
     lda a:ACT
     cmp #3
@@ -246,8 +282,37 @@ MAP = $0800
     jsr paint
     jmp @frame
 .endproc
+.proc remember
+    .a16
+    ; Freeze the successful cue and the actual pose before the next act.
+    ; Open on the trick with the most catches. Later acts break ties.
+    lda a:ACT
+    asl
+    tax
+    ora a:GAZE
+    sta a:SCENES,x
+    lda a:TRICK
+    and #5
+    asl
+    sta a:CUES,x
+    ldy a:HIGHLIGHT
+    lda a:FALLS,x
+    cmp a:FALLS-2,y
+    bcc :+
+    inx
+    inx
+    stx a:HIGHLIGHT
+:
+    rts
+.endproc
 .proc fresh
     .a16
+    stz a:REPLAY
+    stz a:FALLS
+    stz a:FALLS+2
+    stz a:FALLS+4
+    lda #2
+    sta a:HIGHLIGHT
     stz a:ACT
     stz a:WING
     stz a:GAZE
@@ -369,9 +434,15 @@ MAP = $0800
 :
     jmp @upload
 @whole_scene:
+    ldx a:REPLAY
+    beq @current
+    lda a:SCENES-2,x
+    bra @pose
+@current:
     lda a:ACT
     asl a
     ora a:GAZE
+@pose:
     xba
     asl a
     asl a
@@ -395,6 +466,11 @@ MAP = $0800
     ldx #title
     ldy #16*64+4
     jsr line
+    lda a:REPLAY
+    beq @live
+    jsr review
+    jmp @upload
+@live:
     lda a:ACT
     asl a
     tax
@@ -436,6 +512,9 @@ MAP = $0800
 :
     ldy #24*64+4
     jsr line
+    ldx #replay_hint
+    ldy #26*64+4
+    jsr line
 @upload:
     sep #$20
     .a8
@@ -474,6 +553,40 @@ MAP = $0800
     rep #$20
     .a16
     rts
+.endproc
+.proc review
+    .a16
+    ldx a:REPLAY
+    lda acts-2,x
+    tax
+    ldy #18*64+4
+    jsr line
+    ldx a:REPLAY
+    lda a:CUES-2,x
+    tax
+    lda cues,x
+    tax
+    ldy #20*64+4
+    jsr line
+    ldx a:REPLAY
+    lda a:FALLS-2,x
+    beq @clean
+    lda flubs-2,x
+    bra @tell
+@clean:
+    lda reveals-2,x
+@tell:
+    tax
+    ldy #22*64+4
+    jsr line
+    ldx a:REPLAY
+    lda endings-2,x
+    tax
+    ldy #24*64+4
+    jsr line
+    ldx #review_hint
+    ldy #26*64+4
+    jmp line
 .endproc
 ; The map uses 64 bytes per row. Scene rows 0..15 depend on act and
 ; gaze. Row 20 depends on the message and row 22 on the hand. Act
@@ -576,6 +689,25 @@ MAP = $0800
 .include "station_audio.inc"
 rti_stub: rti
 acts: .word bird,glove,chair,bows
+cues: .word silk_l,silk_r,0,0,bell_l,bell_r
+reveals: .word bird_clean,glove_clean,chair_clean
+flubs: .word bird_flub,glove_flub,chair_flub
+endings: .word bird_end,glove_end,chair_end
+replay_hint: .asciiz "A REPLAY THE TRICKS"
+review_hint: .asciiz "A NEXT   B BACK   SELECT NEW"
+silk_l: .asciiz "YOUR CUE   SILK ON THE LEFT"
+silk_r: .asciiz "YOUR CUE   SILK ON THE RIGHT"
+bell_l: .asciiz "YOUR CUE   BELL ON THE LEFT"
+bell_r: .asciiz "YOUR CUE   BELL ON THE RIGHT"
+bird_clean: .asciiz "THE BIRD SLIPPED THE CAGE"
+bird_flub: .asciiz "THE CROWD SAW THE STRING"
+bird_end: .asciiz "THE BIRD TOOK A BOW ANYWAY"
+glove_clean: .asciiz "A GLOVE FLEW TO THE BALCONY"
+glove_flub: .asciiz "A BOY SHOUTED WRONG HAND"
+glove_end: .asciiz "FIVE FINGERS WAVED GOODBYE"
+chair_clean: .asciiz "NOBODY SAT IN THE CHAIR"
+chair_flub: .asciiz "WE ALL HEARD THE CHAIR CREAK"
+chair_end: .asciiz "NOBODY STOOD UP AND CLAPPED"
 messages: .word lesson,watch,caught,clear,waiting,wrong
 title: .asciiz "THE VANISHING ACT"
 bird: .asciiz "THE WOODEN BIRD   LEFT TABLE"

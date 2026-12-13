@@ -3594,6 +3594,26 @@ mod tests {
     }
 
     #[test]
+    fn both_core_kernel_table_matches_the_replay_jobs() {
+        let guide = include_str!("../../../docs/verification.md");
+        let mut tables = guide.split("| Both-core kernel | WRAM start | Zero tail bytes | Check fault and cursor |\n");
+        tables.next();
+        let table = tables.next().expect("missing kernel coverage table");
+        assert!(tables.next().is_none(), "duplicate kernel coverage table");
+        let mut expected = String::from("| --- | --- | ---: | --- |");
+        for job in super::kernel_jobs() {
+            expected.push_str(&format!(
+                "\n| {} | `${:04X}` | {} | {} |",
+                job.name,
+                job.base,
+                job.tail_zeros,
+                if job.cursor { "yes" } else { "no" }
+            ));
+        }
+        assert_eq!(table.split_once("\n\n").unwrap().0, expected);
+    }
+
+    #[test]
     fn kernel_window_rejects_a_changed_word_a_fault_and_a_dirty_tail() {
         let job = KernelJob {
             name: "tok",

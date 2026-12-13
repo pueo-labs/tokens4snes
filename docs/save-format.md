@@ -49,7 +49,7 @@ The picture benchmark saves four prints on one cartridge, exports the journal, r
 
 ## Pulse Deck Jam
 
-Press Select while playing and wait for the green SAVED lamp. Close the emulator to flush its battery file. Use new destination names for each export and restore.
+Press Select while playing. If REPLACE appears, release and press Select again to confirm or B to cancel. Wait for the SAVED lamp to turn amber and then green. Close the emulator to flush its battery file. Use new destination names for each export and restore.
 
 ```sh
 "$cli" save export 40-pulse-deck-jam.srm my-tune

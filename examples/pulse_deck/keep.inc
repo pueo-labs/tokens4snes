@@ -9,6 +9,8 @@ COMMIT=$5a
 TRANSFER=$5c
 CRC=$5e
 NONEMPTY=$60
+CONFIRM=$62
+PROMPT=$64
 WORK=$1600
 PLAYED=$1620
 KEPT=$1640
@@ -240,6 +242,19 @@ KEPT=$1640
 
 .proc keep_pad
     .a16
+    ; A pending question never arms the journal. Consume the cancel edge
+    ; here so it cannot also clear a loop or undo the accompaniment.
+    lda a:CONFIRM
+    beq @normal
+    dec a:CONFIRM
+    lda a:PAD
+    bit #$8000
+    beq @normal
+    stz a:CONFIRM
+    and #$5fff
+    sta a:PAD
+    rts
+@normal:
     lda a:PAD
     bit #$8000
     beq @recall
@@ -254,6 +269,7 @@ KEPT=$1640
     beq @done
     ldx #16
     stx a:TRANSFER
+    stz a:CONFIRM
     stz a:ARMED
     stz a:COMMIT
     rts
@@ -262,6 +278,20 @@ KEPT=$1640
     beq @done
     ldx a:TRANSFER
     bne @done
+    lda a:LAST_PAD
+    bit #$8000
+    bne @done
+    lda a:ARMED
+    bne @toggle
+    lda a:STORED
+    beq @toggle
+    lda a:CONFIRM
+    bne @toggle
+    lda #180
+    sta a:CONFIRM
+    rts
+@toggle:
+    stz a:CONFIRM
     lda a:ARMED
     eor #1
     sta a:ARMED
