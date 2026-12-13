@@ -4,6 +4,7 @@
 //! evaluates and replays, so every native parity gate applies unchanged.
 //! Parity with the CLI's CPU reference is checked by `check` and `smoke`.
 
+mod bpe;
 mod ckpt;
 mod corpus;
 mod decide;
@@ -309,7 +310,9 @@ fn main() {
         Some("judge") => judge::run(&args),
         Some("judge-report") => judge::report(&args),
         Some("decide") => decide::run(&args),
-        _ => Err("usage: tokens4snes-train check|smoke|bench|decide [--backend cuda|cpu] [--parent models/stories260K.bin] [--out file]".into()),
+        Some("tok-train") => bpe::train(&args),
+        Some("tok-eval") => bpe::eval(&args),
+        _ => Err("usage: tokens4snes-train check|smoke|bench|decide|tok-train|tok-eval [--backend cuda|cpu] [--parent models/stories260K.bin] [--out file]".into()),
     };
     match result {
         Ok(msg) => println!("{msg}"),
