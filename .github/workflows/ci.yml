@@ -141,9 +141,10 @@ jobs:
           cmp "$out/pulse-deck.wav" docs/audio/pulse-deck.wav
           run pulse-check --echo --core "$core" --wav "$out/pulse-glass-echo.wav"
           run composer-check --core "$core"
-          run afterimage-check --core "$core" --capture "$out/afterimage-sessions.png" --wav "$out/afterimage-return.wav"
+          run afterimage-check --core "$core" --capture "$out/afterimage-sessions.png" --wav "$out/afterimage-return.wav" --late-wav "$out/afterimage-late.wav"
           cmp "$out/afterimage-sessions.png" docs/screens/afterimage-sessions.png
           cmp "$out/afterimage-return.wav" docs/audio/afterimage-return.wav
+          cmp "$out/afterimage-late.wav" docs/audio/afterimage-late.wav
           cmp "$out/pulse-glass-echo.wav" docs/audio/pulse-glass-echo.wav
           run console-bench --suite intermission --fixture-model --core "$core"
           run console-bench --suite intermission --fixture-model --long-set --core "$core"

@@ -183,7 +183,7 @@ Images 22 and 23. Night Ferry loops on a four-voice groovebox. Changes land on t
 
 ## Afterimage Sessions
 
-Image 24. A sixteen-bar house set over a pixel river. Decide whether the kick comes back with the hook at bar nine or two bars later.
+Image 24. A sixteen-bar downtempo set over a pixel river. Decide whether the kick comes back with the hook at bar nine or two bars later.
 
 **Controls:** A plays the early return. B plays the late return. The screen names the take, EARLY RETURN or LATE RETURN, beside THE RIVER ROOM. Start replays the current take. Before a take is chosen, Start shows PRESS A OR B FIRST. X stops.
 

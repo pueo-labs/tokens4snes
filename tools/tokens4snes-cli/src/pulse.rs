@@ -85,7 +85,7 @@ fn sample(id: usize) -> Vec<u8> {
     b.extend([1, 0, 0, 0, 0, 0, 0, 0, 0]);
     b
 }
-pub(crate) fn bank(echo: bool) -> Result<Vec<u8>, String> {
+pub(crate) fn four_voice_setup(pans: [(u8, u8); 4]) -> String {
     let mut setup = String::from("clrp\n");
     let mut dsp =
         |reg: u8, value: u8| writeln!(setup, "mov $f2,#${reg:02x}\nmov $f3,#${value:02x}").unwrap();
@@ -107,10 +107,7 @@ pub(crate) fn bank(echo: bool) -> Result<Vec<u8>, String> {
     ] {
         dsp(reg, val);
     }
-    for (id, (l, r)) in [(84, 84), (86, 54), (42, 53), (0, 83)]
-        .into_iter()
-        .enumerate()
-    {
+    for (id, (l, r)) in pans.into_iter().enumerate() {
         for (reg, v) in [
             (0, l),
             (1, r),
@@ -123,6 +120,10 @@ pub(crate) fn bank(echo: bool) -> Result<Vec<u8>, String> {
             dsp(id as u8 * 16 + reg, v);
         }
     }
+    setup
+}
+pub(crate) fn bank(echo: bool) -> Result<Vec<u8>, String> {
+    let mut setup = four_voice_setup([(84, 84), (86, 54), (42, 53), (0, 83)]);
     let step = include_str!("../../../src/audio/pulse_step.spcasm");
     let echo_step;
     let step = if echo {

@@ -3,7 +3,7 @@
 clrp
 call $0300
 mov $01,#$00
-mov $fa,#$7d
+mov $fa,#$96
 mov $f1,#$01
 mov a,$f4
 mov $00,a
@@ -46,7 +46,13 @@ beq due
 mov $06,a
 bra poll
 due:
-mov $06,#$08
+; 9 + 7 ticks per pair. Keep the downbeat locked at 100 BPM.
+mov $06,#$09
+mov a,$03
+and a,#$01
+beq ready
+mov $06,#$07
+ready:
 mov a,$04
 cmp a,#$01
 beq finish
@@ -63,6 +69,8 @@ drain:
 mov $04,#$01
 bra poll
 finish:
+mov $f2,#$5c
+mov $f3,#$0f
 mov $01,#$00
 mov $f5,#$ff
 bra poll

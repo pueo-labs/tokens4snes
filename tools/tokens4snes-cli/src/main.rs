@@ -661,7 +661,7 @@ VERBS:
   build     --target action-desk|good-measure|museum|notice-board|signal-voice|station-sound|voice-workshop [--out <file.sfc>] [--force] [--dry-run]
   build     --target fragment-card [--fastrom] [--out <file.sfc>] [--force] [--dry-run]
   build     --target afterimage-sessions [--out <file.sfc>] [--force] [--dry-run]
-  afterimage-check --core <libretro.so> [--capture <room.png>] [--wav <take.wav>]
+  afterimage-check --core <libretro.so> [--capture <room.png>] [--wav <take.wav>] [--late-wav <late.wav>]
   build     --target pulse-deck [--echo] [--out <file.sfc>] [--force] [--dry-run]
   pulse-check --core <libretro.so> [--echo] [--capture <deck.png>] [--wav <performance.wav>]
   build     --target scene-composer [--out <file.sfc>] [--force] [--dry-run]

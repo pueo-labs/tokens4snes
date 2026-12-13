@@ -5,45 +5,120 @@ use std::path::Path;
 mod art;
 const MARK: &[u8] = b"AFTERIMAGE-ART\0";
 
+// The River Room starts with an exposed question, then leaves bar seven
+// to the keys. Each pattern is a list of sixteenth-note onsets.
 fn score(step: usize, held: bool) -> (u8, u16, u16) {
     let bar = step / 16;
     let tick = step % 16;
     let kick = match bar {
-        0 => false,
+        0 | 6 | 7 => false,
         1 => tick == 12,
-        6 | 7 => false,
         8 | 9 if held => false,
         15 => tick == 0,
-        _ => matches!(tick, 0 | 4 | 8 | 12),
+        4 | 5 | 8..=11 => matches!(tick, 0 | 5 | 8 | 14),
+        _ => matches!(tick, 0 | 7 | 10),
     };
     let bass = match bar {
         0 | 6 | 7 => false,
         15 => tick == 0,
-        8..=13 => matches!(tick, 2 | 6 | 9 | 14),
-        _ => matches!(tick, 2 | 7 | 10),
+        8..=13 => matches!(tick, 0 | 3 | 7 | 11 | 14),
+        _ => matches!(tick, 0 | 6 | 11),
     };
-    let hats = match bar {
-        6 | 15 => false,
-        0 | 7 | 14 => matches!(tick, 6 | 14),
-        _ => matches!(tick, 2 | 6 | 10 | 14) || (bar % 4 == 3 && tick == 15),
+    let brush = match bar {
+        0 | 6 | 15 => false,
+        1 | 7 | 14 => matches!(tick, 8 | 15),
+        _ => matches!(tick, 3 | 8 | 10 | 13) || (bar % 4 == 3 && tick == 15),
     };
-    let glass = match bar {
-        15 => tick == 0,
-        7 => matches!(tick, 1 | 10),
-        _ => matches!(tick, 1 | 7 | 11) && bar % 4 != 3 || bar % 4 == 3 && matches!(tick, 1 | 9),
+    // D minor pentatonic. Each note holds its pitch through the rests.
+    let keys: &[(usize, u16)] = match bar {
+        0 | 2 | 4 => &[(0, 2406), (3, 2859), (7, 3604), (13, 3211)],
+        1 | 3 | 5 => &[(2, 2859), (5, 2406), (11, 2143)],
+        6 => &[(0, 1802), (10, 2143)],
+        7 => &[(3, 2406), (13, 3604), (15, 4286)],
+        8 | 10 | 12 => &[(1, 4812), (4, 4286), (9, 3604), (12, 3211)],
+        9 | 11 | 13 => &[(2, 2859), (6, 3211), (9, 3604), (15, 2406)],
+        14 => &[(0, 2859), (5, 2406), (9, 2143)],
+        _ => &[(0, 2406)],
     };
-    let pitches = [1024u16, 1149, 1218, 1367, 1534, 1722, 1825, 2048];
-    let root = [0, 0, 2, 2, 3, 3, 2, 2, 0, 0, 2, 2, 3, 2, 0, 0][bar];
-    let bass_pitch = pitches[root + usize::from(tick >= 9 && bar >= 8) * 3];
-    let glass_pitch = 2 * pitches[[0, 2, 4, 3, 2, 4, 5, 2][(bar % 2) * 4 + tick / 4]];
+    let (onset, piano) = keys
+        .iter()
+        .rev()
+        .find(|&&(t, _)| t <= tick)
+        .copied()
+        .unwrap_or((16, 2406));
+    let root = [
+        1203u16, 1203, 1203, 1072, 954, 901, 901, 901, 1203, 1072, 954, 901, 1203, 1072, 901, 1203,
+    ][bar];
+    let pitch = if tick >= 11 { root * 3 / 2 } else { root };
     (
-        u8::from(kick) | u8::from(bass) << 1 | u8::from(hats) << 2 | u8::from(glass) << 3,
-        bass_pitch,
-        glass_pitch,
+        u8::from(kick) | u8::from(bass) << 1 | u8::from(brush) << 2 | u8::from(onset == tick) << 3,
+        pitch,
+        piano,
     )
 }
+
+fn kit() -> Result<Vec<u8>, String> {
+    let mut bank = vec![0; 0xa00];
+    let mut setup = pulse::four_voice_setup([(96, 96), (86, 64), (72, 45), (52, 96)]);
+    // A tine attack hands off to a single period under DSP decay.
+    setup.push_str("mov $f2,#$35\nmov $f3,#$bf\nmov $f2,#$36\nmov $f3,#$14\nret\n");
+    let program = sound::assemble(&setup)?;
+    if program.len() > 256 {
+        return Err("River Room setup overlaps the sequencer".into());
+    }
+    bank[0x100..0x100 + program.len()].copy_from_slice(&program);
+    let wave = |phase: usize| {
+        let x = (phase % 64) as i32;
+        x * (64 - x) * if phase % 128 < 64 { 1 } else { -1 }
+    };
+    let mut seed = 0x7251u16;
+    let mut smooth = 0;
+    for (id, blocks) in [64, 104, 42, 172].into_iter().enumerate() {
+        let address = (bank.len() + 512) as u16;
+        let at = 0x300 + id * 4;
+        bank[at..at + 4].copy_from_slice(&address.to_le_bytes().repeat(2));
+        let rows = if id == 3 { blocks } else { blocks - 1 };
+        let length = rows * 16;
+        for b in 0..rows {
+            let pcm: [i16; 16] = std::array::from_fn(|j| {
+                let i = b * 16 + j;
+                let n = length as i32;
+                let t = i as i32;
+                let tap = |v: i32| v * (n - t) / n;
+                let v = match id {
+                    // Falling felt beater, rounded bass, two brush sweeps,
+                    // and a bright tine whose overtone dies before the body.
+                    0 => tap(tap(22 * wave(i + 4 * i.min(96) - i.min(96).pow(2) / 48))),
+                    1 => tap(15 * wave(i) + tap(5 * wave(2 * i) + 2 * wave(3 * i))),
+                    2 => {
+                        seed = (seed >> 1) ^ (0xb400 & 0u16.wrapping_sub(seed & 1));
+                        smooth = (smooth + i32::from(seed as i16)) / 2;
+                        let env = 320 - (t % 320 - 160).abs() * 2;
+                        smooth * env / 320
+                    }
+                    _ => 13 * wave(2 * i) + tap(tap(7 * wave(6 * i + i / 12))),
+                };
+                (v * t.min(12) / 12) as i16
+            });
+            bank.extend(crate::voice::block(&pcm).0);
+        }
+        if id == 3 {
+            let end = bank.len();
+            bank[end - 9] |= 3;
+            let tail = (512 + end - 4 * 9) as u16;
+            bank[at + 2..at + 4].copy_from_slice(&tail.to_le_bytes());
+        } else {
+            bank.extend([1, 0, 0, 0, 0, 0, 0, 0, 0]);
+        }
+    }
+    if bank.len() > 6000 {
+        return Err("River Room kit exceeds upload".into());
+    }
+    bank.resize(6000, 0);
+    Ok(bank)
+}
 fn image(repo: &Path) -> Result<Vec<u8>, String> {
-    let mut bank = pulse::bank(false)?;
+    let mut bank = kit()?;
     for (at, src) in [
         (
             0,
@@ -55,18 +130,20 @@ fn image(repo: &Path) -> Result<Vec<u8>, String> {
         ),
     ] {
         let code = sound::assemble(src)?;
-        bank[at..at + 256].fill(0);
+        if code.len() > 256 {
+            return Err("River Room driver exceeds page".into());
+        }
         bank[at..at + code.len()].copy_from_slice(&code);
     }
     for step in 0..256 {
-        let (mask, bass, glass) = score(step, false);
+        let (mask, bass, piano) = score(step, false);
         for (page, value) in [
             mask,
             score(step, true).0,
             bass as u8,
             (bass >> 8) as u8,
-            glass as u8,
-            (glass >> 8) as u8,
+            piano as u8,
+            (piano >> 8) as u8,
         ]
         .into_iter()
         .enumerate()
@@ -138,7 +215,11 @@ fn check_transport(core: &Path, rom: &[u8]) -> Result<(), String> {
         }
         // The chapter strip follows the reported step, and the take strip
         // names the brief: EARLY RETURN for A, LATE RETURN for B.
-        let chapter = if mask == 0xfe { 0 } else { chapters[usize::from(step >> 4)] };
+        let chapter = if mask == 0xfe {
+            0
+        } else {
+            chapters[usize::from(step >> 4)]
+        };
         if !caption_at(&view, 20, 8, art::CAPTIONS[chapter])
             || !caption_at(&view, 15, 14, art::TAKES[usize::from(brief)])
         {
@@ -190,12 +271,40 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
             0
         }
     };
-    let play =
-        |held| emu::drive_audio_window(&core, &rom, 900, 600, |f| pad(held, f), &[941, 1100, 1480]);
+    let play = |held| {
+        emu::drive_audio_window(
+            &core,
+            &rom,
+            1080,
+            600,
+            |f| pad(held, f),
+            &[1121, 1320, 1660],
+        )
+    };
     let (_, a) = play(false)?;
     let (_, b) = play(true)?;
+    for take in [&a, &b] {
+        if take
+            .samples
+            .iter()
+            .flatten()
+            .any(|v| v.unsigned_abs() >= 32000)
+        {
+            return Err("River Room mix reaches clipping margin".into());
+        }
+        // Bar eight, step three is an exposed tine. Both channels must
+        // still ring after the 2,752-sample attack has played out.
+        for ch in 0..2 {
+            if !take.samples[take.ends[38]..take.ends[43]]
+                .iter()
+                .any(|p| p[ch].unsigned_abs() > 100)
+            {
+                return Err(format!("missing piano decay in channel {ch}"));
+            }
+        }
+    }
     for held in [false, true] {
-        let (run, end) = emu::drive_audio_window(&core, &rom, 1940, 120, |f| pad(held, f), &[])?;
+        let (run, end) = emu::drive_audio_window(&core, &rom, 2320, 120, |f| pad(held, f), &[])?;
         if end.samples[end.ends[100]..]
             .iter()
             .any(|p| p.iter().any(|&v| v.unsigned_abs() > 3))
@@ -208,6 +317,33 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
                 run.wram.get(0x32..0x3e),
                 run.frames
             ));
+        }
+        let fields: Vec<_> = run.wram[0x1200..0x1400]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&p| u16::from_le_bytes(p))
+            .collect();
+        let span = fields[255].wrapping_sub(fields[0]);
+        if span != 2297 {
+            return Err(format!("take {held} tempo drift: {span} fields"));
+        }
+        for (i, pair) in fields.windows(2).enumerate() {
+            // Timer 0 counts every 128 SPC cycles. Use the pinned NTSC
+            // clock ratio, with one video field of observation uncertainty.
+            let ticks = (i / 2 * 16 + i % 2 * 9) as u64;
+            let field = 15664 * (1364 * 262 - 2u64);
+            let elapsed = u64::from(pair[0].wrapping_sub(fields[0]));
+            if (elapsed * field).abs_diff(ticks * 150 * 128 * 328125) > field {
+                return Err(format!(
+                    "take {held} step {i} phase drift: {elapsed} fields"
+                ));
+            }
+            let gap = pair[1].wrapping_sub(pair[0]);
+            let expected = if i % 2 == 0 { 10..=11 } else { 7..=8 };
+            if !expected.contains(&gap) {
+                return Err(format!("take {held} step {i} swing gap {gap} fields"));
+            }
         }
         for i in 0..256 {
             if run.wram[0x1000 + 2 * i..0x1002 + 2 * i] != [i as u8, score(i, held).0] {
@@ -239,15 +375,18 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
             .count()
     };
     let returning = changed(150, 310);
-    if changed(0, 90) != 0 || returning < 500 || changed(450, 590) != 0 {
+    if changed(0, 90) != 0 || returning < 500 || changed(475, 590) != 0 {
         return Err(format!(
             "brief differences outside return or missing: {} / {returning} / {}",
             changed(0, 90),
-            changed(450, 590)
+            changed(475, 590)
         ));
     }
     if let Some(path) = flag_path(args, "--capture") {
         scene_tiles::publish_capture(&emu::crop_black(&a.views[1].1), &path)?;
+    }
+    if let Some(path) = flag_path(args, "--late-wav") {
+        sound::publish_wav(&b, &path)?;
     }
     if let Some(path) = flag_path(args, "--wav") {
         sound::publish_wav(&a, &path)?;
@@ -255,4 +394,57 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
     Ok(format!(
         "Afterimage Sessions {hash}: two complete 256-step takes, {returning} changed stereo pairs on the return, quiet ending."
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_two_briefs_only_move_eight_kicks() {
+        let mut removed = Vec::new();
+        for i in 0..256 {
+            let (a, bass, keys) = score(i, false);
+            let (b, low, high) = score(i, true);
+            assert_eq!((a & !1, bass, keys), (b & !1, low, high));
+            if a != b {
+                assert_eq!(a, b + 1);
+                removed.push(i);
+            }
+        }
+        assert_eq!(removed, [128, 133, 136, 142, 144, 149, 152, 158]);
+    }
+
+    #[test]
+    fn river_room_uses_four_independent_patches_and_one_loop() {
+        let river = kit().unwrap();
+        let deck = pulse::bank(false).unwrap();
+        assert_eq!(river.len(), 6000);
+        let address =
+            |bank: &[u8], p| usize::from(u16::from_le_bytes([bank[p], bank[p + 1]])) - 512;
+        for id in 0..4 {
+            let p = 0x300 + 4 * id;
+            let start = address(&river, p);
+            let other = address(&deck, p);
+            assert_ne!(river[start..start + 36], deck[other..other + 36]);
+            let end = if id == 3 {
+                5998
+            } else {
+                address(&river, p + 4)
+            };
+            assert_eq!((end - start) % 9, 0);
+            assert!(
+                river[start..end - 9]
+                    .as_chunks::<9>()
+                    .0
+                    .iter()
+                    .all(|b| b[0] & 3 == 0)
+            );
+            assert_eq!(river[end - 9] & 3, if id == 3 { 3 } else { 1 });
+            assert_eq!(
+                address(&river, p + 2),
+                if id == 3 { end - 36 } else { start }
+            );
+        }
+    }
 }

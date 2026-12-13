@@ -1004,3 +1004,28 @@ mallets, palms and chuckles across stereo. A new command releases the old
 phrase before keying another. The bench checks both channels for the
 entrance, setup, punchline and response, a quiet miss and silence after a
 room cut. These checks measure emulator output, not listening preference.
+
+### River Room swing and instrument bank
+
+Afterimage Sessions uploads 6,000 bytes at ARAM `$0200`. The clock, DSP
+setup and step player take one page each. The directory starts at `$0500`.
+Six pages at `$0600..$0BFF` hold two trigger masks and two pitch words per
+step. The kick, bass, brush and piano take 64, 104, 42 and 172 BRR blocks
+at `$0C00`, leaving two bytes of padding. Only the piano loops. Its last
+four blocks hold one 64-sample period under DSP decay. The step player
+changes pitch only on an attack and releases all voices at the end.
+
+The integer parabola peaks at 1,024. The pitched sums have absolute value
+at most 22,528 before envelopes. The brush averages two signed 16-bit
+values in 32 bits and applies a triangle of height 320. The longest
+envelope product is bounded by 32,768 times 2,752, within signed 32 bits.
+
+Timer 0 divides its nominal 8 kHz clock by 150. A pair of sixteenths lasts
+9 + 7 ticks, giving 100 BPM. The span from step 0 to step 255 is 2,041
+ticks. With 128 SPC cycles per timer input, the
+[pinned NTSC ratio](https://github.com/snes9xgit/snes9x/blob/921f9f7b83660eb44ad263022a57a4a029057c37/apu/apu.cpp)
+of 15,664 SPC cycles per 328,125 master clocks and 357,366 master clocks
+per average video field, that span is about 2,297.04 fields. The replay
+reads the 65816 observation times at WRAM `$1200..$13FF`. Each step must
+stay within one field of its predicted phase. Both pinned cores report
+2,297 fields between the first and last steps.

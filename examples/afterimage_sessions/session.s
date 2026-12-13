@@ -13,6 +13,7 @@ FRAME=$3a
 COUNT=$3c
 HINT=$3e
 TRACE=$1000
+ONSETS=$1200
 .proc reset
     sei
     clc
@@ -178,6 +179,8 @@ TRACE=$1000
     sta a:TRACE+1,x
     rep #$20
     .a16
+    lda a:FRAME
+    sta a:ONSETS,x
     inc a:COUNT
 @paint:
     sep #$20
