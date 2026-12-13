@@ -269,3 +269,17 @@ The row harness sets D and DBR before the timer. D19 measures the separate cost 
 - **Scope.** This changes no stock build. The stock model keeps its 512 KiB LoROM layout (D20). The ExHiROM linker configuration, header checks and two-emulator replay are tracked in #105.
 
 **Why:** The largest custom models are capped by ROM, and 6 MiB gives the Elite tier (#90) half again the stored weights of 4 MiB with no hardware a commercial board lacked.
+
+## D25. A general assistant cartridge is the flagship text product
+
+**Call (Dec 12, 2026, owner):** The flagship custom text model is a general assistant: typed conversation with a system line, tools, memory and facts from ROM, built to the limit of a plain cartridge at both board sizes, 4 MiB HiROM and 6 MiB ExHiROM (D24). Each model type in the program also gets a cartridge that shows it off at both sizes. The plan is [models/model-program.md](models/model-program.md); the design is [models/agentic-system.md](models/agentic-system.md).
+
+- **Claims.** [PRINCIPLES.md](../PRINCIPLES.md) still rules out claims of general conversational competence without a held-out dialogue evaluation. The sealed agent benchmark in [models/agentic-system.md](models/agentic-system.md) section 7.2 is that evaluation. No claim about the assistant is made before it has run on the integer model, with rules-only and model-off controls beside it.
+- **Agentic by design.** Native code owns everything that can be exact: tools, arithmetic, facts, memory and formatting. The model chooses, arranges and phrases.
+- **Scope of knowledge.** The assistant's training text is general knowledge and is not filtered by topic. Cartridges aimed at families choose their own closed vocabularies and curated lines.
+- **Time.** Slow, ambient and overnight use are supported ways to use a cartridge. A wait is designed for and shown honestly, never faked.
+- **Naming.** The product is described as an assistant and is not named after any commercial one.
+- **Earlier text.** #6 ("it is a character, not a general assistant") and the scope notes in #14 and #27 describe those cartridges and stay true for them. They do not limit this one.
+- **Other uses of "flagship".** D18 records the proposal in #23 of `tinyqwen2m` as a flagship int8 model on the stock kernels. That model stays a research candidate under D18. In this decision, flagship means the assistant product built on custom models (#90).
+
+**Why:** A cartridge that stores far more weights than it runs per token, routes them by program state and one emitted mode token, and keeps exact work in native code is a design this console makes possible and nothing else requires. It is also the hardest honest test of the project's method: every token verified, every claim gated.
