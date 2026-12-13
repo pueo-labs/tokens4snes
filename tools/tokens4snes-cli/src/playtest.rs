@@ -98,6 +98,7 @@ const CARTS: &[Cart] = &[
     Cart { file: "36-kana-listening.sfc", game: "Kana listening", edition: "two timing policies", verb: Verb::KanaListening, model: false, profile: None, guide: "kana-listening" },
     build("37-station-sound.sfc", "Station sound", "stereo diagnostic", &["station-sound"], false, None, "station-sound-diagnostic"),
     build("38-scene-composer.sfc", "Scene Composer", "eight captions", &["scene-composer"], false, None, "scene-composer"),
+    Cart { file: "39-last-waltz.sfc", game: "The Last Waltz", edition: "Ferry Post night crossing", verb: Verb::FerryPost(&["--night-crossing"]), model: false, profile: None, guide: "the-last-waltz" },
 ];
 
 struct Built {
@@ -296,7 +297,7 @@ mod tests {
             cart, sha256: "a".repeat(64), bytes: 32768, fastrom: false,
             sram: 0, title: "TEST".into(), board: None,
         }).collect();
-        assert_eq!(built.len(), 22);
+        assert_eq!(built.len(), 23);
         let doc = manifest(&built, &[]);
         assert_eq!(doc.matches("## Picture Letters\n").count(), 1);
         assert_eq!(doc.matches("[Controls](#picture-letters)").count(), 2);

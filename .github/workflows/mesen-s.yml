@@ -80,6 +80,7 @@ jobs:
           "$cli" pulse-check --echo --core "$core"
           "$cli" composer-check --core "$core"
           "$cli" afterimage-check --core "$core"
+          "$cli" ferry-check --night-crossing --core "$core"
           "$cli" console-bench --suite intermission --core "$core"
           "$cli" console-bench --suite intermission --fixture-model --core "$core"
           "$cli" console-bench --suite intermission --fixture-model --long-set --core "$core"

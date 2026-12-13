@@ -29,6 +29,14 @@ The flagship game has its own guide: [Super Midnight Signal](midnight-signal.md)
 | `"$cli" build --target scene-composer` | Pick one of eight captions and watch the cartridge compose it with no language model. A keyword planner chooses a kit, subjects and time of day. The cartridge blocks out zones, fills the far and near layers with a seeded tile solver that backtracks a bounded amount, places and scatters, then a critic tries up to ten fixes. Wren, an original painter, presents it as a painting show while the solver works, a timer counts seconds and tenths, and the final panel shows TOTAL time and the score. [Replay on two emulators](verification.md#scene-composer-on-the-cartridge) |
 | `"$cli" build --target station-sound` | Open the sound diagnostic, press A and X for two pitches and B to mute. A native SPC700 program owns the sound. [Stereo checks](verification.md#native-stereo-controller-diagnostic) |
 
+## The Last Waltz
+
+![Two musicians under lanterns at East Pier](screens/last-waltz.png)
+
+The ferry has one seat left. Nell wants her gran to hear the bells. Bo insists the drum inside his locked suitcase sounds fine. Give one of them a ride or hear both out. The first musician you meet leads the call. [Hear the game](audio/last-waltz.wav) or [read the controls](playtest.md#the-last-waltz).
+
+Build with `"$cli" ferry-post --night-crossing` and open `build/last-waltz.sfc`. No checkpoint is needed. The same story begins with Start on the final receipt in both Ferry Post mail runs.
+
 ## Scene Composer
 
 The Scene Composer builds a picture on the console with no language model. Choose one of eight captions, such as A LIGHTHOUSE AT DUSK or A KETTLE AND LAMP ON A TABLE. A keyword planner picks the coast, pond or interior kit, the subjects and the time of day. The 65816 code then blocks out zones, fills the far and near background layers with a seeded metatile solver, places and scatters the subjects and lets a critic keep only the fixes that raise the score. The solver works out of sight while Wren, an original painter, presents the result as a painting show: a talk over a pencil sketch, a sky wash, broad strokes from back to front, each subject carried in, the critic's notes and a signature. The panel ends with the TOTAL time and score. `composer-check` replays every caption on Snes9x and Mesen-S and compares each step and the final PPU state with the Rust reference. The shows take 27 to 52 seconds of emulator time, with the painter moving the whole time. [Replay, timings and parity tier](verification.md#scene-composer-on-the-cartridge)

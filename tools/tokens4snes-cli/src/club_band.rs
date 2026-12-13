@@ -133,6 +133,52 @@ fn patch(kind: usize, n: usize, noise: i32) -> i16 {
 }
 
 pub(super) fn install(rom: &mut [u8]) -> Result<(), String> {
+    install_score(rom, score()?)
+}
+
+pub(crate) fn install_waltz(rom: &mut [u8]) -> Result<(), String> {
+    let mut data = vec![0; 8];
+    // Cue zero points at the silent byte after the six offsets.
+    data[0] = 7;
+    let mut phrase = |id: usize, rows: &[(u8, u16, u16, u16)]| {
+        data[id] = u8::try_from(data.len()).map_err(|_| "waltz index overflow")?;
+        for &(ticks, high, low, beat) in rows {
+            data.extend([
+                ticks,
+                u8::from(high != 0) | (u8::from(low != 0) << 1) | (u8::from(beat != 0) << 2),
+            ]);
+            for pitch in [high, low, beat].into_iter().filter(|&p| p != 0) {
+                data.extend(pitch.to_le_bytes());
+            }
+        }
+        data.push(0);
+        Ok::<_, String>(())
+    };
+    phrase(1, &[(15, G * 2, G, 0)])?;
+    phrase(2, &[(15, C, C / 2, CLAP)])?;
+    phrase(3, &[(5, A, 0, 0), (7, BF, 0, 0), (8, F, 0, 0)])?;
+    for id in 4..=6 {
+        let rows: Vec<_> = [C, E, G, A, G, E, F, D, C]
+            .into_iter()
+            .enumerate()
+            .map(|(i, note)| {
+                let drum = if i % 3 == 0 { CLAP } else { RIM };
+                match id {
+                    4 => (12, note * 2, note, 0),
+                    5 => (12, 0, if i % 3 == 0 { C / 2 } else { G / 2 }, drum),
+                    _ => (12, note * 2, if i % 3 == 0 { C } else { G }, drum),
+                }
+            })
+            .collect();
+        phrase(id, &rows)?;
+    }
+    install_score(rom, data)
+}
+
+fn install_score(rom: &mut [u8], notes: Vec<u8>) -> Result<(), String> {
+    if notes.len() > 256 {
+        return Err("pit score exceeds its page".into());
+    }
     let marker = b"TOKENS4SNES-AUDIO\0";
     let at = rom
         .windows(marker.len())
@@ -145,7 +191,6 @@ pub(super) fn install(rom: &mut [u8]) -> Result<(), String> {
         return Err("club driver overlaps cue page".into());
     }
     bank[..driver.len()].copy_from_slice(&driver);
-    let notes = score()?;
     bank[256..256 + notes.len()].copy_from_slice(&notes);
     let mut setup = vec![0x0c, 110, 0x1c, 110, 0x5d, 5, 0x2d, 0, 0x3d, 0, 0x4d, 0];
     for (i, (l, r, src)) in [

@@ -1029,3 +1029,20 @@ per average video field, that span is about 2,297.04 fields. The replay
 reads the 65816 observation times at WRAM `$1200..$13FF`. Each step must
 stay within one field of its predicted phase. Both pinned cores report
 2,297 fields between the first and last steps.
+
+### The Last Waltz
+
+The pier uses the club player and its 1,424-byte sound bank. The opening
+offset points to a zero duration. The six commands play two pitches, the
+gull and three nine-note endings. Each ending has three bars of three
+12-tick beats. The longest pitch word is 7,208, below the 14-bit limit.
+The two call tables each hold three notes followed by five. Talk order
+selects the table. The player can answer without a time limit.
+
+The two complete tilemaps use 2,048 bytes each. Each ending replaces
+the top 14 rows with 896 bytes and keeps the remaining 1,152 bytes.
+Three independent 16-bit stamps occupy SRAM `$70:0040..$70:0045`.
+The signatures are `$B14E`, `$BD42` and `$A857` in little-endian order.
+Neither byte of any signature is zero or 255. A partial first write to
+erased SRAM cannot display a stamp. Repeating an ending writes the same
+pair. The stamp check cannot authenticate arbitrary battery contents.

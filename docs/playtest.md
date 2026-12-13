@@ -6,16 +6,16 @@ This guide goes with the playtest kit. One command builds and checks every playa
 "$cli" playtest-kit
 ```
 
-The kit writes numbered images, `MANIFEST.md` and `SHA256SUMS` to `build/playtest/`. Take the manifest with you. It includes the controls for the games in the kit, the feedback form and the board settings. Live editions need `models/stories260K.bin` and `models/tok512.bin`. Without them, or with `--authored-only`, the kit builds the 22 editions that need no external checkpoint. Use `--force` to replace an earlier kit. A failed build or preflight leaves the earlier kit intact. Files are replaced individually, so recheck the kit after an interrupted copy. The kit refuses to delete an unrecognized file.
+The kit writes numbered images, `MANIFEST.md` and `SHA256SUMS` to `build/playtest/`. Take the manifest with you. It includes the controls for the games in the kit, the feedback form and the board settings. Live editions need `models/stories260K.bin` and `models/tok512.bin`. Without them, or with `--authored-only`, the kit builds the 23 editions that need no external checkpoint. Use `--force` to replace an earlier kit. A failed build or preflight leaves the earlier kit intact. Files are replaced individually, so recheck the kit after an interrupted copy. The kit refuses to delete an unrecognized file.
 
-To check a copy, use the same CLI revision that built it. For the full 38-image kit, omit `--authored-only`. This reads the images without rebuilding them and compares their preflight results and digests with both files. Keep a trusted original of the checksums for comparison. A matching kit alone cannot establish its origin.
+To check a copy, use the same CLI revision that built it. For the full 39-image kit, omit `--authored-only`. This reads the images without rebuilding them and compares their preflight results and digests with both files. Keep a trusted original of the checksums for comparison. A matching kit alone cannot establish its origin.
 
 ```sh
 "$cli" playtest-check --out-dir build/playtest --authored-only
 "$cli" playtest-check --out-dir build/playtest --authored-only --core /usr/lib/libretro/snes9x_libretro.so
 ```
 
-With a core, the check also cold-boots each of the 22 checkpoint-free images four times. It uses Start for Picture Letters and A Good Measure, X for Pulse Deck and A elsewhere. It compares idle against a button held from reset until field 80, then compares a one-field tap at field 90 with the same tap after that hold and release. The screens at fields 78, 89, 95 and 106 must agree within each pair. Image 25 shifts the release, tap and screen checks 60 fields later for the guitar sample upload. The tap must change at least one later screen. This tests one opening control per image. Later actions, live editions, sound and saves still need their own routes.
+With a core, the check also cold-boots each of the 23 checkpoint-free images four times. It uses Start for Picture Letters and A Good Measure, X for Pulse Deck and A elsewhere. It compares idle against a button held from reset until field 80, then compares a one-field tap at field 90 with the same tap after that hold and release. The screens at fields 78, 89, 95 and 106 must agree within each pair. Image 25 shifts the release, tap and screen checks 60 fields later for the guitar sample upload. The tap must change at least one later screen. This tests one opening control per image. Later actions, live editions, sound and saves still need their own routes.
 
 Every image is a plain LoROM cartridge. A flash cartridge reads the map mode, ROM speed and battery size from the header. FastROM images need a board and console that run FastROM. The manifest lists the speed and battery size of each image.
 
@@ -231,9 +231,9 @@ Images 32 and 33. Carry a mail bag across the harbor while the model writes the 
 
 **Controls:** A takes the bag and files the correction. Start sails on and resumes from the desk. B at sea cancels to the desk. At the dock, A delivers to the East Pier and X tries the closed West Pier. Image 33 adds a choice of radio piece: A keeps the sample and X sends the alternative. Each piece is shown in quotes on its own row, so a leading space stays visible. A piece that is only a space reads SPACE.
 
-**What you see:** at sea, dots after RECEIVING HARBOR RADIO step about four times a second while the model works. The dock prints the whole radio copy, wrapped at word breaks over up to four rows. After delivery the screen says VOYAGE COMPLETE and SAFE TO POWER OFF. Nothing further happens on that screen, and later boots show the same receipt.
+**What you see:** at sea, dots after RECEIVING HARBOR RADIO step about four times a second while the model works. The dock prints the whole radio copy, wrapped at word breaks over up to four rows. After delivery the screen says VOYAGE COMPLETE and SAFE TO POWER OFF. Press Start on the receipt for The Last Waltz. Later boots show the same receipt with Start available again.
 
-**Try this:** file the correction and power off at SAFE TO POWER OFF. Resume and cancel once at sea. Try the West Pier, then deliver east. Power off and check the receipt. Erase the save to play again.
+**Try this:** file the correction and power off at SAFE TO POWER OFF. Resume and cancel once at sea. Try the West Pier, then deliver east. Power off and check the receipt. Erase the save to repeat the mail run.
 
 **Battery** 2 KiB. **Waits** about 57 s to reach the dock, or about 3.5 minutes on image 33.
 
@@ -286,3 +286,15 @@ Image 38. A menu of eight captions. The cartridge plays a short painting show ho
 **What to check:** each caption gives the same picture, score and step count every time. The painter never jumps, and narration stays inside the panel. The timer stops at TOTAL.
 
 **Battery** none. **Waits** about 27 to 52 seconds per caption.
+
+## The Last Waltz
+
+Image 39 opens at the lanterns. Images 32 and 33 reach the same pier with Start on the delivery receipt. There is one seat on the boat to the ball. Nell brought bells. Bo brought a suitcase.
+
+**Controls** Press A to talk to Nell or X to talk to Bo. Start gives that musician the seat. B steps back. At the end, Start plays another crossing.
+
+**Try this** Hear both musicians out before choosing. Y starts the call. Watch the letters or listen to the two pitches. When YOUR TURN appears, answer with A for high and X for low at your own pace. Y retries a missed phrase. B returns to the pier. Try talking to Bo first next time.
+
+**Battery** The three stamp spaces remember the endings. Only a completed ending adds a stamp. The night crossing leaves the mail receipt on file.
+
+**Listening test** After a first run, ask who got the seat and why. Could the player find another outcome without a hint? Did they choose to play again? Record the point where they got stuck or wanted to hear more.

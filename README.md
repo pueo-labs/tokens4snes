@@ -47,6 +47,7 @@ Open `build/midnight.sfc` or `build/good-measure.sfc` in any SNES emulator. To a
 | A Good Measure | Watch Matt write a full song page by page and play it in the backyard. Hand him a word or hum a lick if you like. | Rule writer, model next (#83) | [Guide](docs/good-measure.md) |
 | Picture Letters, Scene Composer | Type a caption and the console draws a four-ink print, or composes a scene with a painter's show. | Learned print model, rule planner | [Catalog](docs/games.md#scene-composer) |
 | The Vanishing Act | Fool a volunteer whose gaze comes from a 32-byte learned policy. | Decision policy | [Model lab](docs/model-lab.md#the-vanishing-act) |
+| The Last Waltz | A night ferry, two musicians and one seat. Talk, listen and play back their tune. | None | [Board the ferry](docs/playtest.md#the-last-waltz) |
 | Comet Dispatch, Ferry Chest, Notice Board, Turtle, Intermission Club, Ferry Post | Orbital routing, a museum case, a village mystery, a pond walk, a comedy club and a harbor voyage. | Optional live lines | [Catalog](docs/games.md) |
 | Pulse Deck, Afterimage Sessions | Grooveboxes that play entirely on the SPC700. | None | [Pulse Deck](docs/pulse-deck.md) · [Afterimage](docs/afterimage-sessions.md) |
 | Voice Workshop, Signal Voice | Type a phrase and hear it, with a portrait that follows the sound CPU. | Duration model | [Voice](docs/voice-and-portrait.md) |

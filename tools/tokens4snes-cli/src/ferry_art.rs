@@ -59,7 +59,8 @@ fn harbor(x: usize, y: usize) -> u8 {
 
 pub(super) fn build() -> (Vec<u8>, Vec<u8>) {
     let colors: [u16; 16] = [
-        0x1cc6, 0x6f9e, 0x4630, 0x31ca, 0x3927, 0x522e, 0x18a5, 0x639c, 0x21f2, 0, 0, 0, 0, 0, 0, 0,
+        0x1cc6, 0x6f9e, 0x4630, 0x31ca, 0x3927, 0x522e, 0x18a5, 0x639c, 0x21f2, 0x30c6, 0x24a4,
+        0x46ff, 0x25b8, 0x632e, 0x2c84, 0x356c,
     ];
     let mut data: Vec<_> = colors.into_iter().flat_map(u16::to_le_bytes).collect();
     let mut ids = BTreeMap::new();
@@ -85,5 +86,91 @@ pub(super) fn build() -> (Vec<u8>, Vec<u8>) {
             data.extend(id.to_le_bytes());
         }
     }
+    for ty in 0..32 {
+        for tx in 0..32 {
+            let id = scene_tiles::tile_id(&mut ids, &mut tiles, |x, y| evening(x, y, 0), tx, ty);
+            data.extend(id.to_le_bytes());
+        }
+    }
+    for ending in 1..=3 {
+        for ty in 0..14 {
+            for tx in 0..32 {
+                let id = scene_tiles::tile_id(
+                    &mut ids,
+                    &mut tiles,
+                    |x, y| evening(x, y, ending),
+                    tx,
+                    ty,
+                );
+                data.extend(id.to_le_bytes());
+            }
+        }
+    }
     (data, tiles)
+}
+
+// Paper lanterns along the jetty and a moonlit path across the water.
+fn evening(x: usize, y: usize, ending: usize) -> u8 {
+    let mut c = match harbor(x, y) {
+        2 if (x * 31 + y * 47).is_multiple_of(197) => 7,
+        2 => 9,
+        3 if (60..=65).contains(&y) && (70..=116).contains(&x) => 11,
+        3 => 10,
+        4 if x.abs_diff(199) < y.saturating_sub(60) / 3 && y.is_multiple_of(4) => 8,
+        4 => 14,
+        5 => 15,
+        other => other,
+    };
+    if (150..=208).contains(&x) {
+        let h = 36 + (x - 150) % 20 * (20 - (x - 150) % 20) / 28;
+        if y == h {
+            c = 6;
+        }
+        if (x + 2) % 10 < 5 && (h + 1..=h + 6).contains(&y) {
+            c = if x % 20 < 10 { 11 } else { 12 };
+        }
+        if (58..62).contains(&y) || x % 19 < 3 && (62..77).contains(&y) {
+            c = 6;
+        }
+    }
+    for (id, pier, coat) in [(1, 170, 12), (2, 186, 13)] {
+        let (at, y) = if id == ending {
+            (132, y.saturating_sub(12))
+        } else {
+            (pier, y)
+        };
+        let d = x.abs_diff(at);
+        if d <= 3 && (44..=49).contains(&y) {
+            c = if y < 46 { 6 } else { 7 };
+        }
+        if d <= 2 && (50..55).contains(&y) {
+            c = coat;
+        }
+        if (1..=2).contains(&d) && (55..58).contains(&y) {
+            c = 6;
+        }
+    }
+    if ending == 3 {
+        for (bow, water) in [(26, 76), (158, 88), (221, 92)] {
+            let d = x.abs_diff(bow);
+            if y >= water && y < water + 5 && d + y - water < 16 {
+                c = if y == water { 8 } else { 6 };
+            }
+            if (water - 11..water).contains(&y) {
+                if d == 0 {
+                    c = 6;
+                }
+                if d <= 3 && (water - 10..water - 4).contains(&y) {
+                    c = 11;
+                }
+                if (6..=9).contains(&d) && y >= water - 6 {
+                    c = if y < water - 3 { 7 } else { 12 };
+                }
+            }
+            if y > water + 4 && y < water + 12 && y.is_multiple_of(3) && d <= 3 {
+                c = 11;
+            }
+        }
+    }
+    c
 }

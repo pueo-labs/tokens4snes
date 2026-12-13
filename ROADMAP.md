@@ -58,7 +58,7 @@ These increments fit inside Waves 12 to 20. They let the kit, instruments and ga
 
 1. Compare the two [club rooms](docs/intermission-club.md) (#9). Check the opening cue, punchline, miss and room cut on the same volume setting. In [Afterimage](docs/afterimage-sessions.md) (#52), listen for where the kick comes back without looking at the display. Keep the two takes as controls.
 2. Give [Pulse Deck](docs/pulse-deck.md) one playable call and response (#13). The player taps a phrase, hears an answer and can pin or undo it. Verify that the bass stays pinned, the answer lands on the intended bar and undo restores the previous events. Save a kept phrase with power-cut tests (#82).
-3. Let the player start a return voyage from the [Ferry Post receipt](docs/playtest.md#ferry-post) without erasing the battery. Carry the corrected destination into the new route. Reload before and after each delivery and interrupt every store to check that the previous receipt survives.
+3. [The Last Waltz](docs/playtest.md#the-last-waltz) now opens from the East Pier receipt. Check whether new players discover both leaders and replay a crossing voluntarily. Next carry the corrected destination into a second mail route and interrupt every save store.
 
 After each increment, check both GitHub workflows on the resulting main commit. A source patch release makes sense for a reproducible user-facing fix. Group internal checks with the next such release. Preserve older tags and label emulator-only results.
 

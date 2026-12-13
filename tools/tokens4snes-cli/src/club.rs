@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, path::Path};
 #[path = "club_art.rs"]
 pub(crate) mod art;
 #[path = "club_band.rs"]
-mod band;
+pub(crate) mod band;
 const MARKER: &[u8] = b"INTERMISSION-CLUB-ART\0";
 const A: u16 = 1 << 8;
 const X: u16 = 1 << 9;

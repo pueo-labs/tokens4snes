@@ -143,6 +143,10 @@ pub(super) fn check(
         return Err("long radio checkpoint differs".into());
     }
     let saved = battery.clone();
+    let mut receipt = saved.clone();
+    receipt[52..54].copy_from_slice(&0xd17eu16.to_le_bytes());
+    receipt.copy_within(46..48, 54);
+    super::waltz::from_receipt(core, rom, &receipt)?;
     let first = emu::drive_battery_until(core, rom, (0x3740, 11), 4500, resume, &mut battery)?;
     let visible = emu::drive_battery(core, rom, first.frames + 5, resume, &mut battery)?;
     let view = emu::crop_black(visible.frame.as_ref().ok_or("missing radio reply menu")?);

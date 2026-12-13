@@ -3,6 +3,31 @@
 .include "hw.inc"
 .include "ppu_init.inc"
 .segment "CODE"
+.ifdef NIGHT_ONLY
+reset:
+    sei
+    clc
+    xce
+    cld
+    rep #$30
+    .a16
+    .i16
+    ldx #$01ff
+    txs
+    lda #0
+    tcd
+    phk
+    plb
+    sep #$20
+    .a8
+    lda #$80
+    sta INIDISP
+    stz NMITIMEN
+    stz HDMAEN
+    rep #$20
+    .a16
+    jmp waltz
+.endif
 ; Fixed bank-15 entry points. Preserve the inference caller's data bank and D.
     jmp new_card
     jmp return_card
@@ -233,7 +258,12 @@ delivered:
     lda #8
     jsr show
 @end:
-    bra @end
+    jsr press
+    cmp #$1000
+    bne @end
+    jmp waltz
+
+.include "waltz.inc"
 
 ; All rows are rendered from native text, independent of model choices.
 ; The cropped 256 by 224 display has 32 columns, with a two-column margin.
@@ -277,7 +307,11 @@ delivered:
     sta a:$4301
     ldx #tiles
     stx a:$4302
+.ifdef NIGHT_ONLY
+    lda #$80
+.else
     lda #$8f
+.endif
     sta a:$4304
     ldx #TILE_BYTES
     stx a:$4305
@@ -285,9 +319,43 @@ delivered:
     sta a:$420b
     ldx #0
     stx VMADD
+    lda f:SHEET
+    cmp #11
+    bcc :+
+    cmp #22
+    beq @night
+    cmp #19
+    bcc @night
+    rep #$20
+    .a16
+    lda f:SHEET
+    sec
+    sbc #19
+    asl
+    tax
+    lda a:finales,x
+    tax
+    sep #$20
+    .a8
+    stx a:$4302
+    ldx #896
+    stx a:$4305
+    lda #1
+    sta a:$420b
+    ldx #night_map+896
+    stx a:$4302
+    ldx #1152
+    bra @upload
+@night:
+    ldx #night_map
+    bra @map
+:
     ldx #backdrop
+@map:
     stx a:$4302
     ldx #2048
+@upload:
+    lda #1
     stx a:$4305
     sta a:$420b
 
@@ -391,6 +459,17 @@ delivered:
     cmp #RADIO_END
     bcc @word
 @visible:
+    lda f:SHEET
+    cmp #11
+    bne :+
+    jsr souvenir
+    bra @reveal
+:
+    cmp #17
+    bne :+
+    jsr progress
+:
+@reveal:
     sep #$20
     .a8
     lda #$0f
@@ -570,6 +649,12 @@ DOT_TILE = 28
 sheets: .word take, outbound, correction, filing, resume, sailing, choose, closed, posted, back
 .ifdef FERRY_LONG
     .word choices
+.else
+    .word 0
+.endif
+    .word last_boat, nell, bo, offer, bell, drum, echo, miss, bells, suitcase, dance, bo_leads
+.include "waltz_text.inc"
+.ifdef FERRY_LONG
 choices: .asciiz "SEND YOUR RADIO REPLY"
     .asciiz "A   SEND SAMPLED PIECE"
     .asciiz " "
@@ -619,22 +704,36 @@ posted: .asciiz "EAST PIER POST OFFICE"
     .asciiz "RECEIPT ON FILE"
     .asciiz "VOYAGE COMPLETE"
     .asciiz "SAFE TO POWER OFF"
+    .asciiz "START   THE LAST WALTZ"
     .byte 0
 back: .asciiz "CARD LEFT ON FILE"
     .asciiz "THE MAIL BAG STAYS ABOARD"
     .asciiz "START   RETURN TO THE DESK"
     .byte 0
 
+finales: .word final_maps, final_maps+896, final_maps+1792
 .byte "FERRY-POST-ASSETS",0
 palette: .res 32
 backdrop: .res 2048
+night_map: .res 2048
+final_maps: .res 3*896
 tiles: .res TILE_BYTES
 pieces: .res 1024
 piece_text: .res PIECE_BYTES
 .assert piece_text+PIECE_BYTES <= $ffc0, lderror, "ferry artwork overlaps header"
+rti_stub: rti
 .segment "HEADER"
 .byte "FERRY POST           "
+.ifdef NIGHT_ONLY
+.byte $20,2,5,1,1,$33,0
+.else
 .byte $20,0,5,0,1,$33,0
+.endif
 .word $ffff,0
 .segment "VECTORS"
+.ifdef NIGHT_ONLY
+.word 0,0,rti_stub,rti_stub,rti_stub,rti_stub,0,rti_stub
+.word 0,0,rti_stub,0,rti_stub,rti_stub,reset,rti_stub
+.else
 .res 32,0
+.endif

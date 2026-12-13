@@ -106,7 +106,7 @@ jobs:
         run: |
           cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
           "$cli" playtest-kit --authored-only --out-dir "$RUNNER_TEMP/playtest"
-          test "$(wc -l < "$RUNNER_TEMP/playtest/SHA256SUMS")" -eq 22
+          test "$(wc -l < "$RUNNER_TEMP/playtest/SHA256SUMS")" -eq 23
           "$cli" playtest-check --authored-only --out-dir "$RUNNER_TEMP/playtest" --core "$HOME/.local/libretro/snes9x_libretro.so"
           for set in "" --long-set; do
             "$cli" build --target intermission-club --fixture-model $set --out "$RUNNER_TEMP/club-fixture.sfc" --force
@@ -145,6 +145,10 @@ jobs:
           cmp "$out/afterimage-sessions.png" docs/screens/afterimage-sessions.png
           cmp "$out/afterimage-return.wav" docs/audio/afterimage-return.wav
           cmp "$out/afterimage-late.wav" docs/audio/afterimage-late.wav
+          run ferry-check --night-crossing --core "$core" --capture "$out/last-waltz.png" --finale "$out/last-waltz-dance.png" --wav "$out/last-waltz.wav"
+          cmp "$out/last-waltz.png" docs/screens/last-waltz.png
+          cmp "$out/last-waltz-dance.png" docs/screens/last-waltz-dance.png
+          cmp "$out/last-waltz.wav" docs/audio/last-waltz.wav
           cmp "$out/pulse-glass-echo.wav" docs/audio/pulse-glass-echo.wav
           run console-bench --suite intermission --fixture-model --core "$core"
           run console-bench --suite intermission --fixture-model --long-set --core "$core"

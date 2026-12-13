@@ -4,6 +4,8 @@ use super::*;
 mod art;
 #[path = "ferry_long.rs"]
 mod long_route;
+#[path = "waltz.rs"]
+mod waltz;
 const MARK: &[u8] = b"FERRY-POST-ASSETS\0";
 
 fn lettering(text: &str) -> Vec<u8> {
@@ -167,6 +169,7 @@ fn install(
     if dst.iter().any(|&b| b != 0xff) {
         return Err("ferry desk overlaps model".into());
     }
+    crate::club::band::install_waltz(&mut bank)?;
     dst.copy_from_slice(&bank);
     rom[0x7fc0..0x7fd5].copy_from_slice(b"FERRY POST           ");
     sfc::fix_lorom_checksum(rom)?;
@@ -174,6 +177,9 @@ fn install(
 }
 
 pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, String> {
+    if args.iter().any(|a| a == "--night-crossing") {
+        return waltz::run(repo, args, check);
+    }
     let scratch = Scratch::new("ferry-post")?;
     let receipt = convert::convert_stock(
         &repo.join("models/stories260K.bin"),
@@ -434,6 +440,7 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
     if battery != delivered {
         return Err("receiver duplicated a delivery after reset".into());
     }
+    waltz::from_receipt(&core, &rom, &delivered)?;
     let mut stale = delivered;
     stale[48..50].copy_from_slice(&0x0101u16.to_le_bytes());
     stale[50..52].copy_from_slice(&(!0x0101u16).to_le_bytes());

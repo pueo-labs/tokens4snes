@@ -666,11 +666,17 @@ A separate positive control changes a generated history ID and the saved state, 
 
 The controller pulses begin at field 6. These are end-to-end diagnostic fields, including the controller wait. Both cores ran ROM SHA-256 `1a577aa0c26a7dbbc00be2af1d885257a28e8fb0703ad19a7bdff9879b17f088`. This fixture covers one fixed prompt and one checkpoint. General terminal saves, replacement of an existing filing with torn-write recovery, and a same-prompt three-way timing comparison including a live WRAM hit remain open.
 
+### The Last Waltz
+
+Run `ferry-check --night-crossing --core <libretro.so>`. The model-free 32 KiB LoROM (SHA-256 `3bbfb3a6dc101fd10c2135dea5a7d2df43118fd592af6650c76659d774116042`) shares its stage, input and music with both mail runs. The replay checks the two solo crossings, both leaders of the ensemble, a miss, retry, B during the call, a simultaneous A and X press, distinct harbor scenes, sound and three stamps after reset. It removes each of the six stamp bytes in turn. The other two stamps must remain legible.
+
+Add `--capture pier.png --finale dance.png --wav crossing.wav` for the [pier](screens/last-waltz.png), [ensemble ending](screens/last-waltz-dance.png) and [stereo performance](audio/last-waltz.wav). The short mail run earns its receipt in play. The long check constructs the receipt from a filed card. Both open the story from that receipt, take Nell, compare the battery and cold-boot the original receipt.
+
 ### Ferry Post
 
 Build with `ferry-post` and open `build/ferry-post.sfc`. This separate stock-model game uses a 512 KiB FastROM board with 2 KiB of battery SRAM. A takes the mail bag for West Pier. The harbor sends a correction while the ferry receives a radio phrase. Press A to file the East Pier order. When the screen says **SAFE TO POWER OFF**, the cartridge has committed the corrected destination, processed and pending token IDs, and sampler state.
 
-Start sails on. After a power cycle, Start reopens the route and rebuilds the six-position radio context from the saved IDs. B leaves the card on file. B while receiving returns to the desk and drops the unfinished transmission. At the dock, X attempts the old West Pier and leaves the bag aboard. B returns from that refusal. A delivers at East Pier, and the receipt screen adds VOYAGE COMPLETE and SAFE TO POWER OFF. It accepts no further input. Later boots redisplay the one filed receipt.
+Start sails on. After a power cycle, Start reopens the route and rebuilds the six-position radio context from the saved IDs. B leaves the card on file. B while receiving returns to the desk and drops the unfinished transmission. At the dock, X attempts the old West Pier and leaves the bag aboard. B returns from that refusal. A delivers at East Pier, and the receipt screen adds VOYAGE COMPLETE and SAFE TO POWER OFF. Start opens The Last Waltz. Later boots redisplay the one filed receipt.
 
 While the model runs at sea, zero to three dots after RECEIVING HARBOR RADIO advance one step every 16 fields. Only the sea pages enable NMI. The bank-zero handler acknowledges it, counts fields in WRAM and writes three tilemap cells with long addressing. It uses no direct page, data bank, kernel register or PPU multiply latch. Every other page turns NMI off before it draws.
 
@@ -678,7 +684,7 @@ While the model runs at sea, zero to three dots after RECEIVING HARBOR RADIO adv
 
 The Snes9x capture is field 3,275 after power-on. The controller pressed Start at field 12. The four radio pieces, 343, 269, 410 and 447, display as **MY AND A** under RADIO COPY. The dock wraps the copy at word breaks over rows 20, 22, 24 and 26. The last two were generated after restoring sampler state $7138. The game reads its destination from the validated route card. The model supplies the radio text and has no delivery authority.
 
-Run `ferry-check --core <libretro.so>` with the pinned checkpoint and tokenizer. Add `--capture <new.png>` to capture the dock. Both emulators used ROM SHA-256 `c88dca35adc7da3248518649ac460ac139c5e7146ea892659fa7fa1bfa616588`. The check also reads the sea dots at fields 1,200 and 1,216 of the restored trip and requires one step between them, and reads all five rows of the receipt screen before and after a reset.
+Run `ferry-check --core <libretro.so>` with the pinned checkpoint and tokenizer. Add `--capture <new.png>` to capture the dock. Both emulators used ROM SHA-256 `ac826f060c7f35bc56a3f41068e64286f75178a4d988b497bed5acf2ca548c4f`. The check also reads the sea dots at fields 1,200 and 1,216 of the restored trip and requires one step between them, and reads all five rows of the receipt screen before and after a reset.
 
 | T1/T2 six-position check | Native result |
 | --- | --- |
@@ -697,7 +703,7 @@ Build `ferry-post --long-reply` and open `build/ferry-long.sfc`. File the correc
 
 ![Snes9x on the first controllable radio reply, offering a space or the quoted piece B](screens/ferry-radio.png)
 
-Run `ferry-check --long-reply --core <libretro.so>`. The capture is the actual reply menu five fields after it first became controllable. It shows sampled ID 410 as SPACE and alternative ID 368 as " B" in quotes, each on its own row under its action. The screenshot can be reproduced with `--capture <new.png>`.
+Run `ferry-check --long-reply --core <libretro.so>` (ROM SHA-256 `8c8230a897d9aae770e89d2569c92d3837d163c9c677a965a2b0c48dd31c7fd7`). The capture is the actual reply menu five fields after it first became controllable. It shows sampled ID 410 as SPACE and alternative ID 368 as " B" in quotes, each on its own row under its action. The screenshot can be reproduced with `--capture <new.png>`.
 
 | Choice at the first post-reset draw | Subsequent native token IDs, including the choice |
 | --- | --- |
