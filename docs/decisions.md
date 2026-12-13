@@ -259,3 +259,13 @@ The row harness sets D and DBR before the timer. D19 measures the separate cost 
 - **Judge.** `judge` scores each kept document against its own spec on coherence, adherence, consistency and craft (rubric `t4s-judge-1`), with its own manifest. It refuses a run whose recorded spec digests differ from the specs its build makes. Scores compare teachers and prompt revisions; they never replace the sealed evaluation or the parity gates.
 
 **Why:** The best open teachers that fit one RTX 4090 ship as GGUF quantizations for llama.cpp, and a Rust-only runner left them out of reach. Recorded provenance, not the runner's language, is what keeps a generated corpus answerable.
+
+## D24. ExHiROM up to 6 MiB is a period board
+
+**Call (Dec 12, 2026, owner):** This answers the decision asked in #105. ExHiROM (map `$25`, FastROM `$35`) counts as plain period hardware, up to 6 MiB of ROM. It is a ROM mapping with no coprocessor, and commercial cartridges shipped on it: Tales of Phantasia at 6 MB and Dai Kaiju Monogatari 2 at 5 MB ([research.md](research.md) section 2.3). The ceiling is the largest commercial board, not the 7.94 MiB the map could address.
+
+- **Speed.** Banks `$80` to `$FF` map the first 4 MiB and can run as FastROM through `$420D`. The space past 4 MiB is reached only through banks `$00` to `$7D`, which the CPU always reads at SlowROM speed ([SNESdev: Memory map](https://snes.nesdev.org/wiki/Memory_map)). Hot weights and code belong in the first 4 MiB; tables read a few times per token, such as hashed n-gram memory, expert rows or fact cards, can live past it. Any speed figure for a model that reads the upper area names that layout beside its parity tier.
+- **Builds.** A 4 MiB HiROM build stays the fallback for every custom model, so a model that needs ExHiROM must say why.
+- **Scope.** This changes no stock build. The stock model keeps its 512 KiB LoROM layout (D20). The ExHiROM linker configuration, header checks and two-emulator replay are tracked in #105.
+
+**Why:** The largest custom models are capped by ROM, and 6 MiB gives the Elite tier (#90) half again the stored weights of 4 MiB with no hardware a commercial board lacked.
