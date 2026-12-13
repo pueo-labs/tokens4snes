@@ -78,7 +78,7 @@ Waves 1 to 11 built and proved the platform. Waves 12 to 20 bring console-made m
 
 Harbor Almanac is the planned flagship assistant, targeting 4 MiB HiROM and 6 MiB ExHiROM. The model shape depends on native kernel measurements and routing experiments. [Model program](docs/models/model-program.md) · [Decision D25](docs/decisions.md#d25-a-general-assistant-cartridge-is-the-flagship-text-product) · [Model work index](https://github.com/pueo-labs/tokens4snes/issues/86)
 
-Harbor Almanac has three planned play styles. **Fast** handles short conversations and card lookups. **Quality** takes longer on difficult turns and can use more of the model. **Overnight** writes long letters and drafts with progress saved to battery RAM. The ML waves test each tier and each specialized model in its own playable cartridge. Hugging Face publication comes after the final quality, parity and rights review. [ML waves](ROADMAP.md#ml-waves) · [Assistant tiers](ROADMAP.md#harbor-almanac-tiers)
+Harbor Almanac has three planned play styles. **Fast** handles short conversations and card lookups. **Quality** takes longer on difficult turns and can use more of the model. **Overnight** pursues the best answer the cartridge can produce, with hours or a full day available for a long letter or draft and progress saved to battery RAM. The ML waves test each tier and each specialized model in its own playable cartridge. Hugging Face publication comes after the final quality, parity and rights review. [ML waves](ROADMAP.md#ml-waves) · [Assistant tiers](ROADMAP.md#harbor-almanac-tiers)
 
 ## Learn more
 

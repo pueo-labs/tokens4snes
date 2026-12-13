@@ -66,7 +66,7 @@ Fast, Quality and Overnight are working names for the assistant play styles. The
 | --- | --- | --- |
 | Fast | Hold a short conversation with the harbor clerk, look up a fact card or leave a note. Start with a stock-shape cartridge and compare it with the recurrent Harbor-2 candidate. | Measure controller confirm to first visible token and full-turn time at several prompt lengths. Keep the pad responsive and beat the authored or rules-only baseline on short turns. |
 | Quality | Work through a longer question, combine grounded facts and file a useful answer. This is the full routed assistant on 4 MiB HiROM and 6 MiB ExHiROM. | Show the quality gain over Fast on matched prompts and report the additional time. Exercise exact numbers, tool dispatch and abstention on the sealed agent benchmark. |
-| Overnight | Draft a long letter for Morning Ferry or a longer almanac entry, leave it running and resume from battery RAM. | Compare wide routing with the dense writer on the same long-form tasks. Test interruption and recovery at save boundaries and measure the longest replay after a restart. |
+| Overnight | Request the best long-form answer the cartridge can produce, such as a carefully revised Morning Ferry letter or almanac entry. Allow hours or a full day and resume from battery RAM. | Compare wide routing and the dense writer with the Quality tier on the same tasks. Require a quality gain at the longer budget. Verify progress display, interruption and recovery, and measure the longest replay after a restart. |
 
 ### Model and cartridge refinement loop
 
