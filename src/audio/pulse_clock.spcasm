@@ -32,6 +32,7 @@ bcc valid
 bra ack
 valid:
 mov $01,a
+; jam command
 mov a,$f6
 cmp a,#$01
 beq restart
@@ -69,6 +70,7 @@ rewind:
 mov $02,#$00
 mov $03,#$00
 play:
+; jam step
 mov x,$03
 call $0400
 mov a,$03

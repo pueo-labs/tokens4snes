@@ -3,6 +3,8 @@ use crate::{emu, flag_path, rombuild, scene_tiles, sfc, sound, voice};
 use std::{fmt::Write, path::Path};
 #[path = "pulse_art.rs"]
 mod art;
+#[path = "pulse_jam.rs"]
+mod jam;
 const AUDIO: &[u8] = b"TOKENS4SNES-AUDIO\0";
 const ART: &[u8] = b"PULSE-DECK-ART\0";
 const ROOTS: [usize; 8] = [0, 0, 3, 5, 0, 7, 5, 3];
@@ -123,6 +125,9 @@ pub(crate) fn four_voice_setup(pans: [(u8, u8); 4]) -> String {
     setup
 }
 pub(crate) fn bank(echo: bool) -> Result<Vec<u8>, String> {
+    arrange(echo, false)
+}
+fn arrange(echo: bool, duet: bool) -> Result<Vec<u8>, String> {
     let mut setup = four_voice_setup([(84, 84), (86, 54), (42, 53), (0, 83)]);
     let step = include_str!("../../../src/audio/pulse_step.spcasm");
     let echo_step;
@@ -133,16 +138,29 @@ pub(crate) fn bank(echo: bool) -> Result<Vec<u8>, String> {
     } else {
         step
     };
+    let mut clock = include_str!("../../../src/audio/pulse_clock.spcasm").to_owned();
+    if duet {
+        setup.push_str("call $1c00\n");
+        for (hook, code) in [
+            ("; jam command", "call $1bc0"),
+            ("; jam step", "call $1a00"),
+        ] {
+            if clock.matches(hook).count() != 1 {
+                return Err(format!("missing or duplicate Pulse Deck hook {hook}"));
+            }
+            clock = clock.replace(hook, code);
+        }
+    }
     setup.push_str("ret\n");
     let mut b = vec![0u8; 0x0f00];
-    for (at, src) in [
-        (0, include_str!("../../../src/audio/pulse_clock.spcasm")),
-        (0x100, setup.as_str()),
-        (0x200, step),
-    ] {
+    for (at, src) in [(0, clock.as_str()), (0x100, setup.as_str()), (0x200, step)] {
         let p = sound::assemble(src)?;
         if p.len() > 0x100 {
-            return Err(format!("Pulse Deck program at ${:04x} is {} bytes and overlaps the next page", at + 0x200, p.len()));
+            return Err(format!(
+                "Pulse Deck program at ${:04x} is {} bytes and overlaps the next page",
+                at + 0x200,
+                p.len()
+            ));
         }
         b[at..at + p.len()].copy_from_slice(&p);
     }
@@ -150,7 +168,8 @@ pub(crate) fn bank(echo: bool) -> Result<Vec<u8>, String> {
     // final four-voice trigger mask needs the eight choices per score step.
     for group in 0..4 {
         let page = 0x0d00 + group * 256;
-        let select = format!("mov a,${page:04x}+x\nmov $f2,#$4c\nmov $f3,a\nret\n");
+        let merge = if duet { "or a,$15\n" } else { "" };
+        let select = format!("mov a,${page:04x}+x\n{merge}mov $f2,#$4c\nmov $f3,a\nret\n");
         let code = sound::assemble(&select)?;
         let at = 0x600 + group * 64; // ARAM $0800..$08ff
         b[at..at + code.len()].copy_from_slice(&code);
@@ -192,6 +211,9 @@ pub(crate) fn bank(echo: bool) -> Result<Vec<u8>, String> {
         b[0x1a00..0x1a00 + program.len()].copy_from_slice(&program);
         b[0x1b00..0x1b00 + enable.len()].copy_from_slice(&enable);
     }
+    if duet {
+        jam::install(&mut b)?;
+    }
     b.resize(b.len().next_multiple_of(16), 0);
     Ok(b)
 }
@@ -206,12 +228,24 @@ pub(crate) fn put(rom: &mut [u8], marker: &[u8], payload: &[u8]) -> Result<(), S
         .copy_from_slice(payload);
     Ok(())
 }
-fn image(repo: &Path, echo: bool) -> Result<(Vec<u8>, usize), String> {
-    let apu = bank(echo)?;
-    let (mut gfx, map, tiles) = art::build(echo);
+fn image(repo: &Path, echo: bool, duet: bool) -> Result<(Vec<u8>, usize), String> {
+    let apu = if duet {
+        arrange(false, true)?
+    } else {
+        bank(echo)?
+    };
+    let (mut gfx, map, tiles) = if duet {
+        art::panel(false, true)
+    } else {
+        art::build(echo)
+    };
     let size = format!("APU_IMAGE_BYTES={}", apu.len());
     let count = format!("TILE_BYTES={}", tiles.len());
-    let mut rom = rombuild::diagnostic(repo, "examples/pulse_deck/deck.s", &[&size, &count], ART)?;
+    let mut flags = vec![size.as_str(), count.as_str()];
+    if duet {
+        flags.push("JAM_GAME");
+    }
+    let mut rom = rombuild::diagnostic(repo, "examples/pulse_deck/deck.s", &flags, ART)?;
     gfx.extend(map);
     for mode in 0..8 {
         for bar in 0..8 {
@@ -243,11 +277,17 @@ fn image(repo: &Path, echo: bool) -> Result<(Vec<u8>, usize), String> {
 }
 pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, String> {
     let echo = args.iter().any(|arg| arg == "--echo");
-    let (rom, aram) = image(repo, echo)?;
+    let duet = args.iter().any(|a| a == "--jam");
+    if duet && echo {
+        return Err("choose either Jam or Glass Echo".into());
+    }
+    let (rom, aram) = image(repo, echo, duet)?;
     let digest = sfc::sha256_hex(&rom);
     if !check {
         let file = flag_path(args, "--out").unwrap_or_else(|| {
-            repo.join(if echo {
+            repo.join(if duet {
+                "build/pulse-deck-jam.sfc"
+            } else if echo {
                 "build/pulse-deck-echo.sfc"
             } else {
                 "build/pulse-deck.sfc"
@@ -265,6 +305,9 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
     }
     if echo {
         return check_echo(args, &rom, &digest);
+    }
+    if duet {
+        return jam::check(args, &rom, &digest);
     }
     check_game(args, &rom, aram, &digest)
 }

@@ -33,14 +33,14 @@ The score and samples are original. The 6,000-byte audio RAM upload includes 2,1
 
 The replay holds the score and renderer fixed and compares actual stereo PCM against an untouched performance on the same core. Pinning leaves the kick, bass and metal tick intact, while the glass answers on the right. Undo restores the original mix after the previous notes finish ringing. An independent route changes to Break and back, then cancels a pending edit before it can sound. Nine framebuffer checks cover the committed and queued lamps, a queued restart, the bass pin, groove selection, bar number and every step cell. The title strip and part names are compared pixel for pixel with the original faceplate. An uninterrupted 1,150-frame run follows all eight bars and the natural wrap into the next phrase.
 
-Both emulators executed ROM SHA256 `7e383f96f6885968f12a910562da4733a7badddd8211fce19d9988ff737ecb02`. The 590-frame edit route recorded 78 consecutive steps. Its four downbeat commits fell at game frames 122, 242, 362 and 482. Ten downbeats across the edit and genre routes passed the stereo energy check, including the restart. An oversized 24 KiB audio-bank control failed linking against the same header reservation.
+Both emulators executed ROM SHA256 `4cb7ba0a8f28bf087e574fbe0cb9390b05bbc729261c307efa27b13fc2e9bbcb`. The 590-frame edit route recorded 78 consecutive steps. Its four downbeat commits fell at game frames 122, 242, 362 and 482. Ten downbeats across the edit and genre routes passed the stereo energy check, including the restart. An oversized 24 KiB audio-bank control failed linking against the same header reservation.
 
 | Exact changed PCM samples, left / right | Snes9x | Mesen-S |
 | --- | ---: | ---: |
 | Pinned bass, glass answer | 0 / 12,530 | 0 / 12,291 |
 | Original after undo and release | 0 / 0 | 0 / 0 |
 | Unpinned bass and glass answer | 8,105 / 18,256 | 8,098 / 18,077 |
-| Break groove against House | 12,803 / 12,830 | 12,671 / 12,684 |
+| Break groove against House | 12,799 / 12,826 | 12,667 / 12,680 |
 
 Each comparison uses its own interior window on the same core. The pending-command and cancelled-genre windows allow up to two least-significant PCM counts while the SPC services the mailbox. The linked 9.81-second Snes9x WAV contains 314,466 stereo pairs at 32,040 Hz. No phase or sample alignment between different emulators is assumed.
 
@@ -50,4 +50,33 @@ Each comparison uses its own interior window on the same core. The pending-comma
 
 Build with `build --target pulse-deck --echo`. The faceplate reads GLASS ECHO beside the score title. On this edition the glass part returns once in the right speaker, 32 ms after its original note. The kick, bass and hat stay dry. The SPC700 enables the effect at score step four, after the new echo delay has settled. The uploader clears a dedicated 4,096-byte stereo buffer at $2000 through $2FFF before playback. The cartridge uses zero feedback, a single positive FIR tap, and routes only voice three to the echo bus. [Listen to the opening bars](audio/pulse-glass-echo.wav) · [DSP register definitions and startup timing](https://snes.nesdev.org/wiki/S-DSP_registers)
 
-Run `pulse-check --echo --core <libretro.so>` on the 32 KiB cartridge with SHA-256 `b0f7743b71dce18a7657b0505198c17f28945f6d04c52d5db8323fe6c6f47131`. One control disables the glass send. A second also removes the glass instrument from every score row, allowing the bench to isolate its dry waveform. Each core reproduced the same 21 step reports across all three boots. The isolated return correlated with the dry waveform at a lag of 1,024 output sample pairs (1.00000 on both cores, rounded to five decimals). At zero lag the correlations were -0.00478 on Snes9x and -0.00412 on Mesen-S. In the comparison window the left speaker had zero samples differing by more than two PCM counts. The right speaker had 2,601 on Snes9x and 2,599 on Mesen-S. The original dry build and its recorded performance remain reproducible.
+Run `pulse-check --echo --core <libretro.so>` on the 32 KiB cartridge with SHA-256 `47bf2fecc6f50afb6fe946171314d8702d91fbc1ce1cca46587e5364ebd9c8f5`. One control disables the glass send. A second also removes the glass instrument from every score row, allowing the bench to isolate its dry waveform. Each core reproduced the same 21 step reports across all three boots. The isolated return correlated with the dry waveform at a lag of 1,024 output sample pairs (1.00000 on both cores, rounded to five decimals). At zero lag the correlations were -0.00478 on Snes9x and -0.00412 on Mesen-S. In the comparison window the left speaker had zero samples differing by more than two PCM counts. The right speaker had 2,601 on Snes9x and 2,599 on Mesen-S. The original dry build and its recorded performance remain reproducible.
+
+## Jam
+
+![Night Ferry Jam with a second phrase over a looping answer](screens/pulse-jam.png)
+
+[Hear a call, a reply and a duet](audio/pulse-jam.wav). The left speaker plays your mallet. The right speaker plays the Pilot's reed. Both parts sit over the four original Night Ferry voices.
+
+1. Tap **Down**, **Y**, then **Up** in one bar. Leave a little space between them. Short, medium and tall lights on YOU show the three pitches.
+2. Rest for a bar. The Pilot keeps the rhythm and turns the rising phrase into a falling one. The PILOT row shows what sounded. Each column keeps its last light until the playhead comes around again.
+3. Press **R** during the answer. At the next downbeat the R lamp lights and the reply repeats. Play over it. If the Pilot is silent, R can also catch the phrase you are playing.
+4. Press **B** to cancel before a reply starts or release the loop at the next downbeat. B also queues the original accompaniment, respecting the bass pin. Play your next call after that downbeat.
+
+A held key gives one note. Two different taps before a sixteenth use the last tap. Simultaneous note keys are ignored. The separate A accompaniment, X bass pin, Left and Right groove choices and Start restart still work. Loops live only until cleared or powered off.
+
+```sh
+"$cli" build --target pulse-deck --jam
+"$cli" pulse-check --jam --core /path/to/core_libretro.so --capture build/jam.png --wav build/jam.wav
+```
+
+Open `build/pulse-deck-jam.sfc` or kit image 40. The Jam and Glass Echo editions are separate. Jam uses a fixed musical rule and needs no checkpoint. The replay compares a pinned performance with an untouched run on the same core. It checks step order, the sixteenth grid, both note rows, the loop lamp, stereo differences, cancellation and return to the original mix. The [audio and memory layout](math.md#pulse-deck-jam) describes the two alternating bars.
+
+On both cores, the 590-field replay of ROM `caf64589e7718511ab9d5e62cd060b62783edb2ed3fbf725b4107a804ff408ed` logged 77 successive steps. Counts below are samples differing from the untouched performance by more than two PCM counts. The second call overlaps the held reply.
+
+| Jam passage | Snes9x left / right | Mesen-S left / right |
+| --- | ---: | ---: |
+| First call | 6,046 / 0 | 6,024 / 0 |
+| Pilot reply | 0 / 5,030 | 0 / 5,004 |
+| Duet | 7,718 / 5,030 | 7,699 / 5,004 |
+| After clear | 0 / 0 | 0 / 0 |

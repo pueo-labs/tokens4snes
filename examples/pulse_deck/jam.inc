@@ -1,0 +1,82 @@
+; Fresh presses only. The audio processor consumes the most recent tap
+; on the next sixteenth and keeps the other three controller ports intact.
+.proc send_tap
+    .a8
+    lda a:PAD+1
+    bit #$80
+    beq :+
+    lda #8
+    bra @send
+:
+    and #$4c
+    cmp #$04
+    beq @low
+    cmp #$40
+    beq @middle
+    cmp #$08
+    beq @high
+    lda #0
+    bra @hold
+@low:
+    lda #1
+    bra @hold
+@middle:
+    lda #2
+    bra @hold
+@high:
+    lda #3
+@hold:
+    pha
+    lda a:PAD
+    and #$10
+    beq :+
+    pla
+    ora #4
+    bra @send
+:
+    pla
+@send:
+    sta a:$2143
+    rts
+.endproc
+
+; Only touch the two cells that actually sounded. The player can see
+; the previous bar ahead of the cursor and the new one behind it.
+.proc jam_lamps
+    .a16
+    lda a:STEP
+    and #15
+    clc
+    adc #17*32+10
+    sta VMADD
+    lda a:JAM
+    and #3
+    tax
+    lda a:lamps,x
+    and #$ff
+    sta VMDATAL
+    lda a:STEP
+    and #15
+    clc
+    adc #18*32+10
+    sta VMADD
+    lda a:JAM
+    lsr
+    lsr
+    and #3
+    tax
+    lda a:lamps,x
+    and #$ff
+    sta VMDATAL
+    ldx #18*32+27
+    stx VMADD
+    lda a:JAM
+    and #16
+    beq :+
+    lda #2
+:
+    inc
+    sta VMDATAL
+    rts
+lamps: .byte 1,9,10,11,0
+.endproc

@@ -6,16 +6,16 @@ This guide goes with the playtest kit. One command builds and checks every playa
 "$cli" playtest-kit
 ```
 
-The kit writes numbered images, `MANIFEST.md` and `SHA256SUMS` to `build/playtest/`. Take the manifest with you. It includes the controls for the games in the kit, the feedback form and the board settings. Live editions need `models/stories260K.bin` and `models/tok512.bin`. Without them, or with `--authored-only`, the kit builds the 23 editions that need no external checkpoint. Use `--force` to replace an earlier kit. A failed build or preflight leaves the earlier kit intact. Files are replaced individually, so recheck the kit after an interrupted copy. The kit refuses to delete an unrecognized file.
+The kit writes numbered images, `MANIFEST.md` and `SHA256SUMS` to `build/playtest/`. Take the manifest with you. It includes the controls for the games in the kit, the feedback form and the board settings. Live editions need `models/stories260K.bin` and `models/tok512.bin`. Without them, or with `--authored-only`, the kit builds the 24 editions that need no external checkpoint. Use `--force` to replace an earlier kit. A failed build or preflight leaves the earlier kit intact. Files are replaced individually, so recheck the kit after an interrupted copy. The kit refuses to delete an unrecognized file.
 
-To check a copy, use the same CLI revision that built it. For the full 39-image kit, omit `--authored-only`. This reads the images without rebuilding them and compares their preflight results and digests with both files. Keep a trusted original of the checksums for comparison. A matching kit alone cannot establish its origin.
+To check a copy, use the same CLI revision that built it. For the full 40-image kit, omit `--authored-only`. This reads the images without rebuilding them and compares their preflight results and digests with both files. Keep a trusted original of the checksums for comparison. A matching kit alone cannot establish its origin.
 
 ```sh
 "$cli" playtest-check --out-dir build/playtest --authored-only
 "$cli" playtest-check --out-dir build/playtest --authored-only --core /usr/lib/libretro/snes9x_libretro.so
 ```
 
-With a core, the check also cold-boots each of the 23 checkpoint-free images four times. It uses Start for Picture Letters and A Good Measure, X for Pulse Deck and A elsewhere. It compares idle against a button held from reset until field 80, then compares a one-field tap at field 90 with the same tap after that hold and release. The screens at fields 78, 89, 95 and 106 must agree within each pair. Image 25 shifts the release, tap and screen checks 60 fields later for the guitar sample upload. The tap must change at least one later screen. This tests one opening control per image. Later actions, live editions, sound and saves still need their own routes.
+With a core, the check also cold-boots each of the 24 checkpoint-free images four times. It uses Start for Picture Letters and A Good Measure, X for the first two Pulse Deck editions, Y for Jam and A elsewhere. It compares idle against a button held from reset until field 80, then compares a one-field tap at field 90 with the same tap after that hold and release. The screens at fields 78, 89, 95 and 106 must agree within each pair. Image 25 shifts the release, tap and screen checks 60 fields later for the guitar sample upload. The tap must change at least one later screen. This tests one opening control per image. Later actions, live editions, sound and saves still need their own routes.
 
 Every image is a plain LoROM cartridge. A flash cartridge reads the map mode, ROM speed and battery size from the header. FastROM images need a board and console that run FastROM. The manifest lists the speed and battery size of each image.
 
@@ -174,6 +174,10 @@ To copy the gallery to a computer, run `"$cli" save export picture.srm postcards
 ## Super Pulse Deck
 
 Images 22 and 23. Night Ferry loops on a four-voice groovebox. Changes land on the next downbeat.
+
+Image 40 adds Jam. Tap Down, Y and Up to play low, middle and high. Rest for a bar to hear the Pilot play your rhythm back with a different tune. Press R during a reply to keep it for the next bar, play over it, then press B to clear. The two rows show note height. The R lamp lights when the loop starts.
+
+**Try this in Jam** Play a short rhythm twice with different pitches. Can you recognize each answer by ear? Try catching an answer after its last note. Record whether you wanted to keep playing and which button you reached for first.
 
 **Controls:** X pins or unpins the bass. A queues the answer and B the original. D-pad Left queues House and Right queues Break. Start restarts at bar one on the next downbeat. The lamps show QUEUED, ANSWER, HOUSE, BREAK and PIN. QUEUED also stays lit from Start until bar one sounds.
 

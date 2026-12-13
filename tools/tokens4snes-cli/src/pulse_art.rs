@@ -55,11 +55,7 @@ impl Art {
                 let (dx, dy) = (i as i32 - 11, j as i32 - 11);
                 let r = dx * dx + dy * dy;
                 let c = if r < 65 {
-                    if dx + dy < 0 {
-                        3
-                    } else {
-                        2
-                    }
+                    if dx + dy < 0 { 3 } else { 2 }
                 } else if r < 98 {
                     1
                 } else if r < 122 {
@@ -134,7 +130,21 @@ pub(super) fn canvas(echo: bool) -> Vec<u8> {
 }
 
 pub(super) fn build(echo: bool) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
-    let a = Art(canvas(echo));
+    panel(echo, false)
+}
+pub(super) fn panel(echo: bool, jam: bool) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
+    let mut a = Art(canvas(echo));
+    if jam {
+        a.text(104, 34, "JAM", 1, 15);
+        a.rect(15, 136, 227, 18, 1);
+        a.text(22, 136, "YOU", 1, 12);
+        a.text(22, 144, "PILOT", 1, 14);
+        a.rect(16, 174, 222, 34, 2);
+        a.text(19, 176, "DOWN LOW    Y MID    UP HIGH", 1, 7);
+        a.text(225, 144, "R", 1, 6);
+        a.text(19, 188, "R LOOP REPLY   B CLEAR", 1, 6);
+        a.text(19, 200, "A ANSWER   X PIN   START RESTART", 1, 5);
+    }
     let mut palette = Vec::new();
     for [r, g, b] in RGB {
         palette.extend((r | g << 5 | b << 10).to_le_bytes());
@@ -159,11 +169,7 @@ pub(super) fn build(echo: bool) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
                 if x == 0 || x == 7 || y == 0 || y == 7 {
                     1
                 } else if y == 1 {
-                    if id >= 5 {
-                        7
-                    } else {
-                        3
-                    }
+                    if id >= 5 { 7 } else { 3 }
                 } else if y == 6 {
                     0
                 } else {
@@ -173,6 +179,26 @@ pub(super) fn build(echo: bool) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
             0,
             0,
         );
+    }
+    if jam {
+        for height in [2, 4, 6] {
+            let mut entry = BTreeMap::new();
+            scene_tiles::tile_id(
+                &mut entry,
+                &mut tiles,
+                |x, y| {
+                    if x == 0 || x == 7 || y == 0 || y == 7 {
+                        1
+                    } else if y >= 7 - height {
+                        if height == 4 { 14 } else { 12 }
+                    } else {
+                        2
+                    }
+                },
+                0,
+                0,
+            );
+        }
     }
     let mut ids = BTreeMap::new();
     let mut map = vec![0u8; 2048];

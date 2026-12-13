@@ -1046,3 +1046,29 @@ The signatures are `$B14E`, `$BD42` and `$A857` in little-endian order.
 Neither byte of any signature is zero or 255. A partial first write to
 erased SRAM cannot display a stamp. Repeating an ending writes the same
 pair. The stamp check cannot authenticate arbitrary battery contents.
+
+### Pulse Deck Jam
+
+The 7,664-byte upload begins at ARAM `$0200`. The four-voice bank ends
+before `$1A00`. The phrase player starts there. Pitch and mask tables
+start at `$1B00`, the tap handler at `$1BC0` and setup at `$1C00`.
+The mallet and reed start at `$1D00` and occupy 41 BRR blocks each,
+including one silent END block. The final 14 bytes are padding.
+
+Each source cycle has 32 samples. The integer parabola peaks at 64.
+The two weighted sums have absolute bounds of 20,480 and 20,800.
+Decay multiplies by at most 640 before division and the attack by
+at most 16 after that division. Both fit signed 32-bit intermediates.
+The three call pitches are 1024, 1367 and 1534. Their answers are
+2048, 1534 and 1218. Both patches finish before the next sixteenth,
+even at the lowest pitch.
+
+A fresh controller epoch carries a note in port 3 bits 0 and 1, hold
+in bit 2 and clear in bit 3. The SPC uses two 16-byte bars at direct
+page offsets `$20` and `$30`. Each sixteenth reads one bank and
+writes a tap or rest to the other. R retains a nonempty playing bar
+at the boundary. B suppresses the incoming bar and releases hold.
+The DSP keys both leads with the original four voices in one write.
+The return port carries the call and reply pitch indices in bits
+0 to 3 and committed hold in bit 4. WRAM `$1300` records one such
+byte per four-byte trace stride, up to 144 events.

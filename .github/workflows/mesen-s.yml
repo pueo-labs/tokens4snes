@@ -78,6 +78,7 @@ jobs:
           "$cli" console-bench --suite picture --ordered-features --prints test/painter/signal-flags.txt --prompt "the diamond flag over the bars flag" --core "$core"
           "$cli" pulse-check --core "$core"
           "$cli" pulse-check --echo --core "$core"
+          "$cli" pulse-check --jam --core "$core"
           "$cli" composer-check --core "$core"
           "$cli" afterimage-check --core "$core"
           "$cli" ferry-check --night-crossing --core "$core"

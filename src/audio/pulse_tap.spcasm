@@ -1,0 +1,21 @@
+; Called only for a fresh epoch. B cancels the next answer and releases
+; the loop. The new call starts recording at the next downbeat.
+mov a,$f7
+and a,#$08
+beq keep
+mov $10,#$00
+mov $11,#$00
+mov $12,#$00
+ret
+keep:
+mov a,$f7
+and a,#$04
+beq key
+mov $12,#$ff
+key:
+mov a,$f7
+and a,#$03
+beq done
+mov $10,a
+done:
+ret

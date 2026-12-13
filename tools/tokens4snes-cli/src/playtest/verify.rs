@@ -9,6 +9,7 @@ fn probe(file: &str) -> (&'static str, u16) {
         | "21-picture-letters-turntable.sfc"
         | "25-good-measure.sfc"
         | "26-good-measure-composition.sfc" => ("Start", 1 << 3),
+        "40-pulse-deck-jam.sfc" => ("Y", 1 << 1),
         "22-pulse-deck.sfc" | "23-pulse-deck-echo.sfc" => ("X", 1 << 9),
         _ => ("A", 1 << 8),
     }

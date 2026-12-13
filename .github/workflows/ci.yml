@@ -106,7 +106,7 @@ jobs:
         run: |
           cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
           "$cli" playtest-kit --authored-only --out-dir "$RUNNER_TEMP/playtest"
-          test "$(wc -l < "$RUNNER_TEMP/playtest/SHA256SUMS")" -eq 23
+          test "$(wc -l < "$RUNNER_TEMP/playtest/SHA256SUMS")" -eq 24
           "$cli" playtest-check --authored-only --out-dir "$RUNNER_TEMP/playtest" --core "$HOME/.local/libretro/snes9x_libretro.so"
           for set in "" --long-set; do
             "$cli" build --target intermission-club --fixture-model $set --out "$RUNNER_TEMP/club-fixture.sfc" --force
@@ -139,6 +139,9 @@ jobs:
           run pulse-check --core "$core" --capture "$out/pulse-deck.png" --wav "$out/pulse-deck.wav"
           cmp "$out/pulse-deck.png" docs/screens/pulse-deck.png
           cmp "$out/pulse-deck.wav" docs/audio/pulse-deck.wav
+          run pulse-check --jam --core "$core" --capture "$out/pulse-jam.png" --wav "$out/pulse-jam.wav"
+          cmp "$out/pulse-jam.png" docs/screens/pulse-jam.png
+          cmp "$out/pulse-jam.wav" docs/audio/pulse-jam.wav
           run pulse-check --echo --core "$core" --wav "$out/pulse-glass-echo.wav"
           run composer-check --core "$core"
           run afterimage-check --core "$core" --capture "$out/afterimage-sessions.png" --wav "$out/afterimage-return.wav" --late-wav "$out/afterimage-late.wav"

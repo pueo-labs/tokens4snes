@@ -21,6 +21,8 @@ READ_STEP=$4a
 READ_MODE=$4c
 REWIND=$4e
 TRACE=$1000
+JAM=$50
+NOTES=$1300
 
 .proc reset
     sei
@@ -120,6 +122,10 @@ TRACE=$1000
     cmp a:$2141
     bne @buttons
     sta a:READ_MODE
+.ifdef JAM_GAME
+    lda a:$2143
+    sta a:JAM
+.endif
     lda a:$2142
     cmp a:READ_STEP
     bne @buttons
@@ -203,6 +209,9 @@ TRACE=$1000
     sta a:$2141
     lda a:RESTART
     sta a:$2142
+.ifdef JAM_GAME
+    jsr send_tap
+.endif
     inc a:EPOCH
     lda a:EPOCH
     sta a:$2140
@@ -234,6 +243,10 @@ TRACE=$1000
     sta a:TRACE+2,x
     lda a:ACTIVE
     sta a:TRACE+3,x
+.ifdef JAM_GAME
+    lda a:JAM
+    sta a:NOTES,x
+.endif
     rep #$20
     .a16
     inc a:COUNT
@@ -290,6 +303,9 @@ TRACE=$1000
     lda a:ROW
     cmp #4
     bne @row
+.ifdef JAM_GAME
+    jsr jam_lamps
+.endif
     ; Active groove and queued voicing come from the SPC's committed ports.
     ldx #6*32+23
     stx VMADD
@@ -363,6 +379,9 @@ TRACE=$1000
     .a8
     rts
 .endproc
+.ifdef JAM_GAME
+.include "jam.inc"
+.endif
 .include "pad_map.inc"
 .include "station_audio.inc"
 rti_stub: rti
