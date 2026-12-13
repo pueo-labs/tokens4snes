@@ -12,7 +12,7 @@ The evidence and decision history for Waves 1 to 11 is in [docs/roadmap-history.
 | Kit and maker | Relocatable lifecycle ABI, Notice Board consumer, offline maker | Shared ABI cases on two direct pages and two cores ([kit guide](docs/kit-guide.md)) |
 | Games | Midnight Signal (EN, JA), Notice Board, Museum, Comet Dispatch, Turtle, Intermission Club, Vanishing Act, Picture Letters, Pulse Deck, Afterimage Sessions, A Good Measure, Scene Composer, terminal, Action Desk, Ferry Post, voice carts | Controller replays and byte-exact captures in CI ([catalog](docs/games.md)) |
 | Small learned models | 32-byte gaze policy, 128-byte duration model, picture cell decoder, learned bass answer | Native replay on both cores ([model lab](docs/model-lab.md)) |
-| Custom-model pipeline | Rust trainer, optional GPU trainer (D22), research, roster, program plan and training playbook | Host only. No custom model is on the cartridge yet ([models](docs/models/README.md), [program](docs/models/model-program.md), [playbook](docs/models/training-playbook.md)) |
+| Custom-model pipeline | Rust CPU and CUDA trainer, serial queue, bounded held-out scoring, checked CPU float comparison | Early stock-shape assistant checkpoint has two-core T1/T2 parity. The 1.1M and 3.5M students have two-seed host dev results. Native three- and four-weight lookup rows have T0 parity with prebuilt tables. ([assistant](docs/models/assistant.md), [verification](docs/verification.md), [playbook](docs/models/training-playbook.md)) |
 | Physical console | Not run | Emulator receipts only. A console claim needs a recorded run. |
 
 ## How the work is split
@@ -41,7 +41,36 @@ Each family has a baseline that already ships, a target, a sealed set and a game
 | On-console learning | None | Learners that update in SRAM, replayed to the same bytes by the Rust reference (training parity) | #151 | Jackdaw |
 | Pitches | None | Idea Machine pitch model | #79, #69 | Idea Machine |
 
-**Where model files live.** Weights and ROM images are never committed. Packages under a few KiB ship as generated source tables made from a committed recipe and seed, the way the gaze and duration models do today. Prepare model cards, digests and rights manifests for larger checkpoints (#49, #153). Publication and the choice of host require owner approval (#171).
+The stock checkpoint has 260,032 parameters. Its FastROM bus-model measurement is 7.21 seconds per token at position 1 and 27.73 at position 255, with T1/T2 parity on both emulator cores. The routed assistant target is about 2M active weights per token and 18M to 22M stored on 6 MiB. The 27M figure is a storage stretch goal that requires five-per-byte packing. Roughly 4 to 10 seconds per token for the routed assistant and 30 to 90 seconds with all weights active in the dense writer are planning estimates with no parity tier. [Stock measurements](docs/models/assistant.md#what-it-can-be-on-a-snes) · [Capacity and storage](docs/models/capacity-math.md) · [Model roster](docs/models/model-program.md#4-the-model-types)
+
+**Where model files live.** Weights and ROM images are never committed. Packages under a few KiB ship as generated source tables made from a committed recipe and seed, the way the gaze and duration models do today. Prepare model cards, digests and rights manifests during development (#49, #153). Publish the refined model suite to Hugging Face only after the final quality, parity and rights review (#171).
+
+## ML waves
+
+These are the trainer and model workstreams within Waves 12 to 20. Use the local RTX 4090 for neural training, one heavy job at a time. The CPU integer reference and the two emulator cores provide independent cartridge checks. [Detailed dependencies and model roster](docs/models/model-program.md)
+
+| Wave | Work and exit evidence |
+| --- | --- |
+| ML 1. Reproducible training | The serial queue, bounded evaluator and checked float loader are in place. Finish interrupted-run recovery, memory preflight, manifests, mapped data, schedules and efficient sweeps (#124 to #129). Preserve arguments, data hashes and exact checkpoint receipts across restart. |
+| ML 2. Data and arithmetic | Refine the corpus, tokenizer, teacher and verified tool traces (#134 to #138). Finish native table generation and clock measurements, generic integer scoring, bit-exact quantization and the model package (#87, #94, #104, #121 to #123, #133). Require matching Rust, Snes9x and Mesen-S results. |
+| ML 3. Playable assistant | Prove the stock-shape assistant with the wire codec, closed tool catalog, rule router and sealed benchmark. Require measurable gains over rules-only and model-off controls (#139 to #142, #144, #157). |
+| ML 4. Specialist models | Train and refine pictures, speech and Japanese text, music, dialogue and pitches, decisions, on-console learners and pad prediction. Compare each against its current baseline with task-specific sealed data, player or listener evaluation where applicable, and the relevant cartridge parity (#73 to #83, #148, #151, #152). |
+| ML 5. Flagship and dense writer | Compare recurrent and routed architectures, freeze the shape after measured board and kernel budgets, then refine grounding, memory, facts and overnight recovery. Verify both board sizes and run the sealed flagship and dense-writer evaluations (#130 to #133, #143, #145 to #150). |
+| ML 6. Publication | Complete the refinement and release gates across the model suite. Assemble model cards, tokenizer and checkpoint digests, rights manifests, evaluation receipts and reproduction commands. Publish to Hugging Face after the final review (#49, #153, #171). |
+
+### Harbor Almanac tiers
+
+Fast, Quality and Overnight are working names for the assistant play styles. They share the pad interface, the closed tool catalog and the ROM fact cards. A tier can use a smaller checkpoint or a different route through the experts. Decide that from replay, timing and player evidence.
+
+| Tier | Cartridge experience | What to prove |
+| --- | --- | --- |
+| Fast | Hold a short conversation with the harbor clerk, look up a fact card or leave a note. Start with a stock-shape cartridge and compare it with the recurrent Harbor-2 candidate. | Measure controller confirm to first visible token and full-turn time at several prompt lengths. Keep the pad responsive and beat the authored or rules-only baseline on short turns. |
+| Quality | Work through a longer question, combine grounded facts and file a useful answer. This is the full routed assistant on 4 MiB HiROM and 6 MiB ExHiROM. | Show the quality gain over Fast on matched prompts and report the additional time. Exercise exact numbers, tool dispatch and abstention on the sealed agent benchmark. |
+| Overnight | Draft a long letter for Morning Ferry or a longer almanac entry, leave it running and resume from battery RAM. | Compare wide routing with the dense writer on the same long-form tasks. Test interruption and recovery at save boundaries and measure the longest replay after a restart. |
+
+### Model and cartridge refinement loop
+
+For every model in the [model roster](docs/models/model-program.md#4-the-model-types) and its [cartridge](docs/models/cartridge-slate.md), keep an authored or rules baseline. Train against development data, pack the candidate for its board class, and check integer outputs and save state on Snes9x and Mesen-S. Play the cartridge with a controller and record task completion, failed actions and latency. Refine data, model, kernels or interaction from development cases, then rebuild and replay. Use the sealed set for promotion after the candidate is fixed. Compare it with the baseline, record parity and hardware scope, and retain the last verified build if the new candidate misses its gates.
 
 ## Cartridge work while training runs elsewhere
 

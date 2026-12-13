@@ -85,16 +85,27 @@ Weights, corpora and downloads stay outside the repository. Name a model by the 
 
 ### Reply-only loss on the corrected corpus
 
-The corrected export at `d624652` built 72,630 training conversations (12,679,467 tokens), 639 dev conversations and 579 test conversations. The corpus builder excluded five additional rows that repeated sealed prompts in later turns. On one RTX 4090, each arm used seed 1, batch 256, sequence length 256, 1,135 updates and learning rate 0.0005. These are float host results. Both parents used `pre-mix1`, whose publication decision is open (#171).
+The corrected export at `d624652` built 72,630 training conversations (12,679,467 tokens), 639 dev conversations and 579 test conversations. The corpus builder excluded five additional rows that repeated sealed prompts in later turns. Each arm ran on one RTX 4090 with batch 256, sequence length 256, 1,135 updates and learning rate 0.0005. The matched seeds each saw about 50.4M tokens per arm. These are float host results. Both parents used `pre-mix1`, whose publication decision is open (#171).
 
-| Parameters | Loss | Full dev bits per byte | Reply dev bits per byte | Strict probes |
+| Parameters | Loss | Full dev BPB, seeds 1 / 2 | Reply dev BPB, seeds 1 / 2 | Strict probes, seed 1 |
 | --- | --- | ---: | ---: | ---: |
-| 1.1M | All tokens | 1.14435 | 1.28882 | 3/26 |
-| 1.1M | Replies only | 1.72124 | 1.24948 | 5/26 |
-| 3.5M | All tokens | 0.98680 | 1.05162 | 6/26 |
-| 3.5M | Replies only | 1.52007 | 1.03252 | 6/26 |
+| 1.1M | All tokens | 1.14435 / 1.14418 | 1.28882 / 1.28859 | 3/26 |
+| 1.1M | Replies only | 1.72124 / 1.73076 | 1.24948 / 1.24820 | 5/26 |
+| 3.5M | All tokens | 0.98680 / 0.98765 | 1.05162 / 1.05235 | 6/26 |
+| 3.5M | Replies only | 1.52007 / 1.52610 | 1.03252 / 1.03050 | 6/26 |
 
-All four arms passed zero of six strict tool probes. In a separate 60-case test-bucket slice (54 chat, three tool choice, three tool answer), the 3.5M reply-only arm reached chat word-overlap F1 of 0.225 versus 0.191 for its control and chose the right tool in three of three cases versus one of three. The full 600-case attempt ended without a result when the trainer approached the Windows commit limit. The remaining test cases and second seed are open under #142.
+All four first-seed arms passed zero of six strict tool probes. The bounded evaluator scored both parents and the four first-seed arms on the same 600 cases: 552 chat, 24 tool choice and 24 tool answer.
+
+| Parameters | Checkpoint or loss | Chat form | Chat word F1 | Expected tool name | Tool-answer word F1 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1.1M | Pretrained parent | 173/552 | 0.077 | 0/24 | 0.060 |
+| 1.1M | All tokens | 313/552 | 0.160 | 3/24 | 0.390 |
+| 1.1M | Replies only | 409/552 | 0.165 | 5/24 | 0.399 |
+| 3.5M | Pretrained parent | 211/552 | 0.118 | 0/24 | 0.185 |
+| 3.5M | All tokens | 311/552 | 0.199 | 7/24 | 0.564 |
+| 3.5M | Replies only | 393/552 | 0.205 | 11/24 | 0.605 |
+
+The reply-only arms score better on reply tokens across both seeds. Tool name matching on this dataset and the separate strict probes measure different behavior. Seed 2 still needs held-out behavior checks. Cartridge integer evaluation and parity for both larger shapes are open under #121 and #142.
 
 The corpus manifest SHA-256 is `c471296885cb8cdf721e1630ddb3d8d2ea33fafb2bb1caec47641a7d436ba3cb`. The deduplicated test input export SHA-256 is `96b6d0bcb87e85ae2f51e886ae115f671ce231387c7423433c0cf2cf302abd14`.
 
