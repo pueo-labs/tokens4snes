@@ -55,6 +55,7 @@ The assistant verbs (`text-export`, `assist-export`, `assist-teach`, `probe`, `h
 | `tokens4snes-train heldout-compare` | Pair two case TSV files and resample families within each stratum | `--baseline`, `--candidate`, optional `--compare-decoders`, `--cases`, `--seed` (1), `--resamples` (2000) | Case and family counts, absolute scores and paired deltas with 95% intervals |
 | `tokens4snes-cli eval-int` | Host float and int8 teacher forcing, same trainer dev windows | `--corpus DIR`, `--model`, `--model-sha256`, `--seq`, `--offset-docs`, `--eval-docs`, `--loss-on replies`, `--threads`, `--rounding`, `--fraction-bits` | BPB, gap, top-1 agreement, KL, intervals, partial-sum bounds, KV payload, clamps |
 | `tokens4snes-cli probe-int` | Incremental greedy integer replies to fixed probes | `--model`, `--model-sha256`, `--probes`, `--tokens`, `--positions`, `--rounding`, `--fraction-bits`, `--show` | Form, lexical pass, optional IDs and stop reasons |
+| `tokens4snes-cli probe-cart` | Replay one stock-shape probe on both mappings and both cores | `--model`, `--model-sha256`, `--probes`, `--index`, `--tokens` | Checked prefix, decisions, cache, logits and native receipts |
 | `tokens4snes-cli heldout-int` | Integer replies to the same held-out cases as the trainer | Same model and decoder flags, `--conversations`, `--offset`, `--limit`, `--case-tsv` or `--show` | Stratum scores or compatible case TSV |
 | `tokens4snes-train tok-train`, `tok-eval` | Train a 512-piece BPE in the tok512 layout; bytes per token on the test bucket | train: `--input`, `--out`, `--coverage`, `--max-bytes`, `--vocab` (512 only); eval: `--tokenizer`, `--input` | tokenizer file, slot report, table |
 | `tokens4snes-train planner`, `g2p`, `decide` | Host experiments for the picture planner (#73), the speech front end (#77) and decision models (#78) | see each module header | Markdown reports |
@@ -291,6 +292,17 @@ tokens4snes-train heldout-compare --compare-decoders --baseline float.tsv \
 ```
 
 With `--compare-decoders`, the model digest must match and the decoder labels must differ. The example compares floating-point CPU generation with `int8-single-6-6-9`. Use the same mode for two integer formats on the same weights. To compare checkpoints, omit that flag and hold the decoder fixed. The default comparison rejects mixed decoders. Keep TSV output separate from JSON and verbose traces. The CLI caps probe files at 4 MiB, eligible exports at 256 MiB and each prompt at 16 KiB. A larger record fails the run. The position budget is at most 256 including BOS, further limited by checkpoint context. A prompt that fills this budget produces no reply and stays in the denominator.
+
+**Check a stock-shape probe on both emulators.** Once the current training or evaluation job finishes, run this on the machine with the pinned Snes9x and Mesen-S cores. Use a tied stock-shape checkpoint and the digest from its run log.
+
+```sh
+tokens4snes-cli probe-cart --model student260k.bin --model-sha256 "$SHA" \
+  --probes test/assist/probes.tsv --index 0 --tokens 4
+```
+
+The index counts parsed probe records from zero. The fixed prompt can contain at most 16 IDs including BOS. Longer prompts fail without truncation. The command fixes legacy rounding, 11/11/11 fractions and a 256-position budget including the last decision. A prompt of 11 IDs and four decisions consumes 14 forward positions. The first decision comes from the last prompt position. A stop token remains in the comparison and ends the trace early.
+
+The generic integer path and canonical Rust reference must match all 512 logits at each position, the continuation and 340 KV bytes per position. The command packs both mappings and checks the Rust 65816 core, Snes9x and Mesen-S against the canonical reference. The native replay checks the per-position decisions, cache and final logits. At most 16 positions use full residuals throughout. Longer traces use a CRC at every layer and position plus selected full residuals. It does not export every earlier logit vector. The tokenizer runs on the host for this fixed-prefix diagnostic. The stop condition comes from the host and fixes the replay length. An exact replay establishes neither a useful answer nor autonomous stopping on the cartridge. Keep the model digest, probe digest, tokenizer digest, both core digests, per-mapping ROM digests, token trace, CRC and per-core frame counts together.
 
 For the float behavior comparison, use one checkpoint per invocation of `heldout --case-tsv`. Join successive 60-case shards for each checkpoint separately. Repeated headers are accepted. Use the same eligible export, backend, token and position limits. For an explicitly selected prefix, pass its exact length as `--cases N`. Omitting it requires the whole population.
 

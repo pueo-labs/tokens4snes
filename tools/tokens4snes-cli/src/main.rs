@@ -163,6 +163,7 @@ fn dispatch() -> Result<(), String> {
         "lifecycle" => finish("lifecycle", json, lifecycle::check_with_capture(&repo,flag_path(&args,"--core").as_deref(),flag_path(&args,"--capture").as_deref())),
         "eval" => finish("eval", json, corpus_eval::run(&repo, &args)),
         "eval-int" => finish("eval-int", json, int_eval::run(&repo, &args)),
+        "probe-cart" => finish("probe-cart", json, int_replies::cart::run(&repo, &args)),
         "probe-int" | "heldout-int" => finish(&args[0], json, int_replies::run(&repo, &args)),
         "voice-pronounce" => finish("voice-pronounce", json, voice::pronounce(&repo, &args)),
         "voice-compose" => finish("voice-compose",json,voice::compose(&repo, &args)),
@@ -814,6 +815,8 @@ VERBS:
   lifecycle [--core <libretro.so> [--capture <new.png>]] [--json]
             Run the shared ABI fixture at two WRAM direct pages.
   eval-int --corpus <trainer-dir> --model <path> --model-sha256 <hex> [--rounding single|legacy] [--fraction-bits 11,11,11] [--seq 256] [--offset-docs N] [--eval-docs N] [--threads 1] [--loss-on replies] [--json]
+  probe-cart --model <path> --model-sha256 <hex> [--probes <tsv>] [--index 0] [--tokens 4]
+            Stock shape, legacy int8, at most 16 prompt IDs. Requires Snes9x and Mesen-S.
   probe-int [--probes <tsv>] --model <path> --model-sha256 <hex> [--show]
   heldout-int --conversations <eligible-export> --model <path> --model-sha256 <hex> [--case-tsv | --show]
             Both use greedy int8 on the host. Options include --rounding single|legacy,

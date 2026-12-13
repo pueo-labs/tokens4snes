@@ -627,7 +627,21 @@ impl FloatTransformer {
     }
 
     pub(crate) fn decode_stock(raw: &[u8]) -> Result<Self, String> {
-        Self::decode(raw, [64, 172, 5, 8, 4, 512, 512])
+        Self::decode(raw, Self::STOCK_HEADER)
+    }
+
+    const STOCK_HEADER: [i32; 7] = [64, 172, 5, 8, 4, 512, 512];
+
+    pub(crate) fn load_cart_candidate(path: &Path, digest: &str) -> Result<Self, String> {
+        let raw = read_capped(path, convert::MODEL_READ_CAP)?;
+        if crate::sfc::sha256_hex(&raw) != digest {
+            return Err("cartridge candidate SHA-256 mismatch".into());
+        }
+        // Check before the trainer decoder caps the live cache at MAX_POS.
+        if Self::header(&raw)? != Self::STOCK_HEADER {
+            return Err("probe-cart requires the tied 260K stock shape".into());
+        }
+        Self::decode_trainer_candidate(&raw)
     }
 
     pub(crate) fn load_tiny1m(path: &Path) -> Result<Self, String> {

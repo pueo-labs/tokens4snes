@@ -1879,6 +1879,23 @@ fn sequence_case(
     args: &[String],
     replay: Option<KeyboardReplay>,
 ) -> Result<String, String> {
+    checked_sequence(repo, args, replay, None)
+}
+
+pub(crate) fn probe_cart(
+    repo: &Path,
+    args: &[String],
+    probe: &crate::int_replies::cart::Probe,
+) -> Result<String, String> {
+    checked_sequence(repo, args, None, Some(probe))
+}
+
+fn checked_sequence(
+    repo: &Path,
+    args: &[String],
+    replay: Option<KeyboardReplay>,
+    probe: Option<&crate::int_replies::cart::Probe>,
+) -> Result<String, String> {
     let live = replay.is_some();
     if live && args.iter().any(|s| s == "--prompt") {
         return Err("--live-pad takes controller input, omit --prompt".into());
@@ -1912,6 +1929,10 @@ fn sequence_case(
     let tokenizer = crate::ref_model::Tokenizer::load(&dir.path().join("tokenizer.bin"))?;
     let prompt = if let Some((text, _, _)) = replay {
         tokenizer.encode(text, true, false)
+    } else if let Some(probe) = probe {
+        let encoded = tokenizer.encode(&probe.text, true, false);
+        probe.check_prompt(&encoded, count)?;
+        encoded
     } else if let Some(i) = args.iter().position(|a| a == "--prompt") {
         tokenizer.encode(args.get(i + 1).ok_or("--prompt needs text")?, true, false)
     } else {
@@ -1950,6 +1971,9 @@ fn sequence_case(
     for pos in 0..usize::from(count) {
         token = prompt.get(pos).copied().unwrap_or(token);
         logits = reference.forward_layers(token, pos, &mut residuals);
+        if let Some(probe) = probe {
+            probe.check_logits(pos, &logits)?;
+        }
         history.push(token);
         if dry {
             let mut adjusted = logits.clone();
@@ -1962,12 +1986,28 @@ fn sequence_case(
         choices.push(crate::tools::rank_dispatch(&logits, &dispatch)?);
     }
     let cache = reference.pack_prefix_kv(usize::from(count))?;
+    if let Some(probe) = probe {
+        probe.check_sequence(&ids, &cache)?;
+    }
     let blob = if resident {
         crate::prefix::scene_blob(&prompt, reference.pack_prefix_kv(prompt.len())?, &receipt.model_sha256)?
     } else {
         Vec::new()
     };
     let mut lines = Vec::new();
+    let mut snapshots = Vec::new();
+    if probe.is_some() {
+        for &(name, path) in emu::CORES {
+            if matches!(name, "snes9x" | "mesen-s") {
+                let core = emu::CoreSnapshot::new(Path::new(path))?;
+                lines.push(format!("Core {name} SHA-256 {}", core.sha256));
+                snapshots.push((name, core));
+            }
+        }
+        if snapshots.len() != 2 || snapshots[0].1.sha256 == snapshots[1].1.sha256 {
+            return Err("probe-cart requires distinct Snes9x and Mesen-S cores".into());
+        }
+    }
     for &fast in mappings {
         let rom = forward_image(
             repo,
@@ -2031,19 +2071,23 @@ fn sequence_case(
         if live || scene.is_some() || args.iter().any(|a| a == "--emu") {
             let mut cores = 0;
             for &(name, path) in emu::CORES {
-                if !Path::new(path).is_file() || (live && name == "bsnes") {
+                let path = if probe.is_some() {
+                    let Some((_, core)) = snapshots.iter().find(|(n, _)| *n == name) else { continue };
+                    core.path.as_path()
+                } else { Path::new(path) };
+                if !path.is_file() || (live && name == "bsnes") {
                     continue;
                 }
                 if replay.is_some_and(|(text, _, _)| text == "FOG") && args.iter().any(|s| s == "--starter-pad") {
-                    terminal_starters::preview(Path::new(path), &rom, true)?;
+                    terminal_starters::preview(path, &rom, true)?;
                 }
                 if args.iter().any(|s| s == "--phrase-pad") {
-                    terminal_starters::check_phrase(Path::new(path), &rom, None)?;
+                    terminal_starters::check_phrase(path, &rom, None)?;
                 }
                 let run = if let Some((draft, buttons, _)) = replay {
-                    emu::inspected_turn(Path::new(path), &rom, count, draft, buttons)?
+                    emu::inspected_turn(path, &rom, count, draft, buttons)?
                 } else {
-                    emu::drive_sequence(Path::new(path), &rom, count, name == "snes9x", None)?
+                    emu::drive_sequence(path, &rom, count, name == "snes9x", None)?
                 };
                 if run.wram.is_empty() {
                     continue;
@@ -2069,7 +2113,7 @@ fn sequence_case(
                     let first_index = prompt.len() - 1;
                     let first_text = tokenizer.decode(prompt[first_index], ids[first_index]);
                     let partial = emu::drive(
-                        Path::new(path),
+                        path,
                         &rom,
                         Some((0x1f42, 1)),
                         1500 * u32::from(count),

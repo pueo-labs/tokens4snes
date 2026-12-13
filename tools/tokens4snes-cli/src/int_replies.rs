@@ -2,6 +2,7 @@
 //! Scoring and stopping are shared with the float trainer. These runs do
 //! not execute tools, modify game state, or establish cartridge parity.
 
+pub(crate) mod cart;
 mod decode;
 
 use crate::assistant_cases::{self as cases, CaseProvenance, Kind};

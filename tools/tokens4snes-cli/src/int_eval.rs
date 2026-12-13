@@ -303,7 +303,11 @@ pub(crate) fn load_inputs(repo: &Path, args: &[String]) -> Result<Inputs, String
     let digest = crate::flag_value(args, "--model-sha256")
         .ok_or_else(|| format!("{verb} requires --model-sha256 HEX"))?
         .to_ascii_lowercase();
-    let net = FloatTransformer::load_trainer_candidate(&model, &digest)?;
+    let net = if verb == "probe-cart" {
+        FloatTransformer::load_cart_candidate(&model, &digest)?
+    } else {
+        FloatTransformer::load_trainer_candidate(&model, &digest)?
+    };
     let tok =
         crate::flag_path(args, "--tokenizer").unwrap_or_else(|| repo.join("models/tok512.bin"));
     let raw = read_capped(&tok, 16384)?;
