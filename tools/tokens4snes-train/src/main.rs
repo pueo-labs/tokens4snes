@@ -93,18 +93,27 @@ pub(crate) fn batch(rows: &[(&[usize], usize)], norm: f32, device: &Device) -> B
     }
 }
 
-/// Like `batch`, with an explicit scored flag per target: row r position p
-/// predicts ids[p + 1] at weight `norm` when flags[p] is set, else 0.
-pub(crate) fn batch_masked(rows: &[(&[usize], &[bool])], norm: f32, device: &Device) -> Batch {
+/// The flat rows of `batch_masked` and their length: input IDs, target IDs
+/// and weights. Row r position p predicts ids[p + 1] at weight `norm` when
+/// flags[p] is set, else 0; padding past a row's end has weight 0.
+pub(crate) fn masked_rows(rows: &[(&[usize], &[bool])], norm: f32) -> (Vec<i32>, Vec<i32>, Vec<f32>, usize) {
     let t = rows.iter().map(|r| r.0.len() - 1).max().unwrap();
     let (mut tok, mut tgt, mut w) = (Vec::new(), Vec::new(), Vec::new());
     for (ids, flags) in rows {
         for p in 0..t {
+            let scored = p + 1 < ids.len() && flags.get(p).copied().unwrap_or(false);
             tok.push(*ids.get(p).unwrap_or(&0) as i32);
             tgt.push(*ids.get(p + 1).unwrap_or(&0) as i32);
-            w.push(if flags.get(p).copied().unwrap_or(false) { norm } else { 0.0 });
+            w.push(if scored { norm } else { 0.0 });
         }
     }
+    (tok, tgt, w, t)
+}
+
+/// Like `batch`, with an explicit scored flag per target: row r position p
+/// predicts ids[p + 1] at weight `norm` when flags[p] is set, else 0.
+pub(crate) fn batch_masked(rows: &[(&[usize], &[bool])], norm: f32, device: &Device) -> Batch {
+    let (tok, tgt, w, t) = masked_rows(rows, norm);
     let b = rows.len();
     Batch {
         tokens: Tensor::from_data(TensorData::new(tok, [b, t]), device),

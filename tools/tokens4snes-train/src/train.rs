@@ -8,6 +8,12 @@
 //! Each update normalizes once over all scored targets in the batch.
 //! Every `--eval-every` updates it scores the dev split, appends a log row,
 //! exports a cartridge-format checkpoint and saves resumable state.
+//!
+//! `--loss-on replies` scores only the model's own turns (see
+//! `assist::reply_mask`). The dev columns of the log still cover every
+//! token, so they compare with other runs; such a run appends two columns,
+//! `dev_reply_nats` and `dev_reply_bpb`, for the dev score on reply tokens
+//! alone, which is what it trains.
 
 use crate::ckpt::{Checkpoint, Shape, TRAINABLE_FAMILIES, sha256_hex};
 use crate::corpus::Split;
@@ -185,23 +191,76 @@ fn upload(v: &[Vec<f32>], dev: &burn::tensor::Device) -> Vec<Tensor<1>> {
     v.iter().map(|f| Tensor::from_data(TensorData::new(f.clone(), [f.len()]), dev)).collect()
 }
 
-/// Score windows of the dev split: (nats, scored tokens, decoded bytes).
+/// Per token of a split: is it a target the model's own turn scores?
+fn split_mask(split: &Split, vocab: &[Vec<u8>]) -> Vec<bool> {
+    let mut mask = vec![false; split.tokens.len()];
+    for d in 0..split.starts.len() {
+        let at = split.starts[d] as usize;
+        let doc = split.doc(d);
+        mask[at..at + doc.len()].copy_from_slice(&crate::assist::reply_mask(doc, vocab));
+    }
+    mask
+}
+
+/// The scored flags of one window's targets: target p + 1 of a window that
+/// starts at token s of its document is token s + p + 1 of that document.
+fn window_flags<'a>(mask: &'a [bool], split: &Split, win: (u32, u32, u16)) -> &'a [bool] {
+    let (d, s, l) = win;
+    let g = split.starts[d as usize] as usize + s as usize;
+    &mask[g + 1..g + l as usize]
+}
+
+/// A dev score: nats, scored tokens and the decoded bytes of those tokens.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+struct Scored {
+    nats: f64,
+    count: usize,
+    bytes: usize,
+}
+
+impl Scored {
+    fn nats_per_token(&self) -> f64 {
+        self.nats / self.count as f64
+    }
+
+    fn bits_per_byte(&self) -> f64 {
+        self.nats / std::f64::consts::LN_2 / self.bytes as f64
+    }
+}
+
+/// Tokens and decoded bytes of the targets of `window`; with flags, of the
+/// flagged targets only.
+fn window_size(vocab: &[Vec<u8>], window: &[u16], flags: Option<&[bool]>) -> (usize, usize) {
+    let (mut count, mut bytes) = (0, 0);
+    for (p, pair) in window.windows(2).enumerate() {
+        if flags.is_none_or(|f| f[p]) {
+            count += 1;
+            bytes += piece_bytes(vocab, pair[0], pair[1]);
+        }
+    }
+    (count, bytes)
+}
+
+/// Score windows of the dev split over every token and, when `mask` flags
+/// the split's reply tokens, over those alone as well.
 #[allow(clippy::too_many_arguments)]
 fn evaluate(
     flat: &[Flat],
     shape: Shape,
     dev_split: &Split,
     wins: &[(u32, u32, u16)],
+    mask: Option<&[bool]>,
     vocab: &[Vec<u8>],
     rows: usize,
     seq: usize,
     device: &burn::tensor::Device,
-) -> (f64, usize, usize) {
+) -> (Scored, Option<Scored>) {
     // Score without building a graph: plain tensors on the base device.
     let inner: Vec<Flat> = flat.iter().map(|t| t.clone().inner()).collect();
     let infer = device.clone().without_autodiff();
     let rope = Rope::new(seq, &shape, &infer);
-    let (mut nats, mut count, mut bytes) = (0.0, 0, 0);
+    let mut all = Scored::default();
+    let mut replies = mask.map(|_| Scored::default());
     for chunk in wins.chunks(rows) {
         let data: Vec<&[u16]> = chunk
             .iter()
@@ -211,13 +270,28 @@ fn evaluate(
         let refs: Vec<(&[usize], usize)> = owned.iter().map(|w| (w.as_slice(), 1)).collect();
         let b = batch(&refs, 1.0, &infer);
         let logits = model::forward(&Params::view(&inner, shape), b.tokens.clone(), &rope);
-        nats += model::loss(logits, b.targets, b.weights).into_scalar::<f32>() as f64;
+        if let (Some(mask), Some(r)) = (mask, replies.as_mut()) {
+            // The same logits, weighted by the reply flags of each window.
+            let flags: Vec<&[bool]> = chunk.iter().map(|&w| window_flags(mask, dev_split, w)).collect();
+            let masked: Vec<(&[usize], &[bool])> = owned.iter().map(Vec::as_slice).zip(flags.iter().copied()).collect();
+            let (_, _, weights, _) = crate::masked_rows(&masked, 1.0);
+            let n = weights.len();
+            let weights = Tensor::from_data(TensorData::new(weights, [n]), &infer);
+            r.nats += model::loss(logits.clone(), b.targets.clone(), weights).into_scalar::<f32>() as f64;
+            for (w, f) in data.iter().zip(&flags) {
+                let (count, bytes) = window_size(vocab, w, Some(f));
+                r.count += count;
+                r.bytes += bytes;
+            }
+        }
+        all.nats += model::loss(logits, b.targets, b.weights).into_scalar::<f32>() as f64;
         for w in &data {
-            count += w.len() - 1;
-            bytes += w.windows(2).map(|p| piece_bytes(vocab, p[0], p[1])).sum::<usize>();
+            let (count, bytes) = window_size(vocab, w, None);
+            all.count += count;
+            all.bytes += bytes;
         }
     }
-    (nats, count, bytes)
+    (all, replies)
 }
 
 /// The file a run writes into: the parent's header and RoPE block, or for
@@ -289,15 +363,8 @@ pub fn run(args: &[String]) -> Result<String, String> {
     let dev_split = Split::read(&config.corpus, "dev")?;
     let train_w = windows(&train, config.seq, usize::MAX);
     // Per target token: scored or not. Without --loss-on replies every target counts.
-    let scored_mask: Option<Vec<bool>> = config.replies.then(|| {
-        let mut mask = vec![false; train.tokens.len()];
-        for d in 0..train.starts.len() {
-            let at = train.starts[d] as usize;
-            let doc = train.doc(d);
-            mask[at..at + doc.len()].copy_from_slice(&crate::assist::reply_mask(doc, &tok.vocab));
-        }
-        mask
-    });
+    let scored_mask: Option<Vec<bool>> = config.replies.then(|| split_mask(&train, &tok.vocab));
+    let dev_mask: Option<Vec<bool>> = config.replies.then(|| split_mask(&dev_split, &tok.vocab));
     let dev_w = windows(&dev_split, config.seq, config.eval_docs);
     if train_w.is_empty() || dev_w.is_empty() {
         return Err("empty corpus split".into());
@@ -315,8 +382,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
     };
     let log_path = run_dir.join("log.tsv");
     if !log_path.exists() {
-        std::fs::write(&log_path, "step\tlr\ttrain_nats\tdev_nats\tdev_bpb\ttokens\tseconds\ttokens_per_s\tcheckpoint\n")
-            .map_err(|e| e.to_string())?;
+        std::fs::write(&log_path, format!("{}\n", log_header(config.replies))).map_err(|e| e.to_string())?;
     }
     let mut flat: Vec<Flat> = upload(&state.params, &dev).into_iter().map(|t| t.require_grad()).collect();
     let inner_dev = dev.clone().without_autodiff();
@@ -375,14 +441,8 @@ pub fn run(args: &[String]) -> Result<String, String> {
             }
             Some(mask) => {
                 // Target p + 1 of a window starting at s is token s + p + 1 of its document.
-                let flags: Vec<&[bool]> = order[at..at + config.batch]
-                    .iter()
-                    .map(|&w| {
-                        let (d, s, l) = train_w[w as usize];
-                        let g = train.starts[d as usize] as usize + s as usize;
-                        &mask[g + 1..g + l as usize]
-                    })
-                    .collect();
+                let flags: Vec<&[bool]> =
+                    order[at..at + config.batch].iter().map(|&w| window_flags(mask, &train, train_w[w as usize])).collect();
                 let replies = flags.iter().map(|f| f.iter().filter(|&&x| x).count()).sum::<usize>().max(1);
                 let refs: Vec<(&[usize], &[bool])> = rows.iter().map(Vec::as_slice).zip(flags).collect();
                 crate::batch_masked(&refs, 1.0 / replies as f32, &dev)
@@ -422,8 +482,17 @@ pub fn run(args: &[String]) -> Result<String, String> {
         seen += scored;
         window_tokens += scored;
         if state.step % config.eval_every == 0 || state.step == config.steps {
-            let (nats, count, bytes) =
-                evaluate(&flat, shape, &dev_split, &dev_w, &tok.vocab, config.batch, config.seq, &dev);
+            let (all, replies) = evaluate(
+                &flat,
+                shape,
+                &dev_split,
+                &dev_w,
+                dev_mask.as_deref(),
+                &tok.vocab,
+                config.batch,
+                config.seq,
+                &dev,
+            );
             let secs = clock.elapsed().as_secs_f64();
             let rate = window_tokens as f64 / secs;
             state.params = model::download(&flat);
@@ -436,14 +505,18 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 write_new(&bin_path.to_string_lossy(), &bin)?;
             }
             save_state(&state_path, &line, &state)?;
-            let row = format!(
+            let mut row = format!(
                 "{}\t{lr:.6}\t{:.5}\t{:.5}\t{:.5}\t{seen}\t{secs:.1}\t{rate:.0}\t{name} {}",
                 state.step,
                 acc_loss / acc_steps as f64,
-                nats / count as f64,
-                nats / std::f64::consts::LN_2 / bytes as f64,
+                all.nats_per_token(),
+                all.bits_per_byte(),
                 sha256_hex(&bin)
             );
+            // A reply-only run appends its dev score on reply tokens alone.
+            if let Some(r) = replies {
+                write!(row, "\t{:.5}\t{:.5}", r.nats_per_token(), r.bits_per_byte()).unwrap();
+            }
             println!("{row}");
             use std::io::Write;
             std::fs::OpenOptions::new()
@@ -463,11 +536,20 @@ pub fn run(args: &[String]) -> Result<String, String> {
     Ok(out)
 }
 
+/// The log header. A reply-only run has two more columns at the end; the
+/// first nine never change, so readers of earlier logs still work.
+fn log_header(replies: bool) -> String {
+    let base = "step\tlr\ttrain_nats\tdev_nats\tdev_bpb\ttokens\tseconds\ttokens_per_s\tcheckpoint";
+    if replies { format!("{base}\tdev_reply_nats\tdev_reply_bpb") } else { base.to_string() }
+}
+
 /// `score --corpus DIR --models a.bin b.bin ... [--seq 256] [--eval-docs N]
-/// [--backend cpu]`: float dev-split bits per byte for any checkpoints on
-/// one corpus, the same metric `train` logs, so a parent and its students
-/// compare on identical windows. Float only: the integer path is judged by
-/// `tokens4snes-cli` and the emulator replay.
+/// [--backend cpu] [--loss-on replies]`: float dev-split bits per byte for
+/// any checkpoints on one corpus, the same metric `train` logs, so a parent
+/// and its students compare on identical windows. With `--loss-on replies`
+/// each line also gives the score on reply tokens alone (the model's own
+/// turns), the metric a reply-only run trains. Float only: the integer path
+/// is judged by `tokens4snes-cli` and the emulator replay.
 pub fn score(args: &[String]) -> Result<String, String> {
     let backend = flag(args, "--backend").unwrap_or(crate::default_backend().into());
     let dev = device(&backend)?;
@@ -481,6 +563,11 @@ pub fn score(args: &[String]) -> Result<String, String> {
     let tok = crate::corpus::tokenizer(args)?;
     let dev_split = Split::read(&corpus, "dev")?;
     let wins = windows(&dev_split, seq, docs);
+    let mask = match flag(args, "--loss-on").as_deref() {
+        None | Some("all") => None,
+        Some("replies") => Some(split_mask(&dev_split, &tok.vocab)),
+        Some(other) => return Err(format!("--loss-on {other}: expected all or replies")),
+    };
     let mut out = format!("corpus {} dev windows {} seq {seq} backend {backend}\n", corpus.display(), wins.len());
     for path in models {
         let raw = std::fs::read(path).map_err(|e| format!("read {path}: {e}"))?;
@@ -490,12 +577,21 @@ pub fn score(args: &[String]) -> Result<String, String> {
             return Err(format!("{path}: --seq {seq} exceeds the model context {}", ckpt.shape.context));
         }
         let flat = model::upload(&ckpt.families(), &dev).into_iter().map(|t| t.require_grad()).collect::<Vec<_>>();
-        let (nats, count, bytes) = evaluate(&flat, ckpt.shape, &dev_split, &wins, &tok.vocab, 64, seq, &dev);
-        out.push_str(&format!(
-            "{path}\tsha256 {sha}\tnats/token {:.5}\tfloat BPB {:.5}\n",
-            nats / count as f64,
-            nats / std::f64::consts::LN_2 / bytes as f64
-        ));
+        let (all, replies) =
+            evaluate(&flat, ckpt.shape, &dev_split, &wins, mask.as_deref(), &tok.vocab, 64, seq, &dev);
+        write!(out, "{path}\tsha256 {sha}\tnats/token {:.5}\tfloat BPB {:.5}", all.nats_per_token(), all.bits_per_byte())
+            .unwrap();
+        if let Some(r) = replies {
+            write!(
+                out,
+                "\treply tokens {}\treply nats/token {:.5}\treply float BPB {:.5}",
+                r.count,
+                r.nats_per_token(),
+                r.bits_per_byte()
+            )
+            .unwrap();
+        }
+        out.push('\n');
     }
     Ok(out)
 }
@@ -561,5 +657,88 @@ mod tests {
         assert!(c.line().ends_with(" shape=128,344,6,8,2,512,512"));
         c.replies = true;
         assert!(c.line().ends_with(" shape=128,344,6,8,2,512,512 loss=replies"));
+    }
+
+    /// The first nine log columns never change; a reply-only run appends two.
+    #[test]
+    fn reply_runs_append_their_dev_columns() {
+        let base = "step\tlr\ttrain_nats\tdev_nats\tdev_bpb\ttokens\tseconds\ttokens_per_s\tcheckpoint";
+        assert_eq!(log_header(false), base);
+        assert_eq!(log_header(true), format!("{base}\tdev_reply_nats\tdev_reply_bpb"));
+    }
+
+    /// Review item 8: the whole reply-only path without a model file or a
+    /// backend. Documents go through the encoder, the reply mask, the
+    /// training windows, the per-window flags and the batch rows; every
+    /// scored target must be a reply token of its document, every reply
+    /// token must be scored exactly once, and padding is never scored.
+    #[test]
+    fn masked_batches_score_exactly_the_reply_tokens() {
+        let tok = crate::assist::tests::synthetic();
+        let docs = [
+            "User: hi\nBot: hello there, the hall is in the hat.",
+            "System: Be brief.\nUser: add 2 and 3\nCall: add(a=2, b=3)\nResult: 5\nBot: It is 5.\nUser: thanks\nBot: Any time.",
+            "Plain text with no turns is scored in full.",
+            "User: is this the end?\nBot: Yes.",
+        ];
+        let (mut tokens, mut starts, mut bytes) = (Vec::new(), Vec::new(), Vec::new());
+        for d in docs {
+            starts.push(tokens.len() as u64);
+            tokens.extend(tok.encode(d, true, true));
+            bytes.push(d.len() as u32);
+        }
+        let split = Split { tokens, starts, bytes };
+        let mask = split_mask(&split, &tok.vocab);
+        assert_eq!(mask.len(), split.tokens.len());
+        for seq in [5, 16, 64] {
+            let wins = windows(&split, seq, usize::MAX);
+            // Per token of the split: how many times it was a scored target.
+            let mut times = vec![0u32; split.tokens.len()];
+            for chunk in wins.chunks(3) {
+                let owned: Vec<Vec<usize>> = chunk
+                    .iter()
+                    .map(|&(d, s, l)| split.doc(d as usize)[s as usize..s as usize + l as usize].iter().map(|&t| t as usize).collect())
+                    .collect();
+                let flags: Vec<&[bool]> = chunk.iter().map(|&w| window_flags(&mask, &split, w)).collect();
+                let rows: Vec<(&[usize], &[bool])> = owned.iter().map(Vec::as_slice).zip(flags.iter().copied()).collect();
+                let (inputs, targets, weights, t) = crate::masked_rows(&rows, 0.5);
+                assert_eq!((inputs.len(), targets.len(), weights.len()), (rows.len() * t, rows.len() * t, rows.len() * t));
+                for (r, &(d, s, l)) in chunk.iter().enumerate() {
+                    let at = split.starts[d as usize] as usize + s as usize;
+                    assert_eq!(flags[r].len(), l as usize - 1);
+                    for p in 0..t {
+                        let (x, y, w) = (inputs[r * t + p], targets[r * t + p], weights[r * t + p]);
+                        if p + 1 < l as usize {
+                            assert_eq!(x, split.tokens[at + p] as i32);
+                            assert_eq!(y, split.tokens[at + p + 1] as i32, "the target is the next token");
+                            assert_eq!(w > 0.0, mask[at + p + 1], "a target is scored when it is a reply token");
+                            assert!(w == 0.0 || w == 0.5);
+                            times[at + p + 1] += (w > 0.0) as u32;
+                        } else {
+                            assert_eq!((y, w), (0, 0.0), "padding is never scored");
+                        }
+                    }
+                }
+            }
+            for (i, &n) in times.iter().enumerate() {
+                let first = split.starts.contains(&(i as u64));
+                assert_eq!(n, (mask[i] && !first) as u32, "seq {seq} token {i}");
+            }
+        }
+        // The flags are not all one value: conversations mask their prompts,
+        // plain text keeps everything after BOS.
+        let scored = |d: usize| {
+            let at = split.starts[d] as usize;
+            mask[at..at + split.doc(d).len()].iter().filter(|&&m| m).count()
+        };
+        assert!(scored(0) > 0 && scored(0) < split.doc(0).len() - 1);
+        assert_eq!(scored(2), split.doc(2).len());
+        // Sizes: flagged targets only, and their bytes are the reply text.
+        let doc = split.doc(3);
+        let (count, bytes) = window_size(&tok.vocab, doc, Some(window_flags(&mask, &split, (3, 0, doc.len() as u16))));
+        assert_eq!(bytes, "Bot: Yes.".len());
+        assert!(count < doc.len() - 1);
+        let (all, all_bytes) = window_size(&tok.vocab, doc, None);
+        assert_eq!((all, all_bytes), (doc.len() - 1, docs[3].len()));
     }
 }
