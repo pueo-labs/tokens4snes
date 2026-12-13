@@ -65,6 +65,7 @@ mod spc700;
 mod voice;
 mod voice_duration;
 mod t0;
+mod ternarybench;
 mod tokbench;
 mod tokenizer_cart;
 mod tools;
@@ -718,6 +719,7 @@ VERBS:
             softmax, SwiGLU, RoPE, RMSNorm, the short-row sampler, a synthetic
             BPE tokenizer, and a 512-logit sampler scan must match the integer
             reference. The scan walks every logit. The kept top-k list is at most 8.
+            The packed T3 and T4 row diagnostic uses prebuilt tables.
             A short-row rescale after the textbook PPU dot must match too.
             Rows are at most 4. One attention head at positions 1, 50, and 255
             must match too. This does not choose the packed-ROM multiply form

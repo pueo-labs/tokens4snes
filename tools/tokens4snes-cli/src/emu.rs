@@ -959,7 +959,7 @@ struct KernelJob {
     prove: fn(&[u8], &[u8]) -> Result<usize, String>,
 }
 
-fn kernel_jobs() -> [KernelJob; 7] {
+fn kernel_jobs() -> [KernelJob; 8] {
     [
         KernelJob {
             name: "t0",
@@ -1016,6 +1016,14 @@ fn kernel_jobs() -> [KernelJob; 7] {
             cursor: true,
             link: crate::attnbench::linked_mix,
             prove: crate::attnbench::prove_mix,
+        },
+        KernelJob {
+            name: "ternary",
+            base: 0x0400,
+            tail_zeros: 0,
+            cursor: true,
+            link: crate::ternarybench::linked_rom,
+            prove: crate::ternarybench::prove,
         },
     ]
 }
@@ -1791,7 +1799,7 @@ pub fn check(repo: &Path) -> Result<String, String> {
         shots = " Wrote four mesen-s frames. They are not a game and not a model run.".to_string();
     }
     Ok(format!(
-        "emu: {} cores, {matched} published the result table and matched the host integer rows. A core that returns no system RAM is not a result. The blank ROM shows cream ink and a shadow on a blue field. The pad screen shows that field and ink, and a gold cursor. That picture is an emulator framebuffer, not a console photo. H/V clocks are the latch, not a console time and not a seconds-per-token figure. {upload} It is not the matrix bench. {round} It is not the five-station model round. The scalar windows for t0, math, tok, scan, rescale, and attn matched the host integer reference on every core that published system RAM. Each matrix row has its own H/V latch. A span is one number only when the cores agree. A second image forces bank $80 at reset. That image is one start phase. A span that includes all of scanline 240 is named and not corrected. Two counted spins delay the first latch on the slow path. Each spin is one start phase. A separate image stores the field byte beside each latch. Those spans are a different harness and are not corrected. Issue #22 stays open.{shots}\n{}",
+        "emu: {} cores, {matched} published the result table and matched the host integer rows. A core that returns no system RAM is not a result. The blank ROM shows cream ink and a shadow on a blue field. The pad screen shows that field and ink, and a gold cursor. That picture is an emulator framebuffer, not a console photo. H/V clocks are the latch, not a console time and not a seconds-per-token figure. {upload} It is not the matrix bench. {round} It is not the five-station model round. The kernel windows for t0, math, tok, scan, rescale, attn, av-mix, and ternary matched the host integer reference on every core that published system RAM. Each matrix row has its own H/V latch. A span is one number only when the cores agree. A second image forces bank $80 at reset. That image is one start phase. A span that includes all of scanline 240 is named and not corrected. Two counted spins delay the first latch on the slow path. Each spin is one start phase. A separate image stores the field byte beside each latch. Those spans are a different harness and are not corrected. Issue #22 stays open.{shots}\n{}",
         present.len(),
         lines.join("\n")
     ))
