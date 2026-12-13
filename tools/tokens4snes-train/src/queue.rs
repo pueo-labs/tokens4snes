@@ -189,6 +189,7 @@ fn approved(args: &[String]) -> bool {
                 | "assist-export"
                 | "probe"
                 | "heldout"
+                | "heldout-compare"
                 | "text-export"
                 | "planner"
                 | "g2p"

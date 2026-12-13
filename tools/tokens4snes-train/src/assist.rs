@@ -29,6 +29,8 @@ use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::io::BufRead;
 
+pub(crate) mod heldout_compare;
+
 /// Why a conversation was not kept. Ordered for the report.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Reject {
@@ -128,10 +130,17 @@ fn fakes_a_turn(text: &str) -> bool {
     text.lines().skip(1).any(opens_turn)
 }
 
+struct ExportDoc<'a> {
+    text: &'a str,
+    bucket: u16,
+    digest: [u8; 32],
+    family: Option<&'a str>,
+}
+
 /// Documents of an export file with their split bucket and text digest: the
 /// rule `corpus` applies (family bucket when the document has a
 /// `<|family:K|>` line, else sha256(text)[0..2] mod 100).
-fn export_docs(raw: &str) -> Vec<(&str, u16, [u8; 32])> {
+fn export_docs(raw: &str) -> Vec<ExportDoc<'_>> {
     use sha2::{Digest, Sha256};
     raw.split("<|endoftext|>")
         .map(str::trim)
@@ -146,7 +155,7 @@ fn export_docs(raw: &str) -> Vec<(&str, u16, [u8; 32])> {
                 Some(k) => crate::corpus::family_bucket(k),
                 None => u16::from_be_bytes([digest[0], digest[1]]) % 100,
             };
-            (doc, bucket, digest)
+            ExportDoc { text: doc, bucket, digest, family: key }
         })
         .collect()
 }
@@ -1094,12 +1103,20 @@ fn good_form(reply: &str, stopped: bool) -> bool {
 /// the eligible export after applying corpus exclusions and document caps.
 /// Unique test documents are taken in digest order and `--offset` and
 /// `--limit` select an exact window. Each conversation gives up to two cases, cut at
-/// the model's last decision: `tool` (the reference called a tool; did the
-/// model call the same one?) and `answer` or `chat` (the reference answered,
+/// the model's last decision: `tool` (lexical call and reference tool name
+/// prefixes, separate from good form) and `answer` or `chat` (the reference answered,
 /// after a tool result or directly; word-overlap F1 against that answer).
 /// `--tsv` reports raw sums and input digests for combining batches.
+/// `--case-tsv` writes one versioned row per case, for `heldout-compare`.
 pub fn heldout(args: &[String]) -> Result<String, String> {
     use crate::ckpt::Checkpoint;
+    use heldout_compare::Kind;
+    heldout_compare::validate_flags(
+        args,
+        &["--conversations", "--limit", "--offset", "--tokens", "--positions", "--backend", "--tokenizer"],
+        &["--tsv", "--case-tsv"],
+        Some("--models"),
+    )?;
     let path = flag(args, "--conversations").ok_or("missing --conversations export file")?;
     let case_arg = |name: &str, default| match args.iter().position(|arg| arg == name) {
         Some(i) => args.get(i + 1).and_then(|value| value.parse::<usize>().ok())
@@ -1112,55 +1129,98 @@ pub fn heldout(args: &[String]) -> Result<String, String> {
         return Err("--limit needs a positive case count".into());
     }
     let tsv = args.iter().any(|a| a == "--tsv");
-    let max: usize = flag(args, "--tokens").and_then(|v| v.parse().ok()).unwrap_or(120);
-    let positions = positions(args)?;
-    let raw = std::fs::read_to_string(&path).map_err(|e| format!("read {path}: {e}"))?;
-    let cases = heldout_cases(&raw, offset, limit);
-    if cases.is_empty() {
-        return Err(format!("no held-out cases at offset {offset} in {path}"));
+    let case_tsv = args.iter().any(|a| a == "--case-tsv");
+    if case_tsv && tsv {
+        return Err("choose either --case-tsv or --tsv".into());
+    }
+    let max = case_arg("--tokens", 120)?;
+    let positions = case_arg("--positions", 256)?;
+    if max == 0 || positions == 0 {
+        return Err("heldout requires positive token and position budgets".into());
     }
     let models: Vec<&String> =
         args.iter().skip_while(|a| *a != "--models").skip(1).take_while(|a| !a.starts_with("--")).collect();
     if models.is_empty() {
         return Err("--models <checkpoint>... is required".into());
     }
+    if case_tsv && models.len() != 1 {
+        return Err("--case-tsv needs exactly one checkpoint per invocation".into());
+    }
+    let raw = std::fs::read_to_string(&path).map_err(|e| format!("read {path}: {e}"))?;
+    let (cases, total) = heldout_cases(&raw, offset, limit);
+    if cases.is_empty() {
+        return Err(format!("no held-out cases at offset {offset} in {path}"));
+    }
     let backend = flag(args, "--backend").unwrap_or_else(|| "cpu".into());
     let dev = crate::device(&backend)?;
     let tok = tokenizer(args)?;
-    let conversations_sha = tsv.then(|| crate::ckpt::sha256_hex(raw.as_bytes()));
+    let conversations_sha = (tsv || case_tsv).then(|| crate::ckpt::sha256_hex(raw.as_bytes()));
     let mut out = String::new();
-    if tsv {
+    if case_tsv {
+        writeln!(out, "{}", heldout_compare::HEADER).unwrap();
+    } else if tsv {
         out.push_str("model\tmodel_sha256\tconversations_sha256\tbackend\ttokens\tpositions\toffset\tkind\tcases\tgood_form\ttool_called\tright_tool\tf1_sum\n");
     } else {
         write!(out, "{} held-out cases from {path}, offset {offset}:", cases.len()).unwrap();
         for kind in ["tool", "answer", "chat"] {
-            match cases.iter().filter(|c| c.0 == kind).count() {
+            match cases.iter().filter(|c| c.kind.name() == kind).count() {
                 0 => write!(out, " {kind} 0 (no {kind} cases: this run says nothing about them);").unwrap(),
                 n => write!(out, " {kind} {n};").unwrap(),
             }
         }
-        out.push('\n');
+        out.push_str(" Tool called/right scores match lexical prefixes.\n");
     }
     for m in models {
         let bytes = std::fs::read(m).map_err(|e| format!("read {m}: {e}"))?;
-        let model_sha = tsv.then(|| crate::ckpt::sha256_hex(&bytes));
+        let model_sha = (tsv || case_tsv).then(|| crate::ckpt::sha256_hex(&bytes));
         let ckpt = Checkpoint::parse(bytes)?;
         let flat = crate::model::upload(&ckpt.families(), &dev);
         let p = crate::model::Params::view(&flat, ckpt.shape);
         // kind -> (cases, good form, tool called, right tool, F1 sum)
         let mut t: BTreeMap<&str, (usize, usize, usize, usize, f64)> = BTreeMap::new();
-        for (kind, prompt, want) in &cases {
-            let (reply, stopped) = greedy(&p, &tok, &dev, prompt, max, positions);
-            let e = t.entry(kind).or_default();
-            e.0 += 1;
-            e.1 += good_form(&reply, stopped) as usize;
-            if *kind == "tool" {
-                e.2 += reply.lines().any(|l| l.starts_with("Call: ")) as usize;
-                e.3 += reply.lines().any(|l| l.starts_with(&format!("Call: {want}("))) as usize;
-            } else {
-                let said = reply.rsplit("Bot: ").next().unwrap_or("");
-                e.4 += f1(said, want);
+        for case in &cases {
+            let (reply, stopped) = greedy(
+                &p, &tok, &dev, &case.prompt, max.min(ckpt.shape.context), positions,
+            );
+            let form = usize::from(good_form(&reply, stopped));
+            let tool_scores = (case.kind == Kind::Tool).then(|| {
+                // These historical counters match strings. Good form is a
+                // separate metric; a malformed call can match the name.
+                let prefix = format!("Call: {}(", case.want);
+                let called = reply.lines().any(|l| l.starts_with("Call: "));
+                let right = reply.lines().any(|l| l.starts_with(&prefix));
+                (usize::from(called), usize::from(right))
+            });
+            let word_f1 = (case.kind != Kind::Tool).then(|| {
+                f1(reply.rsplit("Bot: ").next().unwrap_or(""), &case.want)
+            });
+            if case_tsv {
+                let (called, right) = tool_scores.map_or_else(
+                    || ("-".to_string(), "-".to_string()),
+                    |(called, right)| (called.to_string(), right.to_string()),
+                );
+                let f1 = word_f1.map_or_else(|| "-".to_string(), |value| value.to_string());
+                let effective_positions = positions.min(ckpt.shape.context);
+                writeln!(
+                    out, "{}\t{}\t{}\t{}\t{backend}\t{max}\t{positions}\t{effective_positions}\t{total}\t{}\t{}\t{}\t{}\t{form}\t{called}\t{right}\t{f1}",
+                    heldout_compare::VERSION, model_sha.as_deref().unwrap(),
+                    conversations_sha.as_deref().unwrap(), crate::tok::EXPECTED_SHA256,
+                    case.index, case.kind.name(), case.case_sha, case.family_sha,
+                ).unwrap();
+                continue;
             }
+            let e = t.entry(case.kind.name()).or_default();
+            e.0 += 1;
+            e.1 += form;
+            if let Some((called, right)) = tool_scores {
+                e.2 += called;
+                e.3 += right;
+            } else {
+                e.4 += word_f1.unwrap();
+            }
+        }
+        if case_tsv {
+            continue;
         }
         if !tsv {
             write!(out, "{m}:").unwrap();
@@ -1182,32 +1242,62 @@ pub fn heldout(args: &[String]) -> Result<String, String> {
     Ok(out)
 }
 
-/// The benchmark cases of an export file: (kind, prompt, reference). Test
-/// unique documents in digest order, with an exact window over the cases.
-fn heldout_cases(raw: &str, offset: usize, limit: usize) -> Vec<(&'static str, String, String)> {
+#[derive(Debug, PartialEq, Eq)]
+struct HeldoutCase {
+    index: usize,
+    kind: heldout_compare::Kind,
+    case_sha: String,
+    family_sha: String,
+    prompt: String,
+    want: String,
+}
+
+/// Each unique test document gives up to two cases in digest order. Only
+/// materialize the requested window but count the entire case population.
+fn heldout_cases(raw: &str, offset: usize, limit: usize) -> (Vec<HeldoutCase>, usize) {
+    use crate::ckpt::sha256_hex;
+    use heldout_compare::Kind;
     let mut seen = HashSet::new();
-    let mut docs: Vec<(&str, [u8; 32])> = export_docs(raw).into_iter()
-        .filter(|d| seen.insert(d.2) && d.1 == 1).map(|d| (d.0, d.2)).collect();
-    docs.sort_by_key(|d| d.1);
-    let mut cases: Vec<(&'static str, String, String)> = Vec::new();
-    for (doc, _) in docs {
-        if cases.len() >= offset.saturating_add(limit) {
-            break;
-        }
-        let turns = split_turns(doc);
+    let mut docs: Vec<_> = export_docs(raw).into_iter()
+        .filter(|doc| seen.insert(doc.digest) && doc.bucket == 1).collect();
+    docs.sort_by_key(|doc| doc.digest);
+    let mut cases = Vec::new();
+    let mut total = 0;
+    for doc in docs {
+        let turns = split_turns(doc.text);
         let Some(u) = turns.iter().rposition(|t| t.starts_with("User: ")) else { continue };
-        let upto = |i: usize| turns[..i].join("\n") + "\n";
+        let mut push = |kind: Kind, turn: usize, want: &str| {
+            let index = total;
+            total += 1;
+            if index < offset || index - offset >= limit {
+                return;
+            }
+            let fallback;
+            let family = match doc.family {
+                Some(key) => key,
+                None => {
+                    fallback = family_key(doc.text);
+                    &fallback
+                }
+            };
+            let mut case_key = doc.digest.to_vec();
+            case_key.extend_from_slice(kind.name().as_bytes());
+            cases.push(HeldoutCase {
+                index, kind, case_sha: sha256_hex(&case_key), family_sha: sha256_hex(family.as_bytes()),
+                prompt: turns[..turn].join("\n") + "\n", want: want.to_string(),
+            });
+        };
         if let Some(c) = (u + 1..turns.len()).find(|&i| turns[i].starts_with("Call: ")) {
-            let name = turns[c]["Call: ".len()..].split('(').next().unwrap_or("").to_string();
-            cases.push(("tool", upto(c), name));
+            let name = turns[c]["Call: ".len()..].split('(').next().unwrap_or("");
+            push(Kind::Tool, c, name);
         }
         let last = turns.len() - 1;
         if last > u && turns[last].starts_with("Bot: ") {
-            let kind = if turns[u..last].iter().any(|t| t.starts_with("Result: ")) { "answer" } else { "chat" };
-            cases.push((kind, upto(last), turns[last]["Bot: ".len()..].to_string()));
+            let kind = if turns[u..last].iter().any(|t| t.starts_with("Result: ")) { Kind::Answer } else { Kind::Chat };
+            push(kind, last, &turns[last]["Bot: ".len()..]);
         }
     }
-    cases.into_iter().skip(offset).take(limit).collect()
+    (cases, total)
 }
 
 /// A conversation's turns; a line that opens no speaker continues its turn.
@@ -1244,53 +1334,53 @@ fn f1(said: &str, want: &str) -> f64 {
     2.0 * p * r / (p + r)
 }
 
-/// Which tokens of a document are the model's own turn, for `--loss-on
-/// replies`: flag i is set when token i (as a target) lies in a `Bot:` or
-/// `Call:` line, its label and closing newline included, or is the EOS after
-/// one. A document in which no line opens with `User: ` is plain text and
-/// keeps every token.
-pub fn reply_mask(ids: &[u16], vocab: &[Vec<u8>]) -> Vec<bool> {
-    // Decoded bytes and the byte offset where each token starts.
-    let mut text = Vec::new();
-    let mut at = Vec::with_capacity(ids.len());
-    for (i, &id) in ids.iter().enumerate() {
-        at.push(text.len());
-        if id < 3 {
-            continue;
-        }
-        let p = &vocab[id as usize];
-        if p.len() == 6 && p.starts_with(b"<0x") && p.ends_with(b">") {
-            if let Some(b) = std::str::from_utf8(&p[3..5]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
-                text.push(b);
-            }
-            continue;
-        }
-        let strip = i > 0 && ids[i - 1] == 1 && p.starts_with(b" ");
-        text.extend_from_slice(&p[usize::from(strip)..]);
-    }
-    let starts_with = |i: usize, s: &[u8]| text.get(i..i + s.len()) == Some(s);
-    let line_start = |i: usize| i == 0 || text[i - 1] == b'\n';
-    if !(0..text.len()).any(|i| line_start(i) && starts_with(i, b"User: ")) {
-        return vec![true; ids.len()];
-    }
-    // Byte i is in a reply when its line opened with Bot: or Call:.
-    let mut reply = vec![false; text.len()];
-    let mut on = false;
-    for (i, r) in reply.iter_mut().enumerate() {
-        if line_start(i) {
-            if starts_with(i, b"Bot: ") || starts_with(i, b"Call: ") {
-                on = true;
-            } else if [&b"User: "[..], b"Result: ", b"System: "].iter().any(|s| starts_with(i, s)) {
-                on = false;
+pub(crate) use crate::corpus::reply_mask;
+use crate::corpus::decoded_target_offsets;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum TurnTarget {
+    Masked,
+    Prompt,
+    Reply,
+}
+
+/// Explicit prompt-weight arms mask runtime results, even for a token that
+/// crosses a result boundary. Unlabelled lines continue the preceding turn.
+pub(crate) fn turn_targets(ids: &[u16], vocab: &[Vec<u8>]) -> Vec<TurnTarget> {
+    use TurnTarget::{Masked, Prompt, Reply};
+    let (text, at) = decoded_target_offsets(ids, vocab);
+    let is_result = |line: &[u8]| {
+        line.strip_prefix(b"Result:")
+            .is_some_and(|rest| rest.first().is_none_or(|b| b.is_ascii_whitespace()))
+    };
+    let lines = || text.split_inclusive(|&b| b == b'\n');
+    let structured = lines().any(|line| line.starts_with(b"User: ") || is_result(line));
+    let mut role = if structured { Prompt } else { Reply };
+    let mut bytes = Vec::with_capacity(text.len());
+    for line in lines() {
+        if structured {
+            if is_result(line) {
+                role = Masked;
+            } else if line.starts_with(b"User: ") || line.starts_with(b"System: ") {
+                role = Prompt;
+            } else if line.starts_with(b"Bot: ") || line.starts_with(b"Call: ") {
+                role = Reply;
             }
         }
-        *r = on;
+        bytes.extend(std::iter::repeat_n(role, line.len()));
     }
-    let mut mask = vec![false; ids.len()];
+    let mut targets = vec![Masked; ids.len()];
     for i in 1..ids.len() {
-        mask[i] = if ids[i] == 2 { mask[i - 1] } else { reply.get(at[i]).copied().unwrap_or(false) };
+        if ids[i] == 2 {
+            targets[i] = targets[i - 1];
+        } else if ids[i] >= 3 {
+            let span = &bytes[at[i]..at.get(i + 1).copied().unwrap_or(bytes.len())];
+            if !span.contains(&Masked) {
+                targets[i] = span.first().copied().unwrap_or(Masked);
+            }
+        }
     }
-    mask
+    targets
 }
 
 /// Greedy decode of one reply; true when it stopped as the runtime would:
@@ -1769,12 +1859,14 @@ pub(crate) mod tests {
             family_key(b)
         );
         let docs = export_docs(&file);
-        assert_eq!(docs.iter().map(|d| d.0).collect::<Vec<_>>(), vec![a, b, c]);
-        assert_eq!(docs[0].1, docs[1].1, "same question, same bucket");
-        assert_eq!(docs[0].1, crate::corpus::family_bucket(&family_key(a)));
+        assert_eq!(docs.iter().map(|d| d.text).collect::<Vec<_>>(), vec![a, b, c]);
+        assert_eq!(docs[0].bucket, docs[1].bucket, "same question, same bucket");
+        assert_eq!(docs[0].bucket, crate::corpus::family_bucket(&family_key(a)));
+        assert_eq!(docs[0].family, docs[1].family);
         use sha2::{Digest, Sha256};
         let d: [u8; 32] = Sha256::digest(c.as_bytes()).into();
-        assert_eq!(docs[2].1, u16::from_be_bytes([d[0], d[1]]) % 100, "no family line: the document hash rule");
+        assert_eq!(docs[2].bucket, u16::from_be_bytes([d[0], d[1]]) % 100, "no family line: the document hash rule");
+        assert!(docs[2].family.is_none());
         // Probe prompts by the same normal form, System lines and later turns aside.
         let probes = "# comment\nchat\tSystem: Keep answers brief.\\nUser: What is photosynthesis?\\n\tlight|sun\nchat\tUser: My name is Sam.\\nBot: Nice to meet you, Sam!\\nUser: What is my name?\\n\tsam\n";
         let dir = std::env::temp_dir().join(format!("t4s-probes-{}", std::process::id()));
@@ -1833,20 +1925,27 @@ pub(crate) mod tests {
         let sorted: String = train.iter().chain(&chat).chain(&tool).cloned().collect();
         let mixed: String = tool.iter().chain(&train).chain(&chat).cloned().collect();
         let limit = 6;
-        let cases = heldout_cases(&sorted, 0, limit);
-        assert_eq!(cases, heldout_cases(&mixed, 0, limit));
-        assert_eq!(cases.len(), limit);
-        assert_eq!(cases, heldout_cases(&format!("{sorted}{mixed}"), 0, limit));
-        assert_eq!(cases, (0..limit).flat_map(|offset| heldout_cases(&sorted, offset, 1)).collect::<Vec<_>>());
+        let (cases, count) = heldout_cases(&sorted, 0, limit);
+        assert_eq!((cases.len(), count), (limit, chat.len() + tool.len() * 2));
+        let (mixed_cases, mixed_count) = heldout_cases(&mixed, 0, limit);
+        assert_eq!((&cases, count), (&mixed_cases, mixed_count));
+        let (deduped, deduped_count) = heldout_cases(&format!("{sorted}{mixed}"), 0, limit);
+        assert_eq!((&cases, count), (&deduped, deduped_count));
+        assert_eq!(cases, (0..limit).flat_map(|offset| heldout_cases(&sorted, offset, 1).0).collect::<Vec<_>>());
         // Every case is from the test bucket and ends where the model decides.
-        let all = heldout_cases(&sorted, 0, usize::MAX);
-        assert!(heldout_cases(&sorted, all.len(), 1).is_empty());
-        assert_eq!(all.iter().filter(|c| c.0 == "chat").count(), chat.len());
-        assert_eq!(all.iter().filter(|c| c.0 == "tool").count(), tool.len());
-        assert_eq!(all.iter().filter(|c| c.0 == "answer").count(), tool.len());
-        assert!(all.iter().all(|c| c.1.ends_with('\n') && c.1.starts_with("User: question number")));
-        let t = all.iter().find(|c| c.0 == "tool").unwrap();
-        assert_eq!(t.2, "look");
+        let (all, total) = heldout_cases(&sorted, 0, usize::MAX);
+        assert_eq!(total, all.len());
+        assert!(heldout_cases(&sorted, all.len(), 1).0.is_empty());
+        assert_eq!(all.iter().filter(|c| c.kind.name() == "chat").count(), chat.len());
+        assert_eq!(all.iter().filter(|c| c.kind.name() == "tool").count(), tool.len());
+        assert_eq!(all.iter().filter(|c| c.kind.name() == "answer").count(), tool.len());
+        assert!(all.iter().all(|c| c.prompt.ends_with('\n') && c.prompt.starts_with("User: question number")));
+        let t = all.iter().find(|c| c.kind.name() == "tool").unwrap();
+        assert_eq!(t.want, "look");
+        let answer = &all[t.index + 1];
+        assert_eq!(answer.kind.name(), "answer");
+        assert_eq!(t.family_sha, answer.family_sha);
+        assert_ne!(t.case_sha, answer.case_sha);
     }
 
     #[test]
@@ -1854,6 +1953,22 @@ pub(crate) mod tests {
         for option in ["--limit", "--offset"] {
             let args = ["heldout", "--conversations", "unused.txt", option].map(str::to_owned);
             assert!(heldout(&args).unwrap_err().starts_with(option));
+        }
+        for option in ["--tokens", "--positions"] {
+            let args = ["heldout", "--conversations", "unused.txt", "--case-tsv", option].map(str::to_owned);
+            assert!(heldout(&args).unwrap_err().starts_with(option));
+        }
+        for option in ["--offset=60", "--possitions", "--case-tsv=1"] {
+            let args = ["heldout", "--conversations", "unused.txt", option].map(str::to_owned);
+            assert!(heldout(&args).unwrap_err().contains("unexpected argument"));
+        }
+        for option in ["--offset", "--limit", "--tokens", "--positions"] {
+            let args = ["heldout", "--conversations", "unused.txt", option, "1", option, "2"].map(str::to_owned);
+            assert!(heldout(&args).unwrap_err().contains("only be specified once"));
+        }
+        for option in ["--tokens", "--positions"] {
+            let args = ["heldout", "--conversations", "unused.txt", option, "0"].map(str::to_owned);
+            assert!(heldout(&args).unwrap_err().contains("positive token and position budgets"));
         }
     }
 

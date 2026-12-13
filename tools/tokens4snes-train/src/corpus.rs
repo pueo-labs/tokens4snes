@@ -6,6 +6,13 @@ use crate::flag;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
+#[path = "../../corpus_reader.rs"]
+mod corpus_reader;
+#[path = "../../reply_mask.rs"]
+mod reply_labels;
+pub(crate) use reply_labels::{decoded_target_offsets, reply_mask};
+pub use corpus_reader::CorpusSplit as Split;
+
 pub fn tokenizer(args: &[String]) -> Result<Tokenizer, String> {
     let path = PathBuf::from(flag(args, "--tokenizer").unwrap_or("models/tok512.bin".into()));
     let raw = std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
@@ -98,14 +105,6 @@ fn provenance(args: &[String]) -> Result<String, String> {
     ))
 }
 
-/// One split's documents: concatenated token IDs, each document BOS..EOS,
-/// plus the start offset of every document and its UTF-8 byte count.
-pub struct Split {
-    pub tokens: Vec<u16>,
-    pub starts: Vec<u64>,
-    pub bytes: Vec<u32>,
-}
-
 impl Split {
     fn new() -> Self {
         Self { tokens: Vec::new(), starts: Vec::new(), bytes: Vec::new() }
@@ -133,21 +132,35 @@ impl Split {
     }
 
     pub fn read(dir: &std::path::Path, name: &str) -> Result<Self, String> {
-        let raw = std::fs::read(dir.join(format!("{name}.tok"))).map_err(|e| format!("{name}.tok: {e}"))?;
-        let index = std::fs::read(dir.join(format!("{name}.idx"))).map_err(|e| format!("{name}.idx: {e}"))?;
-        let tokens = raw.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
-        let (mut starts, mut bytes) = (Vec::new(), Vec::new());
-        for rec in index.as_chunks::<12>().0 {
-            starts.push(u64::from_le_bytes(rec[..8].try_into().unwrap()));
-            bytes.push(u32::from_le_bytes(rec[8..].try_into().unwrap()));
+        let path = dir.join("manifest.tsv");
+        match std::fs::read(&path) {
+            Ok(manifest) => Self::read_with_manifest(dir, name, &manifest),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let (tokens, index) = read_split_files(dir, name)?;
+                let split = corpus_reader::read_split_bytes(name, &tokens, &index)?;
+                eprintln!("{}: unverified legacy {name} split (no manifest.tsv)", dir.display());
+                Ok(split)
+            }
+            Err(e) => Err(format!("read {}: {e}", path.display())),
         }
-        Ok(Self { tokens, starts, bytes })
     }
 
-    pub fn doc(&self, i: usize) -> &[u16] {
-        let end = self.starts.get(i + 1).map_or(self.tokens.len(), |&e| e as usize);
-        &self.tokens[self.starts[i] as usize..end]
+    /// Load the split with the exact manifest bytes recorded in the run identity.
+    pub fn read_with_manifest(dir: &std::path::Path, name: &str, manifest: &[u8]) -> Result<Self, String> {
+        let (tokens, index) = read_split_files(dir, name)?;
+        corpus_reader::read_verified_split(manifest, name, &tokens, &index, EXPECTED_SHA256)
     }
+}
+
+fn read_split_files(dir: &std::path::Path, name: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
+    if !matches!(name, "train" | "dev" | "test") {
+        return Err(format!("unknown corpus split {name:?}"));
+    }
+    let read = |suffix| {
+        let path = dir.join(format!("{name}.{suffix}"));
+        std::fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))
+    };
+    Ok((read("tok")?, read("idx")?))
 }
 
 /// Build a corpus from Cosmopedia parquet shards.

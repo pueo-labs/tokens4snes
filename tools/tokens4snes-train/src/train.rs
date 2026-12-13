@@ -10,11 +10,17 @@
 //! exports a cartridge-format checkpoint and saves resumable state.
 //!
 //! `--loss-on replies` scores only the model's own turns (see
-//! `assist::reply_mask`). The dev columns of the log still cover every
+//! `assist::reply_mask`). An explicit `--prompt-weight` includes prompt
+//! targets at the specified weight and masks runtime results. A batch with
+//! zero total weight fails before the optimizer runs in this explicit mode.
+//! The dev columns of the log still cover every
 //! token, so they compare with other runs; such a run appends two columns,
 //! `dev_reply_nats` and `dev_reply_bpb`, for the dev score on reply tokens
 //! alone, which is what it trains.
 
+mod objective;
+
+use crate::assist::TurnTarget;
 use crate::ckpt::{Checkpoint, Shape, TRAINABLE_FAMILIES, sha256_hex};
 use crate::corpus::Split;
 use crate::model::{self, Flat, IS_MATRIX, Params, Rope};
@@ -24,6 +30,7 @@ use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 use std::time::Instant;
 
 struct Config {
@@ -41,6 +48,7 @@ struct Config {
     eval_docs: usize,
     /// Score only the model's own turns (`--loss-on replies`).
     replies: bool,
+    prompt_weight: Option<f64>,
 }
 
 impl Config {
@@ -51,7 +59,8 @@ impl Config {
         );
         // The stock line is unchanged so that earlier runs still resume.
         let line = if self.shape == Shape::STOCK { line } else { format!("{line} shape={}", self.shape.label()) };
-        if self.replies { format!("{line} loss=replies") } else { line }
+        let line = if self.replies { format!("{line} loss=replies") } else { line };
+        if let Some(weight) = self.prompt_weight { format!("{line} prompt_weight={weight}") } else { line }
     }
 
     fn lr_at(&self, step: usize) -> f64 {
@@ -89,17 +98,26 @@ impl Rng {
 
 /// Document-aligned windows: (doc, start, len). Windows of at most `seq`
 /// tokens overlap by one so every transition is scored exactly once.
-fn windows(split: &Split, seq: usize, docs: usize) -> Vec<(u32, u32, u16)> {
+fn add_window_count(count: usize, added: usize) -> Result<usize, String> {
+    count.checked_add(added)
+        .filter(|&total| u32::try_from(total).is_ok())
+        .ok_or_else(|| "corpus exceeds the u32 window index limit".into())
+}
+
+fn windows(split: &Split, seq: usize, docs: usize) -> Result<Vec<(u32, u32, u16)>, String> {
+    let docs = split.starts.len().min(docs);
+    let count = (0..docs).try_fold(0usize, |count, d| {
+        add_window_count(count, (split.doc(d).len() - 1).div_ceil(seq - 1))
+    })?;
     let mut out = Vec::new();
-    for d in 0..split.starts.len().min(docs) {
+    out.try_reserve_exact(count).map_err(|e| format!("reserve corpus windows: {e}"))?;
+    for d in 0..docs {
         let n = split.doc(d).len();
-        let mut s = 0;
-        while s + 1 < n {
+        for s in (0..n - 1).step_by(seq - 1) {
             out.push((d as u32, s as u32, (n - s).min(seq) as u16));
-            s += seq - 1;
         }
     }
-    out
+    Ok(out)
 }
 
 /// UTF-8 bytes each target token adds to decoded text, as the CLI's
@@ -281,9 +299,28 @@ fn split_mask(split: &Split, vocab: &[Vec<u8>]) -> Vec<bool> {
     mask
 }
 
+enum TrainMask {
+    Legacy(Vec<bool>),
+    PromptWeighted(Vec<TurnTarget>, f64),
+}
+
+impl TrainMask {
+    fn new(split: &Split, vocab: &[Vec<u8>], config: &Config) -> Option<Self> {
+        if let Some(weight) = config.prompt_weight {
+            let mut targets = Vec::with_capacity(split.tokens.len());
+            for d in 0..split.starts.len() {
+                targets.extend(crate::assist::turn_targets(split.doc(d), vocab));
+            }
+            Some(Self::PromptWeighted(targets, weight))
+        } else {
+            config.replies.then(|| Self::Legacy(split_mask(split, vocab)))
+        }
+    }
+}
+
 /// The scored flags of one window's targets: target p + 1 of a window that
 /// starts at token s of its document is token s + p + 1 of that document.
-fn window_flags<'a>(mask: &'a [bool], split: &Split, win: (u32, u32, u16)) -> &'a [bool] {
+fn window_flags<'a, T>(mask: &'a [T], split: &Split, win: (u32, u32, u16)) -> &'a [T] {
     let (d, s, l) = win;
     let g = split.starts[d as usize] as usize + s as usize;
     &mask[g + 1..g + l as usize]
@@ -298,6 +335,13 @@ struct Scored {
 }
 
 impl Scored {
+    fn validate(&self, label: &str) -> Result<(), String> {
+        if self.count == 0 || self.bytes == 0 || !self.nats.is_finite() {
+            return Err(format!("{label} dev score needs scored tokens, decoded bytes and finite loss"));
+        }
+        Ok(())
+    }
+
     fn nats_per_token(&self) -> f64 {
         self.nats / self.count as f64
     }
@@ -400,12 +444,84 @@ fn template(args: &[String], init: &str) -> Result<Checkpoint, String> {
     }
 }
 
-pub fn run(args: &[String]) -> Result<String, String> {
-    let backend = flag(args, "--backend").unwrap_or(crate::default_backend().into());
-    let dev = device(&backend)?;
-    let num = |name: &str, default: f64| -> Result<f64, String> {
-        flag(args, name).map_or(Ok(default), |v| v.parse().map_err(|_| format!("invalid {name}")))
+fn replies_requested(args: &[String]) -> Result<bool, String> {
+    match flag(args, "--loss-on").as_deref() {
+        None | Some("all") => Ok(false),
+        Some("replies") => Ok(true),
+        Some(other) => Err(format!("--loss-on {other}: expected all or replies")),
+    }
+}
+
+fn numeric_option<T: FromStr>(args: &[String], name: &str) -> Result<Option<T>, String> {
+    let mut index = None;
+    for (i, arg) in args.iter().enumerate() {
+        if arg == name {
+            if index.replace(i).is_some() {
+                return Err(format!("specify {name} only once"));
+            }
+        } else if arg.strip_prefix(name).is_some_and(|suffix| suffix.starts_with('=')) {
+            return Err(format!("use {name} VALUE"));
+        }
+    }
+    index.map(|i| {
+        args.get(i + 1).and_then(|arg| arg.parse().ok()).ok_or_else(|| format!("invalid {name}"))
+    }).transpose()
+}
+
+struct TrainNumbers {
+    seed: u64,
+    steps: usize,
+    batch: usize,
+    seq: usize,
+    lr: f64,
+    wd: f64,
+    eval_every: usize,
+    eval_docs: usize,
+    pause: Option<usize>,
+}
+
+fn train_numbers(args: &[String]) -> Result<TrainNumbers, String> {
+    let positive = |name: &str, default: usize| -> Result<usize, String> {
+        let value = numeric_option(args, name)?.unwrap_or(default);
+        if value == 0 {
+            return Err(format!("{name} must be at least 1"));
+        }
+        Ok(value)
     };
+    let steps = positive("--steps", 10_000)?;
+    if i32::try_from(steps).is_err() {
+        return Err(format!("--steps must be at most {} for AdamW bias correction", i32::MAX));
+    }
+    let (seq, eval_docs) = window_limits(args, 2000)?;
+    let lr: f64 = numeric_option(args, "--lr")?.unwrap_or(0.001);
+    if !lr.is_finite() || lr <= 0.0 {
+        return Err("--lr must be finite and positive".into());
+    }
+    let wd: f64 = numeric_option(args, "--wd")?.unwrap_or(0.01);
+    if !wd.is_finite() || wd < 0.0 {
+        return Err("--wd must be finite and nonnegative".into());
+    }
+    let pause = numeric_option(args, "--pause-after")?;
+    if pause.is_some_and(|step| step > steps) {
+        return Err("--pause-after cannot exceed --steps".into());
+    }
+    Ok(TrainNumbers {
+        seed: numeric_option(args, "--seed")?.unwrap_or(1),
+        steps,
+        batch: positive("--batch", 256)?,
+        seq,
+        lr,
+        wd,
+        eval_every: positive("--eval-every", 1000)?,
+        eval_docs,
+        pause,
+    })
+}
+
+pub fn run(args: &[String]) -> Result<String, String> {
+    let replies = replies_requested(args)?;
+    let prompt_weight = objective::prompt_weight(args, replies)?;
+    let numbers = train_numbers(args)?;
     let corpus = PathBuf::from(flag(args, "--corpus").ok_or("missing --corpus directory")?);
     let manifest = std::fs::read(corpus.join("manifest.tsv")).map_err(|e| format!("corpus manifest: {e}"))?;
     let init = flag(args, "--init").unwrap_or("scratch".into());
@@ -416,19 +532,16 @@ pub fn run(args: &[String]) -> Result<String, String> {
         corpus,
         init,
         shape,
-        seed: num("--seed", 1.0)? as u64,
-        steps: num("--steps", 10_000.0)? as usize,
-        batch: num("--batch", 256.0)? as usize,
-        seq: num("--seq", 256.0)? as usize,
-        lr: num("--lr", 0.001)?,
-        wd: num("--wd", 0.01)?,
-        eval_every: num("--eval-every", 1000.0)? as usize,
-        eval_docs: num("--eval-docs", 2000.0)? as usize,
-        replies: match flag(args, "--loss-on").as_deref() {
-            None | Some("all") => false,
-            Some("replies") => true,
-            Some(other) => return Err(format!("--loss-on {other}: expected all or replies")),
-        },
+        seed: numbers.seed,
+        steps: numbers.steps,
+        batch: numbers.batch,
+        seq: numbers.seq,
+        lr: numbers.lr,
+        wd: numbers.wd,
+        eval_every: numbers.eval_every,
+        eval_docs: numbers.eval_docs,
+        replies,
+        prompt_weight,
     };
     if !(2..=shape.context).contains(&config.seq) {
         return Err(format!("--seq must be 2 to {} (the model context)", shape.context));
@@ -439,16 +552,22 @@ pub fn run(args: &[String]) -> Result<String, String> {
     let _run_lock = lock_run(&run_dir)?;
     let state_path = run_dir.join("state.t4s");
     let tok = crate::corpus::tokenizer(args)?;
-    let train = Split::read(&config.corpus, "train")?;
-    let dev_split = Split::read(&config.corpus, "dev")?;
-    let train_w = windows(&train, config.seq, usize::MAX);
-    // Per target token: scored or not. Without --loss-on replies every target counts.
-    let scored_mask: Option<Vec<bool>> = config.replies.then(|| split_mask(&train, &tok.vocab));
-    let dev_mask: Option<Vec<bool>> = config.replies.then(|| split_mask(&dev_split, &tok.vocab));
-    let dev_w = windows(&dev_split, config.seq, config.eval_docs);
+    let train = Split::read_with_manifest(&config.corpus, "train", &manifest)?;
+    let dev_split = Split::read_with_manifest(&config.corpus, "dev", &manifest)?;
+    let train_w = windows(&train, config.seq, usize::MAX)?;
+    let dev_w = windows(&dev_split, config.seq, config.eval_docs)?;
     if train_w.is_empty() || dev_w.is_empty() {
         return Err("empty corpus split".into());
     }
+    let per_epoch = train_w.len() / config.batch;
+    if per_epoch == 0 {
+        return Err("batch larger than the training windows".into());
+    }
+    // Per target token: scored or not. Without --loss-on replies every target counts.
+    let scored_mask = TrainMask::new(&train, &tok.vocab, &config);
+    let dev_mask: Option<Vec<bool>> = config.replies.then(|| split_mask(&dev_split, &tok.vocab));
+    let backend = flag(args, "--backend").unwrap_or(crate::default_backend().into());
+    let dev = device(&backend)?;
     let mut state = if state_path.exists() {
         let state = load_state(&state_path, &line, &shape)?;
         if state.step > 0 && (state.step == config.steps || state.step.checked_rem(config.eval_every) == Some(0)) {
@@ -489,10 +608,6 @@ pub fn run(args: &[String]) -> Result<String, String> {
         }
         order
     };
-    let per_epoch = train_w.len() / config.batch;
-    if per_epoch == 0 {
-        return Err("batch larger than the training windows".into());
-    }
     let mut epoch = state.step / per_epoch;
     let mut order = order_for(epoch);
     let (mut acc_loss, mut acc_steps, mut seen) = (0.0, 0usize, 0usize);
@@ -500,7 +615,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
     let mut window_tokens = 0usize;
     let mut summary = String::new();
     // --pause-after N stops after update N and saves resumable state.
-    let pause = flag(args, "--pause-after").and_then(|v| v.parse::<usize>().ok());
+    let pause = numbers.pause;
     while state.step < config.steps {
         if pause == Some(state.step) {
             state.params = model::download(&flat);
@@ -529,13 +644,18 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 let refs: Vec<(&[usize], usize)> = rows.iter().map(|r| (r.as_slice(), 1)).collect();
                 batch(&refs, 1.0 / scored as f32, &dev)
             }
-            Some(mask) => {
+            Some(TrainMask::Legacy(mask)) => {
                 // Target p + 1 of a window starting at s is token s + p + 1 of its document.
                 let flags: Vec<&[bool]> =
                     order[at..at + config.batch].iter().map(|&w| window_flags(mask, &train, train_w[w as usize])).collect();
                 let replies = flags.iter().map(|f| f.iter().filter(|&&x| x).count()).sum::<usize>().max(1);
                 let refs: Vec<(&[usize], &[bool])> = rows.iter().map(Vec::as_slice).zip(flags).collect();
                 crate::batch_masked(&refs, 1.0 / replies as f32, &dev)
+            }
+            Some(TrainMask::PromptWeighted(mask, weight)) => {
+                let flags = order[at..at + config.batch].iter().map(|&w| window_flags(mask, &train, train_w[w as usize]));
+                let refs: Vec<_> = rows.iter().map(Vec::as_slice).zip(flags).collect();
+                objective::weighted_batch(&refs, *weight, &dev).map_err(|e| format!("update {}: {e}", step + 1))?
             }
         };
         let loss = crate::loss_of(&flat, shape, &b, &rope);
@@ -583,6 +703,10 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 config.seq,
                 &dev,
             );
+            all.validate("all-token")?;
+            if let Some(reply) = replies {
+                reply.validate("reply-only")?;
+            }
             let secs = clock.elapsed().as_secs_f64();
             let rate = window_tokens as f64 / secs;
             state.params = model::download(&flat);
@@ -634,26 +758,28 @@ fn log_header(replies: bool) -> String {
 /// any checkpoints on one corpus, the same metric `train` logs, so a parent
 /// and its students compare on identical windows. With `--loss-on replies`
 /// each line also gives the score on reply tokens alone (the model's own
-/// turns), the metric a reply-only run trains. Float only: the integer path
+/// turns), independent of the prompt weight used in training. Float only: the integer path
 /// is judged by `tokens4snes-cli` and the emulator replay.
 pub fn score(args: &[String]) -> Result<String, String> {
+    if objective::has_prompt_weight(args) {
+        return Err("--prompt-weight is a train option; score reports unweighted dev metrics".into());
+    }
+    let replies = replies_requested(args)?;
+    let (seq, docs) = window_limits(args, usize::MAX)?;
     let backend = flag(args, "--backend").unwrap_or(crate::default_backend().into());
     let dev = device(&backend)?;
     let corpus = PathBuf::from(flag(args, "--corpus").ok_or("missing --corpus directory")?);
-    let seq: usize = flag(args, "--seq").and_then(|v| v.parse().ok()).unwrap_or(256);
-    let docs: usize = flag(args, "--eval-docs").and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
     let models: Vec<&String> = args.iter().skip_while(|a| *a != "--models").skip(1).take_while(|a| !a.starts_with("--")).collect();
     if models.is_empty() {
         return Err("--models <checkpoint>... is required".into());
     }
     let tok = crate::corpus::tokenizer(args)?;
     let dev_split = Split::read(&corpus, "dev")?;
-    let wins = windows(&dev_split, seq, docs);
-    let mask = match flag(args, "--loss-on").as_deref() {
-        None | Some("all") => None,
-        Some("replies") => Some(split_mask(&dev_split, &tok.vocab)),
-        Some(other) => return Err(format!("--loss-on {other}: expected all or replies")),
-    };
+    let wins = windows(&dev_split, seq, docs)?;
+    if wins.is_empty() {
+        return Err("no dev windows to score".into());
+    }
+    let mask = replies.then(|| split_mask(&dev_split, &tok.vocab));
     let mut out = format!("corpus {} dev windows {} seq {seq} backend {backend}\n", corpus.display(), wins.len());
     for path in models {
         let raw = std::fs::read(path).map_err(|e| format!("read {path}: {e}"))?;
@@ -665,9 +791,11 @@ pub fn score(args: &[String]) -> Result<String, String> {
         let flat = model::upload(&ckpt.families(), &dev).into_iter().map(|t| t.require_grad()).collect::<Vec<_>>();
         let (all, replies) =
             evaluate(&flat, ckpt.shape, &dev_split, &wins, mask.as_deref(), &tok.vocab, 64, seq, &dev);
+        all.validate("all-token")?;
         write!(out, "{path}\tsha256 {sha}\tnats/token {:.5}\tfloat BPB {:.5}", all.nats_per_token(), all.bits_per_byte())
             .unwrap();
         if let Some(r) = replies {
+            r.validate("reply-only")?;
             write!(
                 out,
                 "\treply tokens {}\treply nats/token {:.5}\treply float BPB {:.5}",
@@ -680,6 +808,18 @@ pub fn score(args: &[String]) -> Result<String, String> {
         out.push('\n');
     }
     Ok(out)
+}
+
+fn window_limits(args: &[String], default_docs: usize) -> Result<(usize, usize), String> {
+    let seq = numeric_option(args, "--seq")?.unwrap_or(256);
+    if !(2..=usize::from(u16::MAX)).contains(&seq) {
+        return Err(format!("--seq must be 2 to {}", u16::MAX));
+    }
+    let docs = numeric_option(args, "--eval-docs")?.unwrap_or(default_docs);
+    if docs == 0 {
+        return Err("--eval-docs must be at least 1".into());
+    }
+    Ok((seq, docs))
 }
 
 #[cfg(test)]
@@ -806,12 +946,17 @@ mod tests {
             eval_every: 20,
             eval_docs: 2000,
             replies: false,
+            prompt_weight: None,
         };
         assert!(!c.line().contains("shape=") && !c.line().contains("loss="));
         c.shape = Shape::parse("128,344,6,8,2", 512).unwrap();
         assert!(c.line().ends_with(" shape=128,344,6,8,2,512,512"));
         c.replies = true;
         assert!(c.line().ends_with(" shape=128,344,6,8,2,512,512 loss=replies"));
+        c.prompt_weight = Some(0.0);
+        assert!(c.line().ends_with(" loss=replies prompt_weight=0"));
+        c.prompt_weight = Some(0.3);
+        assert!(c.line().ends_with(" loss=replies prompt_weight=0.3"));
     }
 
     /// The first nine log columns never change; a reply-only run appends two.
@@ -820,6 +965,96 @@ mod tests {
         let base = "step\tlr\ttrain_nats\tdev_nats\tdev_bpb\ttokens\tseconds\ttokens_per_s\tcheckpoint";
         assert_eq!(log_header(false), base);
         assert_eq!(log_header(true), format!("{base}\tdev_reply_nats\tdev_reply_bpb"));
+    }
+
+    #[test]
+    fn weighted_targets_keep_runtime_results_out_across_windows() {
+        use TurnTarget::{Masked, Prompt, Reply};
+        let vocab: Vec<Vec<u8>> = [
+            b"".as_slice(),
+            b"",
+            b"",
+            b" System: Brief\n",
+            b"User: Price?\n",
+            b"Call: price()\n",
+            b"Result: 5\n",
+            b"runtime continuation\n",
+            b"Bot: Five.",
+            b"Call: crossing()\nResult: hidden\n",
+        ]
+        .iter()
+        .map(|piece| piece.to_vec())
+        .collect();
+        let tokens = vec![1, 3, 4, 5, 6, 7, 8, 2, 1, 4, 9, 8, 2];
+        let split = Split { tokens, starts: vec![0, 8], bytes: vec![0, 0] };
+        let roles: Vec<_> = (0..2).flat_map(|d| crate::assist::turn_targets(split.doc(d), &vocab)).collect();
+        assert_eq!(roles, [Masked, Prompt, Prompt, Reply, Masked, Masked, Reply, Reply, Masked, Prompt, Masked, Reply, Reply]);
+        let scored: Vec<_> = windows(&split, 3, 2).unwrap().iter().flat_map(|&w| window_flags(&roles, &split, w)).copied().collect();
+        assert_eq!(scored, [Prompt, Prompt, Reply, Masked, Masked, Reply, Reply, Prompt, Masked, Reply, Reply]);
+        assert_eq!(crate::assist::turn_targets(&[1, 6, 7, 2], &vocab), [Masked; 4]);
+        assert_eq!(window_size(&vocab, split.doc(0), None).0, 7);
+        let dev = split_mask(&split, &vocab);
+        assert_eq!(window_size(&vocab, split.doc(0), Some(window_flags(&dev, &split, (0, 0, 8)))).0, 3);
+    }
+
+    #[test]
+    fn score_rejects_invalid_windows_and_undefined_dev_metrics() {
+        assert_eq!(window_limits(&args(&["score"]), usize::MAX).unwrap(), (256, usize::MAX));
+        assert_eq!(window_limits(&args(&["score", "--seq", "2", "--eval-docs", "1"]), usize::MAX).unwrap(), (2, 1));
+        for flags in [&["--seq", "0"][..], &["--seq", "1"], &["--seq", "65536"], &["--seq"], &["--eval-docs", "0"], &["--eval-docs", "bad"]] {
+            assert!(window_limits(&args(flags), usize::MAX).is_err(), "{flags:?}");
+        }
+        assert!(score(&args(&["score", "--prompt-weight", "0.3"])).unwrap_err().contains("train option"));
+        assert!(Scored::default().validate("all-token").is_err());
+        assert!(Scored { nats: 1.0, count: 1, bytes: 0 }.validate("reply-only").is_err());
+        assert!(Scored { nats: f64::NAN, count: 1, bytes: 1 }.validate("all-token").is_err());
+        assert!(Scored { nats: 1.0, count: 1, bytes: 1 }.validate("reply-only").is_ok());
+    }
+
+    #[test]
+    fn train_validates_numbers_before_opening_corpus() {
+        for (name, value) in [
+            ("--seed", "1.5"),
+            ("--seed", "-1"),
+            ("--seed", "18446744073709551616"),
+            ("--steps", "0"),
+            ("--steps", "1.5"),
+            ("--steps", "2147483648"),
+            ("--batch", "0"),
+            ("--seq", "1"),
+            ("--seq", "65536"),
+            ("--lr", "NaN"),
+            ("--lr", "inf"),
+            ("--lr", "0"),
+            ("--wd", "-0.1"),
+            ("--wd", "inf"),
+            ("--eval-every", "0"),
+            ("--eval-docs", "0"),
+            ("--pause-after", "10001"),
+        ] {
+            let error = run(&args(&["train", name, value])).unwrap_err();
+            assert!(error.contains(name), "{name} {value}: {error}");
+        }
+        for flags in [&["--steps"][..], &["--steps=3"], &["--steps", "1", "--steps", "2"]] {
+            assert!(run(&args(flags)).unwrap_err().contains("--steps"), "{flags:?}");
+        }
+        let numbers = train_numbers(&args(&[
+            "--seed", "18446744073709551615", "--seq", "65535", "--steps", "2147483647",
+            "--pause-after", "0", "--wd", "0",
+        ])).unwrap();
+        assert_eq!(numbers.seed, u64::MAX);
+        assert_eq!(numbers.seq, usize::from(u16::MAX));
+        assert_eq!(numbers.steps, i32::MAX as usize);
+        assert_eq!(numbers.pause, Some(0));
+        assert_eq!(numbers.wd, 0.0);
+    }
+
+    #[test]
+    fn window_count_fits_shuffle_index() {
+        let max = u32::MAX as usize;
+        assert_eq!(add_window_count(max - 1, 1), Ok(max));
+        assert!(add_window_count(max, 1).is_err());
+        assert!(add_window_count(usize::MAX, 1).is_err());
     }
 
     /// Review item 8: the whole reply-only path without a model file or a
@@ -846,7 +1081,7 @@ mod tests {
         let mask = split_mask(&split, &tok.vocab);
         assert_eq!(mask.len(), split.tokens.len());
         for seq in [5, 16, 64] {
-            let wins = windows(&split, seq, usize::MAX);
+            let wins = windows(&split, seq, usize::MAX).unwrap();
             // Per token of the split: how many times it was a scored target.
             let mut times = vec![0u32; split.tokens.len()];
             for chunk in wins.chunks(3) {
