@@ -13,6 +13,7 @@ mod g2p;
 mod judge;
 mod model;
 mod planner;
+mod queue;
 mod teach;
 mod tok;
 mod train;
@@ -322,32 +323,9 @@ pub(crate) fn write_new(path: &str, bytes: &[u8]) -> Result<(), String> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
-        Some("check") => check(&args),
-        Some("smoke") => smoke(&args),
-        Some("sample") => sample(&args),
-        Some("score") => train::score(&args),
-        Some("bench") => bench(&args),
-        Some("warmup-tsv") => corpus::warmup_tsv(&args),
-        Some("inspect") => corpus::inspect(&args),
-        Some("corpus") => corpus::build(&args),
-        Some("stats") => corpus::stats(&args),
-        Some("train") => train::run(&args),
-        Some("teach") => teach::run(&args),
-        Some("specs") => teach::specs(&args),
-        Some("teach-export") => teach::export(&args),
-        Some("assist-export") => assist::export(&args),
-        Some("probe") => assist::probe(&args),
-        Some("heldout") => assist::heldout(&args),
-        Some("assist-teach") => assist::teach(&args),
-        Some("text-export") => assist::text_export(&args),
-        Some("planner") => planner::run(&args),
-        Some("g2p") => g2p::run(&args),
-        Some("judge") => judge::run(&args),
-        Some("judge-report") => judge::report(&args),
-        Some("decide") => decide::run(&args),
-        Some("tok-train") => bpe::train(&args),
-        Some("tok-eval") => bpe::eval(&args),
-        _ => Err("usage: tokens4snes-train check|smoke|bench|decide|tok-train|tok-eval [--backend cuda|cpu] [--parent models/stories260K.bin] [--out file]".into()),
+        Some("queue") => queue::run(&args[1..]),
+        Some("__queue-worker") => queue::worker(&args[1..]),
+        _ => dispatch(&args),
     };
     match result {
         Ok(msg) => println!("{msg}"),
@@ -355,6 +333,37 @@ fn main() {
             eprintln!("{msg}");
             std::process::exit(1);
         }
+    }
+}
+
+fn dispatch(args: &[String]) -> Result<String, String> {
+    match args.first().map(String::as_str) {
+        Some("check") => check(args),
+        Some("smoke") => smoke(args),
+        Some("sample") => sample(args),
+        Some("score") => train::score(args),
+        Some("bench") => bench(args),
+        Some("warmup-tsv") => corpus::warmup_tsv(args),
+        Some("inspect") => corpus::inspect(args),
+        Some("corpus") => corpus::build(args),
+        Some("stats") => corpus::stats(args),
+        Some("train") => train::run(args),
+        Some("teach") => teach::run(args),
+        Some("specs") => teach::specs(args),
+        Some("teach-export") => teach::export(args),
+        Some("assist-export") => assist::export(args),
+        Some("probe") => assist::probe(args),
+        Some("heldout") => assist::heldout(args),
+        Some("assist-teach") => assist::teach(args),
+        Some("text-export") => assist::text_export(args),
+        Some("planner") => planner::run(args),
+        Some("g2p") => g2p::run(args),
+        Some("judge") => judge::run(args),
+        Some("judge-report") => judge::report(args),
+        Some("decide") => decide::run(args),
+        Some("tok-train") => bpe::train(args),
+        Some("tok-eval") => bpe::eval(args),
+        _ => Err("usage: tokens4snes-train check|smoke|bench|decide|tok-train|tok-eval|queue [--backend cuda|cpu] [--parent models/stories260K.bin] [--out file]".into()),
     }
 }
 
