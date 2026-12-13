@@ -52,8 +52,10 @@ The assistant verbs (`text-export`, `assist-export`, `assist-teach`, `probe`, `h
 | `tokens4snes-train sample` | Float sampling for reading only | `--model`, `--prompt`, `--tokens`, `--temperature`, `--seed`, `--count` | text |
 | `tokens4snes-train probe` | Greedy float decode on `test/assist/probes.tsv`, stopped where the runtime would stop | `--models`, `--probes`, `--tokens` (120), `--positions` (256, the cartridge cache), `--show`, `--backend` | form and pass counts per kind |
 | `tokens4snes-train heldout` | Float benchmark on the eligible export's test bucket | `--conversations`, `--models`, `--limit` (600), `--offset` (0), `--tsv` or `--case-tsv`, `--tokens` (120), `--positions` (256), `--backend` | Aggregate scores or one digest-pinned row per case |
-| `tokens4snes-train heldout-compare` | Pair two case TSV files and resample families within each stratum | `--baseline`, `--candidate`, optional `--cases`, `--seed` (1), `--resamples` (2000) | Case and family counts, absolute scores and paired deltas with 95% intervals |
+| `tokens4snes-train heldout-compare` | Pair two case TSV files and resample families within each stratum | `--baseline`, `--candidate`, optional `--compare-decoders`, `--cases`, `--seed` (1), `--resamples` (2000) | Case and family counts, absolute scores and paired deltas with 95% intervals |
 | `tokens4snes-cli eval-int` | Host float and int8 teacher forcing, same trainer dev windows | `--corpus DIR`, `--model`, `--model-sha256`, `--seq`, `--offset-docs`, `--eval-docs`, `--loss-on replies`, `--threads`, `--rounding`, `--fraction-bits` | BPB, gap, top-1 agreement, KL, intervals, partial-sum bounds, KV payload, clamps |
+| `tokens4snes-cli probe-int` | Incremental greedy integer replies to fixed probes | `--model`, `--model-sha256`, `--probes`, `--tokens`, `--positions`, `--rounding`, `--fraction-bits`, `--show` | Form, lexical pass, optional IDs and stop reasons |
+| `tokens4snes-cli heldout-int` | Integer replies to the same held-out cases as the trainer | Same model and decoder flags, `--conversations`, `--offset`, `--limit`, `--case-tsv` or `--show` | Stratum scores or compatible case TSV |
 | `tokens4snes-train tok-train`, `tok-eval` | Train a 512-piece BPE in the tok512 layout; bytes per token on the test bucket | train: `--input`, `--out`, `--coverage`, `--max-bytes`, `--vocab` (512 only); eval: `--tokenizer`, `--input` | tokenizer file, slot report, table |
 | `tokens4snes-train planner`, `g2p`, `decide` | Host experiments for the picture planner (#73), the speech front end (#77) and decision models (#78) | see each module header | Markdown reports |
 | `tokens4snes-cli eval` | Float and integer bits per byte, rows quantized as the cartridge does; stock shape only | `--corpus`, `--model`, `--model-sha256` | float BPB, integer BPB |
@@ -72,7 +74,7 @@ Strong today (tools 5):
 
 Missing, in order of damage to final console quality (tools 5):
 
-1. **No native parity for the larger students.** Host int8 scoring now covers the two tied tok512 shapes. Integer generation, a frozen package and native replay are open.
+1. **No native parity for the larger students.** Host int8 scoring and greedy generation cover the two tied tok512 shapes. A frozen package and native replay remain open.
 2. **No quantization in the training loop.** No fake-quant, no ternary path, and post-hoc int8 error is not measured during training.
 3. **No distillation loss.**
 4. **Only the llama2.c transformer.** The recurrent core, untied head, n-gram tables and routed experts that the designs call for are not in the trainer.
@@ -94,7 +96,7 @@ Effort: S is up to 2 days, M up to 1 week, L 2 weeks or more (tools 7). Rank is 
 | 6 | Memory-mapped corpus, mapped window table, bitset reply mask, Feistel order | About 15 GB to near zero resident per run; makes the queue and any rented box practical | S | none | Identical batches step for step against today's loader; resident memory measured | #126 |
 | 7 | Run manifest (`run.json`), model card generator, `runs` results table | Every promotion needs traceable receipts; trainer half of #104 | S | #104 fields, #88 digests | Manifest round-trips; table reproduces `log.tsv`; CI test on a tiny CPU run | #127 |
 | 8 | WSD schedule, `--decay-from` cooldown branches, mixture schedule for the cooldown, `L(D)` fit with Huber loss and bootstrap | One trunk serves many budgets and gives the data-scaling curve; pre 2 | S | 7 | PRE-E1 | #128 |
-| 9 | Integer `heldout` and `probe` with a KV cache on the CPU | Measures what the cartridge will say; removes the quadratic float decode | S | 1 | Stock-shape generations equal `console-bench` token IDs for the same prompt | #121 |
+| 9 | Host `heldout-int` and `probe-int` use an incremental KV cache | One forward pass per consumed token. Validate against native IDs before promotion. | S | 1 | Legacy stock-shape generations equal `console-bench` token IDs for the same prompt | #121 |
 | 10 | Prompt-token loss weight (`--loss-on` with a weight), counterfactual and distractor `Result:` generator | Needed for POST-E1 and POST-E3 | S | none (reply-only loss is on main) | Unit tests on the mask; POST-E1 | #142 |
 | 11 | Recurrent ternary family in `model.rs`: token-shift gated recurrence, untied head, optional Canon taps, gated-delta recall head, STEM and n-gram tables | The design default for every custom language model | L | 1, 2; lock-in waits on #87 | QA-E1 to QA-E5 | #130 |
 | 12 | MoE FFN: family routing from labels, hash and learned member routers, balance and flip-rate receipts | Decides the flagship shape; agent 2.6 | L | 11 for the final model; X1 and X2 can use the llama shape | X1, X2 | #131 |
@@ -244,7 +246,7 @@ Run in this order and stop at the first stage that does not beat its control (po
 - **Today.** Float training, then post-hoc int8 through the converter, for the stock shape only. `tokens4snes-cli eval` reports the float and integer scores side by side.
 - **Planned contract (rank 2; quant 1.2).** The training forward pass is the integer graph:
   1. One integer graph, two executors: the Rust integer reference and the trainer's fake-quant forward.
-  2. Every matmul operand integer-valued and every accumulator below 2^24, so the GPU forward is exact, not approximate.
+  2. Bound the absolute sum of integer products in each FP32 reduction by 2^24, including every possible partial sum. Prove the narrower cartridge accumulator separately. Check the actual GPU implementation against integer traces, including rounding ties and clamps.
   3. Round half up on the magnitude, as the cartridge does. Ties-to-even only where the offline converter uses it.
   4. Static power-of-two activation scales, learned on the log2 scale and frozen for the last 10% to 20% of steps.
   5. Sigmoid, SiLU and exp as the same tables the ROM holds.
@@ -272,7 +274,23 @@ tokens4snes-cli eval-int --corpus corpora/assist --model student.bin --model-sha
   --rounding single --fraction-bits 6,6,9
 ```
 
-Compare `11,11,11` with the [calibration candidates](assistant.md#integer-calibration) using identical documents. The 95% intervals use 2,000 paired resamples with replacement, recomputing pooled ratios. Legacy indexes omit family IDs, so correlated documents can make them too narrow. Integer generation and native parity remain open (#121). Stock `eval` uses its own pinned excerpts and EOS convention.
+Compare `11,11,11` with the [calibration candidates](assistant.md#integer-calibration) using identical documents. The 95% intervals use 2,000 paired resamples with replacement, recomputing pooled ratios. Legacy indexes omit family IDs, so correlated documents can make them too narrow. Larger-model native parity remains open (#121). Stock `eval` uses its own pinned excerpts and EOS convention.
+
+**Measure generated replies separately.** Run one model at a time after training. Freeze the cases and configuration before using any held-out split. These examples use the 3.5M calibration candidate. For the current stock cartridge use `--rounding legacy --fraction-bits 11,11,11`. Both integer commands require a matching SHA-256 and the pinned tokenizer. Keep model outputs and case files in the training workspace.
+
+```sh
+tokens4snes-cli probe-int --model student.bin --model-sha256 "$SHA" \
+  --rounding single --fraction-bits 6,6,9 --tokens 120 --positions 256 --show
+tokens4snes-cli heldout-int --model student.bin --model-sha256 "$SHA" \
+  --conversations eligible.txt --rounding single --fraction-bits 6,6,9 \
+  --tokens 120 --positions 256 --offset 0 --limit 600 --case-tsv > integer.tsv
+tokens4snes-train heldout --models student.bin --conversations eligible.txt \
+  --backend cpu --tokens 120 --positions 256 --offset 0 --limit 600 --case-tsv > float.tsv
+tokens4snes-train heldout-compare --compare-decoders --baseline float.tsv \
+  --candidate integer.tsv --cases 600 --seed 1
+```
+
+With `--compare-decoders`, the model digest must match and the decoder labels must differ. The example compares floating-point CPU generation with `int8-single-6-6-9`. Use the same mode for two integer formats on the same weights. To compare checkpoints, omit that flag and hold the decoder fixed. The default comparison rejects mixed decoders. Keep TSV output separate from JSON and verbose traces. The CLI caps probe files at 4 MiB, eligible exports at 256 MiB and each prompt at 16 KiB. A larger record fails the run. The position budget is at most 256 including BOS, further limited by checkpoint context. A prompt that fills this budget produces no reply and stays in the denominator.
 
 For the float behavior comparison, use one checkpoint per invocation of `heldout --case-tsv`. Join successive 60-case shards for each checkpoint separately. Repeated headers are accepted. Use the same eligible export, backend, token and position limits. For an explicitly selected prefix, pass its exact length as `--cases N`. Omitting it requires the whole population.
 
@@ -280,7 +298,7 @@ For the float behavior comparison, use one checkpoint per invocation of `heldout
 tokens4snes-train heldout-compare --baseline control.tsv --candidate student.tsv --cases 600 --seed 1
 ```
 
-The comparator checks case and family IDs, settings, population, missing rows, duplicates and contradictory same-model results. It resamples entire observed families within each stratum and pools the case-weighted delta. A single family gets no interval. A zero-width interval for identical observed outcomes cannot establish zero population risk. Tool scores match lexical prefixes and can count malformed calls. Measure arguments and state changes separately (#139).
+The comparator checks case and family IDs, settings, population, missing rows, duplicates and contradictory results for identical model and decoder. It resamples entire observed families within each stratum and pools the case-weighted delta. A single family gets no interval. A zero-width interval for identical observed outcomes cannot establish zero population risk. Tool scores match lexical prefixes and can count malformed calls. Measure arguments and state changes separately (#139).
 - **Rules.** Dev split only while refining. The sealed set runs once per candidate, with its digest, the named baseline on the same set and thresholds fixed beforehand. Paired bootstrap for scores, Wilson intervals for rates, exact McNemar for paired binary outcomes (spec 5). Report a risk and coverage curve for abstention, never one accuracy (agent 5.4).
 - **Judges.** A local judge may rank data and open chat only after POST-E6: kappa at least 0.6 against owner labels, swap consistency at least 90%, dummy-answer acceptance under 5%, self-preference gap under 5 points. Teacher and judge are both Qwen-family today, so self-preference is a live risk (post 5.5). Prefer reference "contains" checks where a reference exists.
 - **Move on when** the candidate clears its ship bar on dev with margin. Then run the sealed set once.

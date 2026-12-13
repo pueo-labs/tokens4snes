@@ -29,7 +29,16 @@ use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 use std::io::BufRead;
 
+#[path = "../../assistant_cases.rs"]
+pub(crate) mod assistant_cases;
 pub(crate) mod heldout_compare;
+
+use assistant_cases::{
+    CaseProvenance, HEADER, Kind, Probes, family_key, first_user, good_form, heldout_cases, norm_turn, opens_turn,
+    parse_probes, says, score_case, split_turns, well_formed_call, write_case_tsv,
+};
+#[cfg(test)]
+use assistant_cases::{export_docs, f1};
 
 /// Why a conversation was not kept. Ordered for the report.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -55,23 +64,9 @@ pub enum Reject {
     Probe,
 }
 
-/// Probe rows: kind, prompt (with real newlines) and the expected strings
-/// in lowercase.
-pub type Probes = Vec<(String, String, Vec<String>)>;
-
-pub fn read_probes(path: &str) -> Result<Probes, String> {
+fn read_probes(path: &str) -> Result<Probes, String> {
     let raw = std::fs::read_to_string(path).map_err(|e| format!("read {path}: {e}"))?;
-    Ok(raw
-        .lines()
-        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
-        .map(|l| {
-            let mut f = l.split('\t');
-            let kind = f.next().unwrap_or("").to_string();
-            let prompt = f.next().unwrap_or("").replace("\\n", "\n");
-            let expect = f.next().unwrap_or("").split('|').filter(|s| !s.is_empty()).map(str::to_lowercase).collect();
-            (kind, prompt, expect)
-        })
-        .collect())
+    parse_probes(&raw).map_err(|e| format!("{path}: {e}"))
 }
 
 /// The normalized first User turn of every probe: `--probes FILE` (default
@@ -87,40 +82,9 @@ fn probe_turns(args: &[String]) -> Result<HashSet<String>, String> {
     Ok(turns)
 }
 
-/// Lowercase letters and digits, every other run folded to one space.
-pub fn norm_turn(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        if c.is_ascii_alphanumeric() {
-            out.push(c.to_ascii_lowercase());
-        } else if !out.is_empty() && !out.ends_with(' ') {
-            out.push(' ');
-        }
-    }
-    out.trim_end().to_string()
-}
-
-/// A conversation's first User turn, normalized; empty when it has none.
-pub fn first_user(doc: &str) -> String {
-    split_turns(doc).iter().find_map(|t| t.strip_prefix("User: ")).map(norm_turn).unwrap_or_default()
-}
-
-/// The split family of a conversation: its first User turn, so the same
-/// opening question never sits in both the train and the test split.
-pub fn family_key(doc: &str) -> String {
-    let turn = first_user(doc);
-    let key = if turn.is_empty() { doc } else { &turn };
-    format!("q{}", &crate::ckpt::sha256_hex(key.as_bytes())[..16])
-}
-
 /// A corpus marker inside a document would split it or move its bucket.
 fn has_marker(s: &str) -> bool {
     s.contains("<|endoftext|>") || s.contains("<|family:")
-}
-
-/// True when a line opens a turn: it starts with a speaker label.
-fn opens_turn(line: &str) -> bool {
-    ["User: ", "Bot: ", "Call: ", "Result: ", "System: "].iter().any(|p| line.starts_with(p))
 }
 
 /// True when text that will sit inside one turn has a later line that
@@ -128,36 +92,6 @@ fn opens_turn(line: &str) -> bool {
 /// turns nobody spoke, so it is refused as a marker.
 fn fakes_a_turn(text: &str) -> bool {
     text.lines().skip(1).any(opens_turn)
-}
-
-struct ExportDoc<'a> {
-    text: &'a str,
-    bucket: u16,
-    digest: [u8; 32],
-    family: Option<&'a str>,
-}
-
-/// Documents of an export file with their split bucket and text digest: the
-/// rule `corpus` applies (family bucket when the document has a
-/// `<|family:K|>` line, else sha256(text)[0..2] mod 100).
-fn export_docs(raw: &str) -> Vec<ExportDoc<'_>> {
-    use sha2::{Digest, Sha256};
-    raw.split("<|endoftext|>")
-        .map(str::trim)
-        .filter(|d| !d.is_empty())
-        .map(|t| {
-            let (key, doc) = match t.strip_prefix("<|family:").and_then(|r| r.split_once("|>")) {
-                Some((k, rest)) => (Some(k), rest.trim()),
-                None => (None, t),
-            };
-            let digest: [u8; 32] = Sha256::digest(doc.as_bytes()).into();
-            let bucket = match key {
-                Some(k) => crate::corpus::family_bucket(k),
-                None => u16::from_be_bytes([digest[0], digest[1]]) % 100,
-            };
-            ExportDoc { text: doc, bucket, digest, family: key }
-        })
-        .collect()
 }
 
 pub fn export(args: &[String]) -> Result<String, String> {
@@ -1004,6 +938,9 @@ fn fold(c: char) -> Option<char> {
 /// appears as a word (see `says`).
 pub fn probe(args: &[String]) -> Result<String, String> {
     use crate::ckpt::Checkpoint;
+    heldout_compare::validate_flags(
+        args, &["--probes", "--tokens", "--positions", "--backend", "--tokenizer"], &["--show"], Some("--models"),
+    )?;
     let path = flag(args, "--probes").unwrap_or("test/assist/probes.tsv".into());
     let probes = read_probes(&path)?;
     let models: Vec<&String> = args
@@ -1016,9 +953,11 @@ pub fn probe(args: &[String]) -> Result<String, String> {
         return Err("--models <checkpoint>... is required".into());
     }
     let max: usize = flag(args, "--tokens")
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(120);
+        .map_or(Ok(120), |v| v.parse().map_err(|_| "invalid --tokens"))?;
     let positions = positions(args)?;
+    if max == 0 || positions == 0 || probes.is_empty() {
+        return Err("probe requires at least one case and positive token and position budgets".into());
+    }
     let show = args.iter().any(|a| a == "--show");
     let dev = crate::device(&flag(args, "--backend").unwrap_or("cpu".into()))?;
     let tok = tokenizer(args)?;
@@ -1029,15 +968,18 @@ pub fn probe(args: &[String]) -> Result<String, String> {
         let p = crate::model::Params::view(&flat, ckpt.shape);
         let mut tally: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
         for (kind, prompt, expect) in &probes {
-            let (reply, stopped) = greedy(&p, &tok, &dev, prompt, max, positions);
-            let form = good_form(&reply, stopped);
+            let generated = greedy(&p, &tok, &dev, prompt, max, positions);
+            let reply = generated.text;
+            let form = good_form(&reply, generated.stopped);
             let hit = expect.is_empty() || expect.iter().any(|e| says(&reply, e));
             let t = tally.entry(kind.clone()).or_default();
             t.0 += 1;
             t.1 += form as usize;
             t.2 += (form && hit) as usize;
             if show {
-                writeln!(out, "[{kind}] form {form} hit {hit}\n{prompt}>>> {reply}\n").unwrap();
+                writeln!(out, "[{kind}] form {form} hit {hit}\n{prompt}>>> {reply}").unwrap();
+                writeln!(out, "prompt IDs {:?} decisions {:?} stop {:?}\n",
+                    generated.prompt_ids, generated.token_ids, generated.reason).unwrap();
             }
         }
         let (n, f, h) = tally
@@ -1058,42 +1000,6 @@ fn positions(args: &[String]) -> Result<usize, String> {
     flag(args, "--positions").map_or(Ok(256), |v| v.parse().map_err(|_| "invalid --positions".to_string()))
 }
 
-/// True when `reply` (any case) says the lowercase `expected` string as a
-/// word: it starts at a word start, and a string of three characters or
-/// fewer, or a number, must also end at a word end. So `hi` is not in
-/// "this", `no` is not in "know" or "not", `red` is not in "considered",
-/// while `breath` still counts in "breathing" and `plant` in "plants".
-fn says(reply: &str, expected: &str) -> bool {
-    let low = reply.to_lowercase();
-    let (Some(first), Some(last)) = (expected.chars().next(), expected.chars().next_back()) else { return false };
-    // A number is bounded by digits only ("465km" says 465, "4445" does
-    // not say 444); a word by letters and digits.
-    let joins = |c: char, edge: char| if edge.is_ascii_digit() { c.is_ascii_digit() } else { c.is_alphanumeric() };
-    low.match_indices(expected).any(|(i, m)| {
-        let starts = !low[..i].chars().next_back().is_some_and(|c| joins(c, first));
-        let ends = !low[i + m.len()..].chars().next().is_some_and(|c| joins(c, last));
-        starts && (ends || (expected.chars().count() > 3 && !last.is_ascii_digit()))
-    })
-}
-
-/// A `Call:` line the runtime could run: `Call: name(...)`.
-fn well_formed_call(line: &str) -> bool {
-    let Some(rest) = line.strip_prefix("Call: ") else { return false };
-    let Some((name, args)) = rest.split_once('(') else { return false };
-    let first = name.chars().next();
-    first.is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-        && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
-        && args.ends_with(')')
-}
-
-/// Good form: the reply opens as the model's own turn, stopped where the
-/// runtime stops, and holds no malformed call.
-fn good_form(reply: &str, stopped: bool) -> bool {
-    (reply.starts_with("Bot:") || reply.starts_with("Call:"))
-        && stopped
-        && reply.lines().filter(|l| l.starts_with("Call:")).all(well_formed_call)
-}
-
 /// Held-out benchmark: `heldout --conversations export.txt --models a.bin ...
 /// [--limit 600] [--backend cuda] [--tokens 120] [--positions 256]`. Uses only
 /// documents in the test bucket by the rule `corpus` splits by: the family
@@ -1110,7 +1016,6 @@ fn good_form(reply: &str, stopped: bool) -> bool {
 /// `--case-tsv` writes one versioned row per case, for `heldout-compare`.
 pub fn heldout(args: &[String]) -> Result<String, String> {
     use crate::ckpt::Checkpoint;
-    use heldout_compare::Kind;
     heldout_compare::validate_flags(
         args,
         &["--conversations", "--limit", "--offset", "--tokens", "--positions", "--backend", "--tokenizer"],
@@ -1157,12 +1062,12 @@ pub fn heldout(args: &[String]) -> Result<String, String> {
     let conversations_sha = (tsv || case_tsv).then(|| crate::ckpt::sha256_hex(raw.as_bytes()));
     let mut out = String::new();
     if case_tsv {
-        writeln!(out, "{}", heldout_compare::HEADER).unwrap();
+        writeln!(out, "{HEADER}").unwrap();
     } else if tsv {
         out.push_str("model\tmodel_sha256\tconversations_sha256\tbackend\ttokens\tpositions\toffset\tkind\tcases\tgood_form\ttool_called\tright_tool\tf1_sum\n");
     } else {
         write!(out, "{} held-out cases from {path}, offset {offset}:", cases.len()).unwrap();
-        for kind in ["tool", "answer", "chat"] {
+        for kind in Kind::ALL.map(Kind::name) {
             match cases.iter().filter(|c| c.kind.name() == kind).count() {
                 0 => write!(out, " {kind} 0 (no {kind} cases: this run says nothing about them);").unwrap(),
                 n => write!(out, " {kind} {n};").unwrap(),
@@ -1176,47 +1081,35 @@ pub fn heldout(args: &[String]) -> Result<String, String> {
         let ckpt = Checkpoint::parse(bytes)?;
         let flat = crate::model::upload(&ckpt.families(), &dev);
         let p = crate::model::Params::view(&flat, ckpt.shape);
+        let provenance = case_tsv.then(|| CaseProvenance {
+            model_sha: model_sha.as_deref().unwrap(),
+            conversations_sha: conversations_sha.as_deref().unwrap(),
+            tokenizer_sha: crate::tok::EXPECTED_SHA256,
+            backend: &backend,
+            tokens: max,
+            positions,
+            effective_positions: positions.min(ckpt.shape.context),
+            total,
+        });
         // kind -> (cases, good form, tool called, right tool, F1 sum)
         let mut t: BTreeMap<&str, (usize, usize, usize, usize, f64)> = BTreeMap::new();
         for case in &cases {
-            let (reply, stopped) = greedy(
+            let reply = greedy(
                 &p, &tok, &dev, &case.prompt, max.min(ckpt.shape.context), positions,
             );
-            let form = usize::from(good_form(&reply, stopped));
-            let tool_scores = (case.kind == Kind::Tool).then(|| {
-                // These historical counters match strings. Good form is a
-                // separate metric; a malformed call can match the name.
-                let prefix = format!("Call: {}(", case.want);
-                let called = reply.lines().any(|l| l.starts_with("Call: "));
-                let right = reply.lines().any(|l| l.starts_with(&prefix));
-                (usize::from(called), usize::from(right))
-            });
-            let word_f1 = (case.kind != Kind::Tool).then(|| {
-                f1(reply.rsplit("Bot: ").next().unwrap_or(""), &case.want)
-            });
-            if case_tsv {
-                let (called, right) = tool_scores.map_or_else(
-                    || ("-".to_string(), "-".to_string()),
-                    |(called, right)| (called.to_string(), right.to_string()),
-                );
-                let f1 = word_f1.map_or_else(|| "-".to_string(), |value| value.to_string());
-                let effective_positions = positions.min(ckpt.shape.context);
-                writeln!(
-                    out, "{}\t{}\t{}\t{}\t{backend}\t{max}\t{positions}\t{effective_positions}\t{total}\t{}\t{}\t{}\t{}\t{form}\t{called}\t{right}\t{f1}",
-                    heldout_compare::VERSION, model_sha.as_deref().unwrap(),
-                    conversations_sha.as_deref().unwrap(), crate::tok::EXPECTED_SHA256,
-                    case.index, case.kind.name(), case.case_sha, case.family_sha,
-                ).unwrap();
+            let scores = score_case(case, &reply.text, reply.stopped);
+            if let Some(provenance) = &provenance {
+                write_case_tsv(&mut out, provenance, case, scores);
                 continue;
             }
             let e = t.entry(case.kind.name()).or_default();
             e.0 += 1;
-            e.1 += form;
-            if let Some((called, right)) = tool_scores {
-                e.2 += called;
-                e.3 += right;
+            e.1 += usize::from(scores.good_form);
+            if let Some((called, right)) = scores.tool {
+                e.2 += usize::from(called);
+                e.3 += usize::from(right);
             } else {
-                e.4 += word_f1.unwrap();
+                e.4 += scores.word_f1.unwrap();
             }
         }
         if case_tsv {
@@ -1240,98 +1133,6 @@ pub fn heldout(args: &[String]) -> Result<String, String> {
         }
     }
     Ok(out)
-}
-
-#[derive(Debug, PartialEq, Eq)]
-struct HeldoutCase {
-    index: usize,
-    kind: heldout_compare::Kind,
-    case_sha: String,
-    family_sha: String,
-    prompt: String,
-    want: String,
-}
-
-/// Each unique test document gives up to two cases in digest order. Only
-/// materialize the requested window but count the entire case population.
-fn heldout_cases(raw: &str, offset: usize, limit: usize) -> (Vec<HeldoutCase>, usize) {
-    use crate::ckpt::sha256_hex;
-    use heldout_compare::Kind;
-    let mut seen = HashSet::new();
-    let mut docs: Vec<_> = export_docs(raw).into_iter()
-        .filter(|doc| seen.insert(doc.digest) && doc.bucket == 1).collect();
-    docs.sort_by_key(|doc| doc.digest);
-    let mut cases = Vec::new();
-    let mut total = 0;
-    for doc in docs {
-        let turns = split_turns(doc.text);
-        let Some(u) = turns.iter().rposition(|t| t.starts_with("User: ")) else { continue };
-        let mut push = |kind: Kind, turn: usize, want: &str| {
-            let index = total;
-            total += 1;
-            if index < offset || index - offset >= limit {
-                return;
-            }
-            let fallback;
-            let family = match doc.family {
-                Some(key) => key,
-                None => {
-                    fallback = family_key(doc.text);
-                    &fallback
-                }
-            };
-            let mut case_key = doc.digest.to_vec();
-            case_key.extend_from_slice(kind.name().as_bytes());
-            cases.push(HeldoutCase {
-                index, kind, case_sha: sha256_hex(&case_key), family_sha: sha256_hex(family.as_bytes()),
-                prompt: turns[..turn].join("\n") + "\n", want: want.to_string(),
-            });
-        };
-        if let Some(c) = (u + 1..turns.len()).find(|&i| turns[i].starts_with("Call: ")) {
-            let name = turns[c]["Call: ".len()..].split('(').next().unwrap_or("");
-            push(Kind::Tool, c, name);
-        }
-        let last = turns.len() - 1;
-        if last > u && turns[last].starts_with("Bot: ") {
-            let kind = if turns[u..last].iter().any(|t| t.starts_with("Result: ")) { Kind::Answer } else { Kind::Chat };
-            push(kind, last, &turns[last]["Bot: ".len()..]);
-        }
-    }
-    (cases, total)
-}
-
-/// A conversation's turns; a line that opens no speaker continues its turn.
-fn split_turns(doc: &str) -> Vec<String> {
-    let mut turns: Vec<String> = Vec::new();
-    for line in doc.lines() {
-        let opens = opens_turn(line);
-        match turns.last_mut() {
-            Some(last) if !opens => {
-                last.push('\n');
-                last.push_str(line);
-            }
-            _ => turns.push(line.to_string()),
-        }
-    }
-    turns
-}
-
-/// Bag-of-words F1 over lowercase alphanumeric words.
-fn f1(said: &str, want: &str) -> f64 {
-    let words = |s: &str| -> BTreeMap<String, usize> {
-        let mut m = BTreeMap::new();
-        for w in s.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()) {
-            *m.entry(w.to_ascii_lowercase()).or_default() += 1;
-        }
-        m
-    };
-    let (a, b) = (words(said), words(want));
-    let common: usize = a.iter().map(|(w, n)| (*n).min(*b.get(w).unwrap_or(&0))).sum();
-    if common == 0 {
-        return 0.0;
-    }
-    let (p, r) = (common as f64 / a.values().sum::<usize>() as f64, common as f64 / b.values().sum::<usize>() as f64);
-    2.0 * p * r / (p + r)
 }
 
 pub(crate) use crate::corpus::reply_mask;
@@ -1383,10 +1184,8 @@ pub(crate) fn turn_targets(ids: &[u16], vocab: &[Vec<u8>]) -> Vec<TurnTarget> {
     targets
 }
 
-/// Greedy decode of one reply; true when it stopped as the runtime would:
-/// at EOS, or at the end of a well-formed `Call:` line. A malformed call
-/// line stops the decode as a failure, as do the user's next turn, `max`
-/// reply tokens, and a prompt plus reply that fill `positions`.
+/// Greedy assistant generation. The float and integer paths share the
+/// token budget, text decoder and stop conditions, including BOS and EOS.
 fn greedy(
     p: &crate::model::Params,
     tok: &Tokenizer,
@@ -1394,14 +1193,11 @@ fn greedy(
     prompt: &str,
     max: usize,
     positions: usize,
-) -> (String, bool) {
+) -> crate::assistant_decode::Reply {
     use burn::tensor::{Int, Tensor, TensorData};
-    let mut ids: Vec<u16> = tok.encode(prompt, true, false);
-    let start = ids.len();
-    let mut text = Vec::new();
+    let ids = tok.encode(prompt, true, false).into_iter().map(usize::from).collect();
     let context = p.shape.context;
-    let room = positions.min(context);
-    while ids.len() < start + max && ids.len() < room {
+    let next = |ids: &[usize]| {
         let t = ids.len();
         // Pad to a multiple of 64 so the backend sees a handful of shapes, not
         // one per length (each new shape costs cached kernels and buffers).
@@ -1417,44 +1213,29 @@ fn greedy(
             .enumerate()
             .fold((0, f32::MIN), |a, (i, &v)| if v > a.1 { (i, v) } else { a })
             .0;
-        if next == 1 || next == 2 {
-            return (String::from_utf8_lossy(&text).trim().to_string(), true);
-        }
-        ids.push(next as u16);
-        text.extend_from_slice(&piece_bytes(tok, next as u16));
-        let s = String::from_utf8_lossy(&text);
-        if let Some(i) = s.find("\nUser:") {
-            return (s[..i].trim().to_string(), false);
-        }
-        // The runtime acts at the end of a call line: it runs a call it can
-        // parse, and a line it cannot parse is a failed reply.
-        if let Some(line) = s.trim_start().strip_suffix('\n').and_then(|done| done.lines().next_back())
-            && line.starts_with("Call:")
-        {
-            return (s.trim().to_string(), well_formed_call(line));
-        }
-    }
-    (String::from_utf8_lossy(&text).trim().to_string(), false)
-}
-
-/// The bytes one token adds to the text, with byte-fallback pieces decoded.
-fn piece_bytes(tok: &Tokenizer, id: u16) -> Vec<u8> {
-    let piece = &tok.vocab[id as usize];
-    if piece.len() == 6
-        && piece.starts_with(b"<0x")
-        && piece.ends_with(b">")
-        && let Some(b) = std::str::from_utf8(&piece[3..5])
-            .ok()
-            .and_then(|h| u8::from_str_radix(h, 16).ok())
-    {
-        return vec![b];
-    }
-    piece.to_vec()
+        Ok::<usize, std::convert::Infallible>(next)
+    };
+    crate::assistant_decode::greedy(ids, &tok.vocab, max, positions.min(context), next, well_formed_call)
+        .unwrap_or_else(|never| match never {})
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[test]
+    fn pinned_trainer_prompts_agree_with_native_vectors_when_present() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/tok512.bin");
+        if !path.is_file() {
+            return;
+        }
+        let raw = std::fs::read(path).unwrap();
+        assert_eq!(crate::ckpt::sha256_hex(&raw), crate::tok::EXPECTED_SHA256);
+        let tok = Tokenizer::from_bytes(&raw).unwrap();
+        crate::assistant_decode::check_prompt_ids(|prompt| {
+            tok.encode(prompt, true, false).into_iter().map(usize::from).collect()
+        });
+    }
 
     /// A 512-piece tokenizer in the tok512 layout that needs no file:
     /// specials, byte fallback, the printable ASCII characters and a few
@@ -1512,7 +1293,8 @@ pub(crate) mod tests {
         let ids = tok.encode(doc, true, true);
         let mask = reply_mask(&ids, &tok.vocab);
         let bytes: Vec<u8> =
-            ids.iter().zip(&mask).filter(|(id, m)| **m && **id > 2).flat_map(|(id, _)| piece_bytes(tok, *id)).collect();
+            ids.iter().zip(&mask).filter(|(id, m)| **m && **id > 2)
+                .flat_map(|(id, _)| crate::assistant_decode::piece_bytes(&tok.vocab, usize::from(*id))).collect();
         String::from_utf8_lossy(&bytes).trim_start().to_string()
     }
 

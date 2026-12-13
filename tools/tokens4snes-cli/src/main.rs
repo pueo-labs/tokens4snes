@@ -16,6 +16,11 @@ mod corpus_eval;
 #[path = "../../corpus_reader.rs"]
 mod corpus_reader;
 mod int_eval;
+#[path = "../../assistant_cases.rs"]
+mod assistant_cases;
+#[path = "../../assistant_decode.rs"]
+mod assistant_decode;
+mod int_replies;
 mod decoding_eval;
 mod convert;
 mod cpu;
@@ -158,6 +163,7 @@ fn dispatch() -> Result<(), String> {
         "lifecycle" => finish("lifecycle", json, lifecycle::check_with_capture(&repo,flag_path(&args,"--core").as_deref(),flag_path(&args,"--capture").as_deref())),
         "eval" => finish("eval", json, corpus_eval::run(&repo, &args)),
         "eval-int" => finish("eval-int", json, int_eval::run(&repo, &args)),
+        "probe-int" | "heldout-int" => finish(&args[0], json, int_replies::run(&repo, &args)),
         "voice-pronounce" => finish("voice-pronounce", json, voice::pronounce(&repo, &args)),
         "voice-compose" => finish("voice-compose",json,voice::compose(&repo, &args)),
         "afterimage-check" => finish("afterimage-check",json,afterimage::run(&repo,&args,true)),
@@ -808,6 +814,11 @@ VERBS:
   lifecycle [--core <libretro.so> [--capture <new.png>]] [--json]
             Run the shared ABI fixture at two WRAM direct pages.
   eval-int --corpus <trainer-dir> --model <path> --model-sha256 <hex> [--rounding single|legacy] [--fraction-bits 11,11,11] [--seq 256] [--offset-docs N] [--eval-docs N] [--threads 1] [--loss-on replies] [--json]
+  probe-int [--probes <tsv>] --model <path> --model-sha256 <hex> [--show]
+  heldout-int --conversations <eligible-export> --model <path> --model-sha256 <hex> [--case-tsv | --show]
+            Both use greedy int8 on the host. Options include --rounding single|legacy,
+            --fraction-bits R,G,A, --tokens 1..256, --positions 1..256, --limit N,
+            --offset N and --tokenizer <tok512>. Use --case-tsv without --json.
   eval --corpus <path> [--model <path> --model-sha256 <hex>] [--stock-context] [--candidate-float <path> --candidate-sha256 <hex> | --tiny1m <pinned-model.bin> [--raw-stories] | --samplers] [--window full|64|112|144|256] [--sinks 0|4] [--json]
             Score the 300 frozen validation excerpts with float and integer arithmetic.
   mass-study [--prompt <text> | --corpus <validation-file> | --facts] [--model <path>] [--tokenizer <path>] [--json]

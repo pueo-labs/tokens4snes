@@ -1,29 +1,10 @@
 //! Paired family bootstrap for the versioned, model-free heldout receipt.
 
+use super::assistant_cases::{HEADER, Kind, VERSION};
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 
-pub(super) const VERSION: &str = "heldout-cases-v1";
-pub(super) const HEADER: &str = "scorer\tmodel_sha256\tconversations_sha256\ttokenizer_sha256\tbackend\ttokens\tpositions\teffective_positions\ttotal_cases\tindex\tkind\tcase_sha256\tfamily_sha256\tgood_form\tlexical_call_prefix\tlexical_reference_tool_prefix\tword_f1";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Kind {
-    Tool,
-    Answer,
-    Chat,
-}
-
 impl Kind {
-    pub(super) const ALL: [Self; 3] = [Self::Tool, Self::Answer, Self::Chat];
-
-    pub(super) fn name(self) -> &'static str {
-        match self {
-            Self::Tool => "tool",
-            Self::Answer => "answer",
-            Self::Chat => "chat",
-        }
-    }
-
     fn metrics(self) -> &'static [&'static str] {
         match self {
             Self::Tool => &[
@@ -36,7 +17,7 @@ impl Kind {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Settings<'a> {
     conversations: &'a str,
     tokenizer: &'a str,
@@ -65,6 +46,19 @@ struct Receipt<'a> {
     model: &'a str,
     settings: Settings<'a>,
     cases: BTreeMap<usize, Case<'a>>,
+}
+
+fn supported_backend(backend: &str) -> bool {
+    if matches!(backend, "cpu" | "cuda" | "vulkan" | "metal" | "rocm") {
+        return true;
+    }
+    let mut parts = backend.split('-');
+    parts.next() == Some("int8")
+        && matches!(parts.next(), Some("single" | "legacy"))
+        && matches!(parts.next(), Some("6" | "7" | "8" | "9" | "10" | "11"))
+        && matches!(parts.next(), Some("6" | "7" | "8" | "9" | "10" | "11"))
+        && matches!(parts.next(), Some("8" | "9" | "10" | "11"))
+        && parts.next().is_none()
 }
 
 fn parse(text: &str) -> Result<Receipt<'_>, String> {
@@ -137,8 +131,11 @@ fn parse(text: &str) -> Result<Receipt<'_>, String> {
             total: number(total)?,
         };
         let index = number(index)?;
-        if backend.is_empty()
-            || settings.tokens == 0
+        if !supported_backend(backend) {
+            return Err(error("unsupported heldout backend label"));
+        }
+        if settings.tokens == 0
+            || (backend.starts_with("int8-") && (settings.tokens > 256 || settings.positions > 256))
             || settings.effective_positions == 0
             || settings.effective_positions > settings.positions
             || index >= settings.total
@@ -267,7 +264,29 @@ fn compare(
     resamples: usize,
     seed: u64,
 ) -> Result<String, String> {
-    if baseline.settings != candidate.settings {
+    compare_pairs(baseline, candidate, expected, resamples, seed, false)
+}
+
+/// Change one axis at a time. The explicit decoder ablation holds the
+/// checkpoint fixed. Budget, input and family checks apply to both modes.
+fn compare_pairs(
+    baseline: &Receipt<'_>,
+    candidate: &Receipt<'_>,
+    expected: Option<usize>,
+    resamples: usize,
+    seed: u64,
+    decoders: bool,
+) -> Result<String, String> {
+    let mut settings = candidate.settings;
+    if decoders {
+        if baseline.model != candidate.model || baseline.settings.backend == settings.backend {
+            return Err(
+                "--compare-decoders needs one model digest and two different decoder labels".into(),
+            );
+        }
+        settings.backend = baseline.settings.backend;
+    }
+    if baseline.settings != settings {
         return Err("heldout corpus, tokenizer, decoder settings or case population differ".into());
     }
     let expected = expected.unwrap_or(baseline.settings.total);
@@ -284,14 +303,14 @@ fn compare(
                 "heldout case, family or stratum differs at index {index}"
             ));
         }
-        if baseline.model == candidate.model && a.scores != b.scores {
+        if !decoders && baseline.model == candidate.model && a.scores != b.scores {
             return Err(format!("same-model receipts disagree at index {index}"));
         }
     }
     let mut out = format!(
         "heldout comparison, {expected}/{} cases, {resamples} paired family bootstrap draws, seed {seed}\n\
          baseline {} candidate {} export {} tokenizer {}\n\
-         backend {} tokens {} positions {} effective {}\n\
+         baseline backend {} candidate backend {} tokens {} positions {} effective {}\n\
          delta = candidate minus baseline; 95% percentile interval over observed families within each stratum\n\
          lexical tool metrics match line prefixes; good_form is reported separately\n",
         baseline.settings.total,
@@ -300,6 +319,7 @@ fn compare(
         baseline.settings.conversations,
         baseline.settings.tokenizer,
         baseline.settings.backend,
+        candidate.settings.backend,
         baseline.settings.tokens,
         baseline.settings.positions,
         baseline.settings.effective_positions,
@@ -392,7 +412,7 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
             "--resamples",
             "--seed",
         ],
-        &[],
+        &["--compare-decoders"],
         None,
     )?;
     let file = |name: &str| -> Result<String, String> {
@@ -422,13 +442,20 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
     let seed = number("--seed")?.unwrap_or(1);
     let baseline = file("--baseline")?;
     let candidate = file("--candidate")?;
-    compare(
-        &parse(&baseline).map_err(|e| format!("baseline: {e}"))?,
-        &parse(&candidate).map_err(|e| format!("candidate: {e}"))?,
-        expected,
-        resamples as usize,
-        seed,
-    )
+    let baseline = parse(&baseline).map_err(|e| format!("baseline: {e}"))?;
+    let candidate = parse(&candidate).map_err(|e| format!("candidate: {e}"))?;
+    if args.iter().any(|a| a == "--compare-decoders") {
+        compare_pairs(
+            &baseline,
+            &candidate,
+            expected,
+            resamples as usize,
+            seed,
+            true,
+        )
+    } else {
+        compare(&baseline, &candidate, expected, resamples as usize, seed)
+    }
 }
 
 #[cfg(test)]
@@ -595,5 +622,56 @@ mod tests {
         assert!(parse(&file(&[row("b", 0, 10, 'a', "chat", "1\t-\t-\tNaN")])).is_err());
         assert!(parse(&file(&[row("b", 0, 10, 'a', "tool", "1\t0\t1\t-")])).is_err());
         assert!(parse(&changed[0]).is_err());
+    }
+
+    #[test]
+    fn decoder_comparison_pins_checkpoint_budget_and_case_identity() {
+        let a = file(&rows("a", false));
+        let same = file(&rows("a", true)).replace("\tcpu\t", "\tint8-single-8-8-9\t");
+        let baseline = parse(&a).unwrap();
+        let compare_to =
+            |text: &str| compare_pairs(&baseline, &parse(text).unwrap(), None, 200, 7, true);
+        let report = compare_to(&same).unwrap();
+        assert!(report.contains("baseline backend cpu candidate backend int8-single-8-8-9"));
+        assert!(compare_to(&a).is_err());
+        assert!(compare_to(&same.replace(&"a".repeat(64), &"c".repeat(64))).is_err());
+        assert!(compare_to(&same.replace("\t120\t", "\t121\t")).is_err());
+        assert!(compare_to(&same.replace(&"1".repeat(64), &"c".repeat(64))).is_err());
+        assert!(
+            compare_to(&same.replace(&format!("{:064x}", 10), &format!("{:064x}", 42))).is_err()
+        );
+        assert!(parse(&same.replace("\t120\t", "\t257\t")).is_err());
+        assert!(parse(&same.replace("\t256\t256\t", "\t257\t256\t")).is_err());
+        assert!(compare(&baseline, &parse(&same).unwrap(), None, 200, 7).is_err());
+    }
+
+    #[test]
+    fn heldout_compares_only_identical_supported_integer_formats() {
+        let a_text = file(&rows("a", false)).replace("\tcpu\t", "\tint8-single-8-8-9\t");
+        let b_text = file(&rows("b", true)).replace("\tcpu\t", "\tint8-single-8-8-9\t");
+        let a = parse(&a_text).unwrap();
+        assert!(compare(&a, &parse(&b_text).unwrap(), None, 200, 9).is_ok());
+        let legacy = b_text.replace("int8-single-8-8-9", "int8-legacy-11-11-11");
+        assert!(
+            compare(&a, &parse(&legacy).unwrap(), None, 200, 9)
+                .unwrap_err()
+                .contains("settings")
+        );
+        for invalid in [
+            "int8-single",
+            "int8-other-8-8-9",
+            "int8-single-08-8-9",
+            "int8-single-8-8-7",
+            "int8-single-8-8-9-extra",
+            "oracle",
+        ] {
+            let invalid_text = b_text.replace("int8-single-8-8-9", invalid);
+            assert!(
+                parse(&invalid_text)
+                    .unwrap_err()
+                    .contains("unsupported heldout backend label"),
+                "{invalid}"
+            );
+        }
     }
 }

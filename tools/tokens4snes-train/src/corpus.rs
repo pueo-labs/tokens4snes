@@ -383,12 +383,7 @@ fn build_text(
     Ok(report)
 }
 
-/// Split bucket of a generated family: 0 dev, 1 test (sealed), else train.
-pub fn family_bucket(key: &str) -> u16 {
-    use sha2::{Digest, Sha256};
-    let d = Sha256::digest(format!("family:{key}").as_bytes());
-    u16::from_be_bytes([d[0], d[1]]) % 100
-}
+pub(crate) use crate::assist::assistant_cases::family_bucket;
 
 /// Count rows by (format, audience, seed_data) across parquet files, to see
 /// which seeds a subset was generated from before choosing it.
