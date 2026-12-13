@@ -14,6 +14,68 @@ type Scene = (
 );
 const SNES9X: &[Scene] = &[
     (
+        "ferry-chest",
+        &["museum-check"],
+        &[
+            ("--capture", "ferry-chest.png"),
+            ("--turn-capture", "ferry-turntable.png"),
+        ],
+    ),
+    (
+        "measure-cadence",
+        &["console-bench", "--suite", "measure", "--composition"],
+        &[
+            ("--capture", "measure-cadence.png"),
+            ("--wav", "measure-bass-answer.wav"),
+            ("--space-wav", "measure-leave-space.wav"),
+        ],
+    ),
+    (
+        "wharf-lantern",
+        &[
+            "console-bench",
+            "--suite",
+            "picture",
+            "--prints",
+            "test/painter/wharf.txt",
+            "--prompt",
+            "lamp at the wharf",
+        ],
+        &[("--capture", "wharf-lantern.png")],
+    ),
+    (
+        "picture-turntable",
+        &["console-bench", "--suite", "picture", "--turntable"],
+        &[("--turn-capture", "picture-turntable.png")],
+    ),
+    (
+        "signal-flags",
+        &[
+            "console-bench",
+            "--suite",
+            "picture",
+            "--ordered-features",
+            "--prints",
+            "test/painter/signal-flags.txt",
+            "--prompt",
+            "the diamond flag over the bars flag",
+        ],
+        &[("--capture", "signal-flags.png")],
+    ),
+    (
+        "gatehouse",
+        &[
+            "console-bench",
+            "--suite",
+            "picture",
+            "--prints",
+            "test/painter/gatehouses.txt",
+            "--prompt",
+            "domed roof over barred door",
+        ],
+        &[("--capture", "gatehouse.png")],
+    ),
+    (
         "pulse-deck",
         &["pulse-check"],
         &[("--capture", "pulse-deck.png"), ("--wav", "pulse-deck.wav")],
@@ -168,6 +230,8 @@ fn check_rom(guide: &str, name: &str, core: &str, report: &str) -> Result<(), St
         "turtle-dive" => "Super TURTLE ",
         "comet-dispatch" => "Stock authored dispatch ",
         "measure-yard" => "A Good Measure ",
+        "measure-cadence" => "Cadence ",
+        "ferry-chest" => "Stock ROM ",
         "pulse-deck" => "Super Pulse Deck ",
         "pulse-jam" => "Pulse Deck Jam ",
         "pulse-glass-echo" => "Pulse Deck glass echo ",
@@ -228,6 +292,9 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         Some("gallery-snes9x") => {
             for &(name, command, outputs) in SNES9X {
                 let mut argv: Vec<String> = command.iter().map(|s| s.to_string()).collect();
+                if let Some(i) = command.iter().position(|&flag| flag == "--prints") {
+                    argv[i + 1] = repo.join(command[i + 1]).display().to_string();
+                }
                 argv.extend(["--core".into(), core.display().to_string()]);
                 for &(flag, file) in outputs {
                     if flag == "--out-dir" {
@@ -240,6 +307,7 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
                 }
                 let report = match command[0] {
                     "console-bench" => console_bench::run(repo, &argv),
+                    "museum-check" => crate::museum::check(repo, &argv),
                     "pulse-check" => crate::pulse::run(repo, &argv, true),
                     "night-bus-check" => crate::night_bus::run(repo, &argv, true),
                     "afterimage-check" => crate::afterimage::run(repo, &argv, true),
@@ -299,6 +367,33 @@ mod tests {
                 "unverified README recording {file}"
             );
         }
+    }
+
+    #[test]
+    fn every_recording_has_a_capture_route() {
+        use std::collections::BTreeSet;
+        let mut outputs = BTreeSet::new();
+        for &(name, _, files) in SNES9X {
+            for &(_, file) in files {
+                assert!(outputs.insert(file), "duplicate capture {file} in {name}");
+            }
+        }
+        // The workshop auditions several clips and publishes just clip two.
+        // CI runs this separate suite once, outside the power-on sweep.
+        let workflow = include_str!("../../../.github/workflows/ci.yml");
+        assert!(workflow.contains(
+            "cmp \"$RUNNER_TEMP/voice-listening/clip-2.wav\" docs/audio/workshop-moo-pap.wav"
+        ));
+        let mut recordings: BTreeSet<_> = outputs
+            .into_iter()
+            .filter(|file| file.ends_with(".wav"))
+            .collect();
+        assert!(recordings.insert("workshop-moo-pap.wav"));
+        let inventory: BTreeSet<_> = include_str!("../../../docs/audio-sha256.txt")
+            .lines()
+            .map(|line| line.rsplit_once('/').unwrap().1)
+            .collect();
+        assert_eq!(recordings, inventory);
     }
 
     #[test]
