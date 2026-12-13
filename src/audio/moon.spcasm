@@ -1,0 +1,22 @@
+; Called inline before looking up an ordinary cue. Keep the active page
+; independent of the host ports while the timer consumes a phrase.
+mov $07,#$00
+cmp a,#$07
+bne ordinary
+mov $07,#$01
+mov $08,#$00
+mov $02,#$70
+mov a,$fd
+mov $01,#$01
+bra ready_to_poll
+read_byte:
+mov a,$07
+beq normal
+mov a,$0400+x
+ret
+normal:
+mov a,$0300+x
+ret
+ordinary:
+; Ordinary cue lookup
+ready_to_poll:

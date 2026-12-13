@@ -220,7 +220,9 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
         if out.extension().and_then(|v| v.to_str()) != Some("sfc") {
             return Err("Ferry Post needs a .sfc output".into());
         }
-        crate::rombuild::publish_file(&out, &rom, args.iter().any(|s| s == "--force"))?;
+        if !args.iter().any(|s| s == "--dry-run") {
+            crate::rombuild::publish_file(&out, &rom, args.iter().any(|s| s == "--force"))?;
+        }
         return Ok(format!(
             "Ferry Post, stock 512 KiB, 2 KiB SRAM, ROM {}: {}",
             sfc::sha256_hex(&rom),

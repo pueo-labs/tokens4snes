@@ -410,7 +410,7 @@ The README features six of the captures below. Mesen-S supplies the two watch lo
 | [pulse-glass-echo](audio/pulse-glass-echo.wav) | Snes9x | `47bf2fecc6f50afb6fe946171314d8702d91fbc1ce1cca46587e5364ebd9c8f5` |
 | [night-bus](screens/night-bus.png) | Snes9x | `e68a32c882a041d13f3814035f6cfbf1bdf9c0da929da0a9ff6e60e7e093c34f` |
 | [afterimage-sessions](screens/afterimage-sessions.png) | Snes9x | `6a245d7605bae7da22028127ca6c82d405534fd5fc0b268099a00a9d888178f0` |
-| [last-waltz](screens/last-waltz.png) | Snes9x | `3bbfb3a6dc101fd10c2135dea5a7d2df43118fd592af6650c76659d774116042` |
+| [last-waltz](screens/last-waltz.png) | Snes9x | `26e261b4d6d1ecd8c02620b1c02dc5c9b2de3aa92ee8ca0b785a41c852695a88` |
 | [ferry-chest](screens/ferry-chest.png) | Snes9x | `7748db2b12f689a8bf882766b26842c1fa6bcc7d56158f4f3f7ef6fb4b554f17` |
 | [measure-cadence](screens/measure-cadence.png) | Snes9x | `740a92ff6cc0a4267cdc6c0f7c907570ac174cedefed5e6eb7292a3a5336fb0a` |
 | [picture-turntable](screens/picture-turntable.png) | Snes9x | `93e945eeb40a5ba36146f6fad76f7578ead93a30cef260ce9bdd9de14e204770` |
@@ -695,9 +695,11 @@ The controller pulses begin at field 6. These are end-to-end diagnostic fields, 
 
 ### The Last Waltz
 
-Run `ferry-check --night-crossing --core <libretro.so>`. The model-free 32 KiB LoROM (SHA-256 `3bbfb3a6dc101fd10c2135dea5a7d2df43118fd592af6650c76659d774116042`) shares its stage, input and music with both mail runs. The replay checks the two solo crossings, both leaders of the ensemble, a miss, retry, B during the call, a simultaneous A and X press, distinct harbor scenes, sound and three stamps after reset. It removes each of the six stamp bytes in turn. The other two stamps must remain legible.
+Run `ferry-check --night-crossing --core <libretro.so>`. The model-free 32 KiB LoROM (SHA-256 `26e261b4d6d1ecd8c02620b1c02dc5c9b2de3aa92ee8ca0b785a41c852695a88`) shares its stage, input and music with both mail runs. The replay checks the two solo crossings, both leaders of the ensemble, a miss, retry, B during the call, a simultaneous A and X press, distinct harbor scenes, sound and three stamps after reset. It removes each of the six stamp bytes in turn. The other two stamps must remain legible.
 
 Add `--capture pier.png --finale dance.png --wav crossing.wav` for the [pier](screens/last-waltz.png), [ensemble ending](screens/last-waltz-dance.png) and [stereo performance](audio/last-waltz.wav). The short mail run earns its receipt in play. The long check constructs the receipt from a filed card. Both open the story from that receipt, take Nell, compare the battery and cold-boot the original receipt.
+
+**Moon Post.** Add `--moon-capture post.png --moon-wav dance.wav` to the night crossing check. The [finale](screens/moon-post.png) follows a cold replay of a signed parcel. The [recording](audio/moon-post.wav) comes from a separate uninterrupted route with the last B held into the dance. The replay checks for a pose change, checks the score in both channels and checks that it ends. It also covers three wrong recipients, a missed knock, cancellation during playback, every displayed pitch, the two-dot partial answer, three cold signatures and a torn byte at each of the six new stamp positions. The two stock editions open Moon Post from East Pier, deliver the whistle and check the original receipt after powering up again.
 
 ### Ferry Post
 
@@ -711,18 +713,18 @@ While the model runs at sea, zero to three dots after RECEIVING HARBOR RADIO adv
 
 The Snes9x capture is field 3,275 after power-on. The controller pressed Start at field 12. The four radio pieces, 343, 269, 410 and 447, display as **MY AND A** under RADIO COPY. The dock wraps the copy at word breaks over rows 20, 22, 24 and 26. The last two were generated after restoring sampler state $7138. The game reads its destination from the validated route card. The model supplies the radio text and has no delivery authority.
 
-Run `ferry-check --core <libretro.so>` with the pinned checkpoint and tokenizer. Add `--capture <new.png>` to capture the dock. Both emulators used ROM SHA-256 `ac826f060c7f35bc56a3f41068e64286f75178a4d988b497bed5acf2ca548c4f`. The check also reads the sea dots at fields 1,200 and 1,216 of the restored trip and requires one step between them, and reads all five rows of the receipt screen before and after a reset.
+Run `ferry-check --core <libretro.so>` with the pinned checkpoint and tokenizer. Add `--capture <new.png>` to capture the dock. Both emulators used ROM SHA-256 `44695fbe0ead012cd4c0266bb50335847c6e4a51262dc1cfbca7ddd687ef5d44`. The check also reads the sea dots at fields 1,200 and 1,216 of the restored trip and requires one step between them, and reads all five rows of the receipt screen before and after a reset.
 
 | T1/T2 six-position check | Native result |
 | --- | --- |
 | Fresh trip and trip resumed from SRAM | All 2,040 used KV bytes, four generated IDs and the final sampler match the integer reference. Both dock framebuffers match pixel for pixel. |
-| Dock ready from power-on | Snes9x and Mesen-S reach the dock at field 3,413 uninterrupted and field 3,234 on the second boot. The sea-dot handler added one and five fields to these two waits. The uninterrupted script waits until field 2,260 to sail. The restored script presses Start at field 12. These absolute fields include the scripted waits. |
+| Dock ready from power-on | Snes9x and Mesen-S reach the dock at field 3,414 uninterrupted and field 3,234 on the second boot. The uninterrupted script waits until field 2,260 to sail. The restored script presses Start at field 12. These absolute fields include the scripted waits. |
 | Cancel during a restored forward | A B press during fields 640 through 659 returns to the resume desk by field 700 with the battery unchanged. |
 | Stale destination | X at the dock displays the closed-pier refusal. The corrected destination and the saved record remain intact. A structurally paired West Pier state in the battery fails validation even with a previous delivery receipt present. |
 | Delivery ownership | After B returns to the dock, A files the East delivery. Another A and a reboot with A held leave all battery bytes unchanged. The next boot shows the receipt without starting another model turn. |
 | Power cut and corrupt battery | A power cut after each of the 56 byte stores of the route card commit boots a fresh route. A cut during the four receipt bytes boots the sealed card. Each of the first 64 SRAM bytes inverted alone, and three random 2 KiB batteries, boot a fresh route, the sealed card or the receipt, never a damaged resume. |
 
-The game extends the [48-byte ID and sampler checkpoint](#cold-continuation-from-cartridge-sram) with a two-byte versioned route state, its two-byte complement and a four-byte delivery receipt tied to the checkpoint CRC. It allocates 56 bytes total and stores zero KV bytes in SRAM. The default six-position radio turn covers one correction and delivery. The [long radio route](#sixteen-tokens-after-power-off) checks sixteen post-reset draws, and the [stock attention ring](#stock-four-sink-attention-ring) exercises a separate overflowing three-turn script. This route uses its state card in game code. It does not test whether the model remembers the pier.
+The game extends the [48-byte ID and sampler checkpoint](#cold-continuation-from-cartridge-sram) with a two-byte versioned route state, its two-byte complement and a four-byte delivery receipt tied to the checkpoint CRC. The route record occupies 56 bytes and stores zero KV bytes in SRAM. [Pier souvenirs](save-format.md#east-pier-souvenirs) use bytes 64 through 75. The default six-position radio turn covers one correction and delivery. The [long radio route](#sixteen-tokens-after-power-off) checks sixteen post-reset draws, and the [stock attention ring](#stock-four-sink-attention-ring) exercises a separate overflowing three-turn script. This route uses its state card in game code. It does not test whether the model remembers the pier.
 
 ### Sixteen tokens after power-off
 
@@ -730,7 +732,7 @@ Build `ferry-post --long-reply` and open `build/ferry-long.sfc`. File the correc
 
 ![Snes9x on the first controllable radio reply, offering a space or the quoted piece B](screens/ferry-radio.png)
 
-Run `ferry-check --long-reply --core <libretro.so>` (ROM SHA-256 `8c8230a897d9aae770e89d2569c92d3837d163c9c677a965a2b0c48dd31c7fd7`). The capture is the actual reply menu five fields after it first became controllable. It shows sampled ID 410 as SPACE and alternative ID 368 as " B" in quotes, each on its own row under its action. The screenshot can be reproduced with `--capture <new.png>`.
+Run `ferry-check --long-reply --core <libretro.so>` (ROM SHA-256 `503cc94eab81c2715240787bd82ed3980ec531e97d0fe4af8faf554cfb546068`). The capture is the actual reply menu five fields after it first became controllable. It shows sampled ID 410 as SPACE and alternative ID 368 as " B" in quotes, each on its own row under its action. The screenshot can be reproduced with `--capture <new.png>`.
 
 | Choice at the first post-reset draw | Subsequent native token IDs, including the choice |
 | --- | --- |
@@ -739,9 +741,9 @@ Run `ferry-check --long-reply --core <libretro.so>` (ROM SHA-256 `8c8230a897d9aa
 
 The filing contains processed IDs 1, 410, 447 and 343, pending ID 269 and sampler state $7138. Four replayed positions and sixteen new draws produce 20 positions, all 6,800 canonical KV bytes, and 512 final Q9 logits. The harness checks each against the Rust integer reference, including all sixteen intermediate LFSR states. The uninterrupted A route and cold A route match. The cold X route changes the subsequent IDs and KV, matches its own reference, and preserves the filed battery bytes.
 
-Both Snes9x and Mesen-S matched the T1/T2 replay. Start is pressed at field 12 of the second boot. The first controllable reply appears at field 2,657. A reaches the dock at field 12,525 and X at 12,543. The uninterrupted A control reaches it at 12,706, including the scripted wait before sailing. Five fields after each restored route docks, the check reads the whole radio copy. A shows MY AND AMY WERE TWINS THEY / LIKED TO PLAY WITH on two rows. X shows MY AND BEN ARE PLAYING IN / THE PARK THEY WANT TO PLAY. Punctuation pieces print as spaces.
+Both Snes9x and Mesen-S matched the T1/T2 replay. Start is pressed at field 12 of the second boot. The first controllable reply appears at field 2,658. A reaches the dock at field 12,527 and X at 12,544. The uninterrupted A control reaches it at 12,707, including the scripted wait before sailing. Five fields after each restored route docks, the check reads the whole radio copy. A shows MY AND AMY WERE TWINS THEY / LIKED TO PLAY WITH on two rows. X shows MY AND BEN ARE PLAYING IN / THE PARK THEY WANT TO PLAY. Punctuation pieces print as spaces.
 
-The long game has its own replay identity and ROM SHA-256 `f65fb3c92c95055e89f30e5fbb3e2cc05926a7fe7a7e3e896ccfdc1526c22b95`. Its battery still occupies 56 bytes on the 2 KiB board. The older six-position diagnostic retains its published hash.
+The long game has its own replay identity. Both editions reserve the same route and souvenir offsets, with separate save files.
 
 Both Ferry Post images run SEI, CLC, XCE and CLD before restoring bank zero with PHK and PLB, and restate bank zero after the save check, so `rom-check` proves their FastROM enable. The earlier images, `eab01645...` and `42d398c5...`, put PHK and PLB before CLD and failed that preflight. Their token IDs, fields and screenshots were unchanged by the fix on both cores.
 

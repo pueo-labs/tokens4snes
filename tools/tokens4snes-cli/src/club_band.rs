@@ -133,7 +133,7 @@ fn patch(kind: usize, n: usize, noise: i32) -> i16 {
 }
 
 pub(super) fn install(rom: &mut [u8]) -> Result<(), String> {
-    install_score(rom, score()?)
+    install_score(rom, score()?, &[])
 }
 
 pub(crate) fn install_waltz(rom: &mut [u8]) -> Result<(), String> {
@@ -172,10 +172,45 @@ pub(crate) fn install_waltz(rom: &mut [u8]) -> Result<(), String> {
             .collect();
         phrase(id, &rows)?;
     }
-    install_score(rom, data)
+    // The three knocks (low low high, high low high, high high low)
+    // alternate with the mice. Leave a gap before their last stomp.
+    let mut dance = Vec::new();
+    for (ticks, pitch, tap) in [
+        (10, C, CLAP),
+        (6, C, RIM),
+        (16, G * 2, 0),
+        (6, 0, RIM),
+        (4, 0, RIM),
+        (6, E * 2, CLAP),
+        (16, D * 2, 0),
+        (10, G * 2, CLAP),
+        (6, D, RIM),
+        (16, A * 2, 0),
+        (6, 0, RIM),
+        (4, 0, RIM),
+        (6, F * 2, CLAP),
+        (16, E * 2, 0),
+        (10, A * 2, CLAP),
+        (6, G * 2, RIM),
+        (16, C, 0),
+        (6, D * 2, RIM),
+        (4, E * 2, RIM),
+        (6, F * 2, CLAP),
+        (10, G * 2, RIM),
+        (6, A * 2, RIM),
+        (8, 0, 0),
+        (24, C * 4, CLAP),
+    ] {
+        dance.extend([ticks, u8::from(pitch != 0) | u8::from(tap != 0) << 2]);
+        for word in [pitch, tap].into_iter().filter(|&w| w != 0) {
+            dance.extend(word.to_le_bytes());
+        }
+    }
+    dance.push(0);
+    install_score(rom, data, &dance)
 }
 
-fn install_score(rom: &mut [u8], notes: Vec<u8>) -> Result<(), String> {
+fn install_score(rom: &mut [u8], notes: Vec<u8>, dance: &[u8]) -> Result<(), String> {
     if notes.len() > 256 {
         return Err("pit score exceeds its page".into());
     }
@@ -186,9 +221,28 @@ fn install_score(rom: &mut [u8], notes: Vec<u8>) -> Result<(), String> {
         .ok_or("missing club APU")?
         + marker.len();
     let bank = rom.get_mut(at..at + SIZE).ok_or("short club bank")?;
-    let driver = sound::assemble(include_str!("../../../src/audio/club.spcasm"))?;
+    let mut src = include_str!("../../../src/audio/club.spcasm").to_string();
+    if !dance.is_empty() {
+        // Use the second page only for cue seven. Keep the original
+        // attack path for the club cartridge byte for byte.
+        src = src.replace("mov a,$0300+x", "call read_byte");
+        let (start, command) = src
+            .split_once("; Moon Post command")
+            .ok_or("missing cue entry")?;
+        let (ordinary, timer) = command.split_once("timer:").ok_or("missing cue timer")?;
+        let dispatch = include_str!("../../../src/audio/moon.spcasm")
+            .replace("; Ordinary cue lookup", ordinary);
+        src = format!("{start}{dispatch}timer:{timer}");
+        src = src
+            .replace("; Moon Post reset", "mov $07,#$00")
+            .replace("; Moon Post beat", "inc $08\nmov $f6,$08");
+    }
+    let driver = sound::assemble(&src)?;
     if driver.len() > 256 {
-        return Err("club driver overlaps cue page".into());
+        return Err(format!(
+            "{} byte club driver overlaps cue page",
+            driver.len()
+        ));
     }
     bank[..driver.len()].copy_from_slice(&driver);
     bank[256..256 + notes.len()].copy_from_slice(&notes);
@@ -224,6 +278,10 @@ fn install_score(rom: &mut [u8], notes: Vec<u8>) -> Result<(), String> {
         ]);
     }
     setup.push(255);
+    if setup.len() > 0x70 || dance.len() > 0x90 {
+        return Err("pit setup or dance crossed its allocation".into());
+    }
+    bank[0x270..0x270 + dance.len()].copy_from_slice(dance);
     bank[512..512 + setup.len()].copy_from_slice(&setup);
     let mut cursor = 784;
     let mut seed = 0x2635u32;

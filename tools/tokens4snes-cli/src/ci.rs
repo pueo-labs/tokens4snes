@@ -115,6 +115,8 @@ const SNES9X: &[Scene] = &[
         &[
             ("--capture", "last-waltz.png"),
             ("--finale", "last-waltz-dance.png"),
+            ("--moon-capture", "moon-post.png"),
+            ("--moon-wav", "moon-post.wav"),
             ("--wav", "last-waltz.wav"),
         ],
     ),

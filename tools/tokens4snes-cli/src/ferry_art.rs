@@ -106,6 +106,42 @@ pub(super) fn build() -> (Vec<u8>, Vec<u8>) {
             }
         }
     }
+    // Two tap steps, ears up and ears down, painted over the water.
+    for pose in [
+        [0x36, 0x36, 0x1c, 0x1a, 0x1f, 0xbc, 0x54, 0x26],
+        [0, 0x36, 0x36, 0x1c, 0x1a, 0x9f, 0x7c, 0x32],
+    ] {
+        scene_tiles::tile_id(
+            &mut BTreeMap::new(),
+            &mut tiles,
+            |x, y| {
+                if pose[y] & (128 >> x) == 0 {
+                    14
+                } else if y == 7 {
+                    11
+                } else {
+                    1
+                }
+            },
+            0,
+            0,
+        );
+    }
+    // Contiguous 4 by 4 tile stamps for Moon Post. No deduplication
+    // across portraits because the native drawer walks consecutive IDs.
+    for portrait in STAMPS {
+        for ty in 0..4 {
+            for tx in 0..4 {
+                scene_tiles::tile_id(
+                    &mut BTreeMap::new(),
+                    &mut tiles,
+                    |x, y| stamp_pixel(&portrait, x, y),
+                    tx,
+                    ty,
+                );
+            }
+        }
+    }
     (data, tiles)
 }
 
@@ -173,4 +209,81 @@ fn evening(x: usize, y: usize, ending: usize) -> u8 {
         }
     }
     c
+}
+
+// Seal, gull and cat. Two native pixels per ink dot under a perforated rim.
+const STAMPS: [[&str; 16]; 3] = [
+    [
+        "................",
+        "................",
+        ".......####.....",
+        ".....##wwww#....",
+        "....#wwwwwww#...",
+        "....#w#www#w#...",
+        "....#www##ww#...",
+        "...#wwwpwwpw#...",
+        "...#wwwwwwww#...",
+        "....#wwwwww#....",
+        "...#rrryyrrr#...",
+        "..#ww#gyyg#ww#..",
+        "..#www#gg#www#..",
+        "...###gggg###...",
+        "................",
+        "................",
+    ],
+    [
+        "................",
+        "................",
+        ".....#####..y...",
+        "....#rrrrr#y....",
+        "....#yyyyy#.....",
+        "..###########...",
+        "...#wwwwwww#....",
+        "...#www#www#....",
+        "...#wwwwwyyyyy..",
+        "....#wwwwyyy....",
+        "....#wwwww#.....",
+        "...#ggwwwww#....",
+        "..#gggwwwwww#...",
+        "..############..",
+        "................",
+        "................",
+    ],
+    [
+        "................",
+        "................",
+        "...#........#...",
+        "...##......##...",
+        "...#r######r#...",
+        "...#rryrryrr#...",
+        "..#rrryrryrrr#..",
+        "..#ry#rrrr#yr#..",
+        "..#rrrrwwrrrr#..",
+        "..##www##www##..",
+        "..#r#wwwwww#r#..",
+        "...#rwwwwwwr#...",
+        "....#ggyygg#....",
+        "...#rrryyrrr#...",
+        "................",
+        "................",
+    ],
+];
+
+fn stamp_pixel(stamp: &[&str; 16], x: usize, y: usize) -> u8 {
+    let edge = x.min(31 - x).min(y.min(31 - y));
+    if edge < 2 {
+        return if edge == 0 && (x + y) % 4 < 2 { 9 } else { 1 };
+    }
+    if edge == 2 {
+        return 8;
+    }
+    match stamp[y / 2].as_bytes()[x / 2] {
+        b'#' => 0,
+        b'w' => 1,
+        b'g' => 13,
+        b'r' => 12,
+        b'y' => 11,
+        b'p' => 8,
+        _ => 10,
+    }
 }

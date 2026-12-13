@@ -1098,3 +1098,9 @@ The SPC700 starts at $0200. The sample directory at $0400 has eleven four-byte e
 At nominal 32 kHz a 128-sample period at pitch 4096 sounds at 250 Hz. Equal-tempered C5 through B5 use rounded pitch words, shifted down by whole octaves. A delayed 16-tick vibrato offsets the lead by at most 20 pitch units after twelve ticks. Even the highest table entry plus 20 is below 16384. The parabolic half-wave x(64 - x) peaks at 1024. Each harmonic sum has absolute coefficient sum at most 27. Noise differences use signed 32-bit intermediates, including the snare product bounded by 32768 * 10800. Clamp to +/-30000 before filter-zero BRR encoding.
 
 Timer 0 divides the nominal 8 kHz input by 119, 88 or 150. Eight ticks per sixteenth give 15000 divided by the divisor in quarter notes per minute. Blue Hour alternates nine and seven ticks. This leaves every pair at sixteen ticks. NTSC replay measures the first wrap in video fields independently of the timer.
+
+## Moon Post encore
+
+The ferry retains its 1424-byte sound upload. The driver occupies $0200 through $02FF. The six original cues use $0300 through $03FF. Register pairs and their terminator fit below $0470. The seventh cue occupies at most 144 bytes at $0470 through $04FF, before the sample directory. Each nonterminal row has a nonzero duration, a two-bit selection of the mallet and tap voices in mask bits 0 and 2, then one little-endian pitch per selected voice. A zero duration ends the cue. The highest pitch is 8572, below 16384.
+
+The dance groups 224 ticks into seven half-second phrases at a nominal 64 Hz. It resets a byte counter on entry and publishes the count of new rows on port 2. The stage uses only its low bit to alternate two mouse tiles. A delayed video frame can miss a pose without delaying a note.

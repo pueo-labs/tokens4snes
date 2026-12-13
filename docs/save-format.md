@@ -74,3 +74,18 @@ The [65816 journal](../examples/pulse_deck/keep.inc) uses the same page offsets,
 | 26 | 998 | Unused |
 
 A silent or out-of-range record is invalid. The writer clears the inactive tag, writes offsets 1 through 25, then commits the tag. The replay reconstructs each of the 26 intermediate states and cold-boots the cartridge on each. It checks the old melody, the newly committed one, the exported melody, recall after the eight-bar wrap, and cancellation during transfer. These are emulator tests.
+
+## East Pier souvenirs
+
+The Last Waltz and both Ferry Post editions use the same small area of their own 2 KiB batteries. Leave each cartridge paired with its own save. These are permanent unlocks, separate from the route record in bytes 0 through 55.
+
+| Decimal offset | Signature | Meaning |
+| --- | --- | --- |
+| 64 | `4E B1` | Nell |
+| 66 | `42 BD` | Bo |
+| 68 | `57 A8` | Whole pier |
+| 70 | `53 AC` | Seal |
+| 72 | `47 B8` | Gull |
+| 74 | `43 BC` | Cat |
+
+Each signature is a fixed letter followed by its bitwise complement. A completion writes just its own two bytes. A missing or damaged pair leaves that reward unclaimed. The matinee requires all three animal signatures. There is no shared count to repair. These marks do not authenticate a save or protect against a coincidental match in arbitrary data. An older battery with blank animal slots keeps its dance stamps and can start Moon Post immediately on reaching the pier.

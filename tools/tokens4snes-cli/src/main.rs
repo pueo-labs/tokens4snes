@@ -778,9 +778,9 @@ VERBS:
             Build and check every playable cartridge for a hardware playtest.
   terminal-decode-check --core <libretro.so> [--fastrom] [--dry] [--capture <editor.png>]
   context-ring-check --core <libretro.so>
-  ferry-post [--long-reply | --night-crossing] [--out <game.sfc>] [--force]
+  ferry-post [--long-reply | --night-crossing] [--out <game.sfc>] [--force] [--dry-run]
   ferry-check [--long-reply] --core <libretro.so> [--capture <dock.png>]
-  ferry-check --night-crossing --core <libretro.so> [--capture <pier.png>] [--finale <dance.png>] [--wav <call.wav>]
+  ferry-check --night-crossing --core <libretro.so> [--capture <pier.png>] [--finale <dance.png>] [--moon-capture <post.png>] [--moon-wav <dance.wav>] [--wav <call.wav>]
   saved-replay-check --core <libretro.so>
   station-head-check --core <libretro.so>
             Compare closed station rows with the full classifier on stock FastROM.

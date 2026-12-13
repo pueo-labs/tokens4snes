@@ -24,6 +24,7 @@ mov $f3,a
 inc x
 bra setup
 ready:
+; Moon Post reset
 mov $fa,#$7d
 mov $f1,#$01
 ; A short entrance murmur only at boot. Select and B always cut to silence.
@@ -45,6 +46,7 @@ mov $f3,#$ff
 mov $01,#$00
 mov a,$f5
 beq poll
+; Moon Post command
 cmp a,#$07
 bcs poll
 mov x,a
@@ -77,6 +79,7 @@ notes:
 inc x
 mov a,$0300+x
 mov $04,a
+; Moon Post beat
 mov $05,a
 inc x
 mov $06,#$02

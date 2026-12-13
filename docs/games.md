@@ -37,6 +37,10 @@ The ferry has one seat left. Nell wants her gran to hear the bells. Bo insists t
 
 Build with `"$cli" ferry-post --night-crossing` and open `build/last-waltz.sfc`. No checkpoint is needed. The same story begins with Start on the final receipt in both Ferry Post mail runs.
 
+### Moon Post
+
+Select on the pier opens a second mail run. Rain washed off the addresses. One customer signs for everything, another only wants the box. Find each owner, copy their three-note knock and collect an illustrated signature. The three calls come back in a [tap routine](audio/moon-post.wav) when you empty the bag. [Controls](playtest.md#the-last-waltz) · [Finale spoiler](screens/moon-post.png)
+
 ## Scene Composer
 
 The Scene Composer builds a picture on the console with no language model. Choose one of eight captions, such as A LIGHTHOUSE AT DUSK or A KETTLE AND LAMP ON A TABLE. A keyword planner picks the coast, pond or interior kit, the subjects and the time of day. The 65816 code then blocks out zones, fills the far and near background layers with a seeded metatile solver, places and scatters the subjects and lets a critic keep only the fixes that raise the score. The solver works out of sight while Wren, an original painter, presents the result as a painting show: a talk over a pencil sketch, a sky wash, broad strokes from back to front, each subject carried in, the critic's notes and a signature. The panel ends with the TOTAL time and score. `composer-check` replays every caption on Snes9x and Mesen-S and compares each step and the final PPU state with the Rust reference. The shows take 27 to 52 seconds of emulator time, with the painter moving the whole time. [Replay, timings and parity tier](verification.md#scene-composer-on-the-cartridge)

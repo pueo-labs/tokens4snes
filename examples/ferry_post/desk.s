@@ -264,6 +264,7 @@ delivered:
     jmp waltz
 
 .include "waltz.inc"
+.include "moon.inc"
 
 ; All rows are rendered from native text, independent of model choices.
 ; The cropped 256 by 224 display has 32 columns, with a two-column margin.
@@ -323,7 +324,7 @@ delivered:
     cmp #11
     bcc :+
     cmp #22
-    beq @night
+    bcs @night
     cmp #19
     bcc @night
     rep #$20
@@ -460,6 +461,11 @@ delivered:
     bcc @word
 @visible:
     lda f:SHEET
+    cmp #23
+    bcc :+
+    jsr moon_art
+    bra @reveal
+:
     cmp #11
     bne :+
     jsr souvenir
@@ -653,6 +659,9 @@ sheets: .word take, outbound, correction, filing, resume, sailing, choose, close
     .word 0
 .endif
     .word last_boat, nell, bo, offer, bell, drum, echo, miss, bells, suitcase, dance, bo_leads
+    .word post_bag, whistle, hat, tin, cat_no, seal_no, gull_no
+    .word knock, wrong_call, seal_yes, gull_yes, cat_yes, moon_show
+    .word post_high, post_low, post_gap
 .include "waltz_text.inc"
 .ifdef FERRY_LONG
 choices: .asciiz "SEND YOUR RADIO REPLY"

@@ -64,6 +64,11 @@ initials: .word 'N'-64,'B'-64,'W'-64
     jsr show
 @talk:
     jsr press
+    cmp #$2000
+    bne :+
+    jsr moon
+    jmp @home
+:
     cmp #$0080
     beq @nell
     cmp #$0040
@@ -115,8 +120,8 @@ initials: .word 'N'-64,'B'-64,'W'-64
     cmp #$4000
     beq @play
     cmp #$8000
-    beq @home
-    bra @offer
+    bne @offer
+    jmp @home
 @solo:
     lda f:BEAT
     dec a

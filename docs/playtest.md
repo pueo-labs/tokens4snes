@@ -301,7 +301,11 @@ Image 39 opens at the lanterns. Images 32 and 33 reach the same pier with Start 
 
 **Try this** Hear both musicians out before choosing. Y starts the call. Watch the letters or listen to the two pitches. When YOUR TURN appears, answer with A for high and X for low at your own pace. Y retries a missed phrase. B returns to the pier. Try talking to Bo first next time.
 
-**Battery** The three stamp spaces remember the endings. Only a completed ending adds a stamp. The night crossing leaves the mail receipt on file.
+**Moon Post** Press Select on the pier. Rain has washed the names off three parcels. A, X and Y choose a parcel, then a recipient. A wrong address costs nothing. Use B to step back. At the lock, Y plays three notes and shows each button. Echo them at your own pace with A and X. A dot marks each correct note. Y repeats the tune after a miss.
+
+The bag shows the initial of each animal that signed. Select a stamped parcel to see the signature again. Return to the bag with B after all three deliveries for a tap dance. Y plays it again and B returns to the bag. Try following the six pairs of shoes without sound.
+
+**Battery** The three stamp spaces remember the endings. Only a completed ending adds a stamp. Moon Post adds three independent delivery marks. Both stories leave the mail receipt on file.
 
 **Listening test** After a first run, ask who got the seat and why. Could the player find another outcome without a hint? Did they choose to play again? Record the point where they got stuck or wanted to hear more.
 
