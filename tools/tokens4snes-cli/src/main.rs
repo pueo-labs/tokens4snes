@@ -32,6 +32,7 @@ mod turtle;
 mod maker;
 mod measure;
 mod afterimage;
+mod night_bus;
 mod pulse;
 mod composer;
 mod layout;
@@ -155,6 +156,7 @@ fn dispatch() -> Result<(), String> {
         "voice-pronounce" => finish("voice-pronounce", json, voice::pronounce(&repo, &args)),
         "voice-compose" => finish("voice-compose",json,voice::compose(&repo, &args)),
         "afterimage-check" => finish("afterimage-check",json,afterimage::run(&repo,&args,true)),
+        "night-bus-check" => finish("night-bus-check",json,night_bus::run(&repo,&args,true)),
         "pulse-check" => finish("pulse-check",json,pulse::run(&repo,&args,true)),
         "composer-check" => finish("composer-check",json,composer::run(&repo,&args,true)),
         "voice-study" => finish("voice-study",json,voice::study(&repo, &args)),
@@ -262,6 +264,7 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     let target = flag_value(args, "--target").unwrap_or_else(|| "blank".to_string());
     if target == "fragment-card" { return lifecycle::build_card(repo, args); }
     if target == "afterimage-sessions" { return afterimage::run(repo, args, false); }
+    if target == "night-bus" { return night_bus::run(repo, args, false); }
     if target == "pulse-deck" { return pulse::run(repo, args, false); }
     if target == "scene-composer" { return composer::run(repo, args, false); }
     if target == "intermission-club" { return club::run(repo, args, false); }
@@ -661,6 +664,8 @@ VERBS:
   build     --target action-desk|good-measure|museum|notice-board|signal-voice|station-sound|voice-workshop [--out <file.sfc>] [--force] [--dry-run]
   build     --target fragment-card [--fastrom] [--out <file.sfc>] [--force] [--dry-run]
   build     --target afterimage-sessions [--out <file.sfc>] [--force] [--dry-run]
+  build     --target night-bus [--out <file.sfc>] [--force] [--dry-run]
+  night-bus-check --core <libretro.so> [--out-dir <dir>]
   afterimage-check --core <libretro.so> [--capture <room.png>] [--wav <take.wav>] [--late-wav <late.wav>]
   build     --target pulse-deck [--echo | --jam] [--out <file.sfc>] [--force] [--dry-run]
   pulse-check --core <libretro.so> [--echo | --jam] [--capture <deck.png>] [--wav <performance.wav>]

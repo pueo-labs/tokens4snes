@@ -216,3 +216,9 @@ the next integration steps. The original 38-event scripted screen remains
 the composer and pixel regression.
 
 The playable editor waits for the automatic JOY1 read to begin and finish. It derives new presses from successive samples. The map transfer selects channel 0, mode 1 and B-bus address $18, which alternates writes to the low and high VRAM data ports. For a 2048-byte map the documented eight master clocks per DMA byte account for 16,384 transfer clocks before startup and synchronization. This is a transfer budget. The framebuffer checks in verification.md establish the resulting pixels. [Controller and DMA timing](https://wiki.superfamicom.org/timing), [DMA mode 1](https://wiki.superfamicom.org/grog%27s-guide-to-dma-and-hdma-on-the-snes).
+
+## Electronic performance on the sound CPU
+
+The July 2025 [Super MIDI Pak Collab](https://supermidipak.bandcamp.com/album/super-midi-pak-collab) took MIDI compositions through SPC conversion and rendered the compilation on SNES. That makes the sound CPU itself an interesting target for finished arrangements. [Night Bus](night-bus.md) publishes whole emulator takes so the transition back to the hook is audible in context.
+
+The [Terrific Audio Driver instruction reference](https://github.com/undisbeliever/terrific-audio-driver/blob/main/docs/bytecode-assembly-syntax.md) treats delay before vibrato and pitch slides without another key-on as explicit musical decisions. Night Bus applies the first idea in original SPC700 code. Fast notes stay straight and long ones bend. The final voice plays the tune three sixteenths late, then trades that role for a rising and falling line. A follow-up listening test could compare the same bass phrase with tied slides and fresh attacks. No external code, songs or samples enter the cartridge.

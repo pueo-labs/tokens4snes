@@ -61,6 +61,7 @@ These increments fit inside Waves 12 to 20. They let the kit, instruments and ga
 
 1. Compare the two [club rooms](docs/intermission-club.md) (#9). Check the opening cue, punchline, miss and room cut on the same volume setting. In [Afterimage](docs/afterimage-sessions.md) (#52), listen for where the kick comes back without looking at the display. Keep the two takes as controls.
 2. [Pulse Deck Jam](docs/pulse-deck.md#jam) (#13) answers a bar of taps while the bass stays pinned. Try the two speakers separately and check whether players discover how to loop a reply. Select keeps one reply. Try exchanging the exported MIDI and single-reply battery (#82). Next compare player-made melodies over House and Break and test whether players want a longer chain.
+   [Night Bus](docs/night-bus.md) gives the same player three complete arrangements to compare. Ask which track they replay unaided and whether they can bring the drums back on the beat. Next try a bar-quantized cut against the live one with the same score.
 3. [The Last Waltz](docs/playtest.md#the-last-waltz) now opens from the East Pier receipt. Check whether new players discover both leaders and replay a crossing voluntarily. Next carry the corrected destination into a second mail route and interrupt every save store.
 
 After each increment, check both GitHub workflows on the resulting main commit. A source patch release makes sense for a reproducible user-facing fix. Group internal checks with the next such release. Preserve older tags and label emulator-only results.

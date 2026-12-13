@@ -100,6 +100,7 @@ const CARTS: &[Cart] = &[
     build("38-scene-composer.sfc", "Scene Composer", "eight captions", &["scene-composer"], false, None, "scene-composer"),
     Cart { file: "39-last-waltz.sfc", game: "The Last Waltz", edition: "Ferry Post night crossing", verb: Verb::FerryPost(&["--night-crossing"]), model: false, profile: None, guide: "the-last-waltz" },
     build("40-pulse-deck-jam.sfc", "Super Pulse Deck", "six-voice duet", &["pulse-deck", "--jam"], false, None, "super-pulse-deck"),
+    build("41-night-bus.sfc", "Night Bus", "three electronic records", &["night-bus"], false, None, "night-bus"),
 ];
 
 struct Built {
@@ -298,7 +299,7 @@ mod tests {
             cart, sha256: "a".repeat(64), bytes: 32768, fastrom: false,
             sram: 0, title: "TEST".into(), board: None,
         }).collect();
-        assert_eq!(built.len(), 24);
+        assert_eq!(built.len(), 25);
         let doc = manifest(&built, &[]);
         assert_eq!(doc.matches("## Picture Letters\n").count(), 1);
         assert_eq!(doc.matches("[Controls](#picture-letters)").count(), 2);

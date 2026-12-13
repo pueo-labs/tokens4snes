@@ -1,0 +1,190 @@
+; Night Bus. The host selects a record. Timer 0 owns all sixteenths.
+org $0200
+clrp
+mov $f2,#$2c
+mov $f3,#$00
+mov $f2,#$3c
+mov $f3,#$00
+mov $f2,#$7d
+mov $f3,#$00
+mov $f2,#$6c
+mov $f3,#$20
+mov $f2,#$5c
+mov $f3,#$ff
+mov $10,#$00
+mov $01,#$00
+mov a,$f4
+mov $00,a
+mov $f4,a
+mov $f7,#$a5
+poll:
+mov a,$f4
+cmp a,$00
+beq timer
+mov $00,a
+mov $f1,#$00
+mov $f2,#$5c
+mov $f3,#$ff
+mov $01,#$00
+mov $f7,#$00
+mov a,$f5
+beq ack
+cmp a,#$04
+bcs ack
+mov $01,a
+mov x,a
+mov a,$04f0+x
+mov $fa,a
+mov a,$01
+clrc
+adc a,#$04
+mov $11,a
+mov y,#$00
+setup:
+mov a,[$10]+y
+cmp a,#$ff
+beq ready
+mov $f2,a
+inc y
+mov a,[$10]+y
+mov $f3,a
+inc y
+bra setup
+ready:
+mov $12,#$00
+mov $13,#$00
+mov $16,#$00
+mov $02,#$00
+mov $03,#$01
+mov $f1,#$01
+ack:
+mov a,$00
+mov $f4,a
+timer:
+mov a,$01
+beq poll
+mov a,$fd
+beq poll
+mov $04,a
+call shimmer
+mov a,$03
+setc
+sbc a,$04
+bcc step
+beq step
+mov $03,a
+bra poll
+step:
+mov $03,#$08
+mov a,$01
+cmp a,#$03
+bne play
+mov $03,#$09
+mov a,$02
+and a,#$01
+beq play
+mov $03,#$07
+play:
+call row
+inc $02
+jmp poll
+
+; One page per voice. Zero lets the previous envelope ring.
+row:
+mov a,$01
+asl a
+asl a
+asl a
+clrc
+adc a,#$02
+mov $11,a
+mov y,$02
+mov $05,#$00
+mov $06,#$01
+mov $07,#$02
+mov a,$f6
+mov $08,a
+voice:
+mov a,$06
+cmp a,#$08
+bcs score
+bbc $08.5,fill
+bra next
+fill:
+cmp a,#$02
+bne score
+bbc $08.4,score
+mov a,$02
+and a,#$03
+clrc
+adc a,#$05
+bra hit
+score:
+mov a,[$10]+y
+beq next
+hit:
+mov x,a
+mov a,$06
+cmp a,#$40
+bne trigger
+mov a,$0800+x
+mov $12,a
+mov a,$0900+x
+mov $13,a
+mov $16,#$0c
+trigger:
+mov a,$05
+or a,$06
+mov $05,a
+mov a,$07
+mov $f2,a
+mov a,$0800+x
+mov $f3,a
+mov a,$07
+inc a
+mov $f2,a
+mov a,$0900+x
+mov $f3,a
+next:
+inc $11
+clrc
+adc $07,#$10
+asl $06
+bne voice
+mov $f2,#$5c
+mov $f3,#$00
+mov $f2,#$4c
+mov a,$05
+mov $f3,a
+mov $f5,a
+mov a,$02
+mov $f6,a
+mov $f7,#$01
+ret
+
+; Let the attack speak for twelve ticks before bending the sustained lead.
+; The pitch wanders either side of its centre without restarting the envelope.
+shimmer:
+mov a,$13
+beq done
+mov a,$16
+beq bend
+dec $16
+mov $17,#$00
+ret
+bend:
+mov x,$17
+mov a,$0440+x
+mov $14,a
+mov a,$0450+x
+mov $15,a
+movw ya,$12
+addw ya,$14
+mov $f2,#$62
+mov $f3,a
+mov $f2,#$63
+mov $f3,y
+inc $17
+and $17,#$0f
+done:
+ret
