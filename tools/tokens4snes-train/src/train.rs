@@ -18,9 +18,11 @@
 use crate::ckpt::{Checkpoint, Shape, TRAINABLE_FAMILIES, sha256_hex};
 use crate::corpus::Split;
 use crate::model::{self, Flat, IS_MATRIX, Params, Rope};
-use crate::{batch, device, flag, write_new};
+use crate::{batch, device, flag};
 use burn::tensor::{Tensor, TensorData};
 use std::fmt::Write as _;
+use std::fs::{self, File, OpenOptions};
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -137,6 +139,83 @@ struct State {
     params: Vec<Vec<f32>>,
     m: Vec<Vec<f32>>,
     v: Vec<Vec<f32>>,
+}
+
+fn lock_run(dir: &Path) -> Result<File, String> {
+    let path = dir.join("train.lock");
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .map_err(|e| format!("open {}: {e}", path.display()))?;
+    lock.try_lock().map_err(|e| format!("lock run {}: {e}", dir.display()))?;
+    Ok(lock)
+}
+
+fn checkpoint_exists_with_bytes(path: &Path, expected: &[u8]) -> Result<bool, String> {
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(format!("open checkpoint {}: {e}", path.display())),
+    };
+    let mismatch = || format!("checkpoint {} differs from the expected bytes", path.display());
+    let expected_len = expected.len() as u64;
+    if file
+        .metadata()
+        .map_err(|e| format!("stat checkpoint {}: {e}", path.display()))?
+        .len()
+        != expected_len
+    {
+        return Err(mismatch());
+    }
+    let mut actual = [0; 16 * 1024];
+    for chunk in expected.chunks(actual.len()) {
+        let actual = &mut actual[..chunk.len()];
+        file.read_exact(actual).map_err(|e| format!("read checkpoint {}: {e}", path.display()))?;
+        if actual != chunk {
+            return Err(mismatch());
+        }
+    }
+    Ok(true)
+}
+
+/// The run lock makes staging private to this writer. Unlink leftovers rather
+/// than truncating them: a stopped publisher may have already linked the file.
+fn clear_checkpoint_stage(stage: &Path) -> Result<(), String> {
+    match fs::remove_file(stage) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("remove checkpoint stage {}: {e}", stage.display())),
+    }
+}
+
+fn publish_checkpoint(path: &Path, expected: &[u8]) -> Result<(), String> {
+    let stage = path.with_extension("bin.staging");
+    if checkpoint_exists_with_bytes(path, expected)? {
+        return clear_checkpoint_stage(&stage);
+    }
+    clear_checkpoint_stage(&stage)?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&stage)
+        .map_err(|e| format!("create checkpoint stage {}: {e}", stage.display()))?;
+    file.write_all(expected)
+        .and_then(|()| file.sync_all())
+        .map_err(|e| format!("sync checkpoint stage {}: {e}", stage.display()))?;
+    drop(file);
+    match fs::hard_link(&stage, path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::AlreadyExists && checkpoint_exists_with_bytes(path, expected)? => {}
+        Err(e) => return Err(format!("publish checkpoint {}: {e}", path.display())),
+    }
+    clear_checkpoint_stage(&stage)
+}
+
+fn checkpoint_name(step: usize) -> String {
+    format!("step{step:07}.bin")
 }
 
 fn save_state(path: &Path, config: &str, s: &State) -> Result<(), String> {
@@ -357,6 +436,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
     let line = config.line();
     let run_dir = PathBuf::from(flag(args, "--run").ok_or("missing --run directory")?);
     std::fs::create_dir_all(&run_dir).map_err(|e| e.to_string())?;
+    let _run_lock = lock_run(&run_dir)?;
     let state_path = run_dir.join("state.t4s");
     let tok = crate::corpus::tokenizer(args)?;
     let train = Split::read(&config.corpus, "train")?;
@@ -370,7 +450,17 @@ pub fn run(args: &[String]) -> Result<String, String> {
         return Err("empty corpus split".into());
     }
     let mut state = if state_path.exists() {
-        load_state(&state_path, &line, &shape)?
+        let state = load_state(&state_path, &line, &shape)?;
+        if state.step > 0 && (state.step == config.steps || state.step.checked_rem(config.eval_every) == Some(0)) {
+            let checkpoint = run_dir.join(checkpoint_name(state.step));
+            if checkpoint
+                .try_exists()
+                .map_err(|e| format!("check {}: {e}", checkpoint.display()))?
+            {
+                checkpoint_exists_with_bytes(&checkpoint, &template.with_families(&state.params)?)?;
+            }
+        }
+        state
     } else {
         let params = match config.init.as_str() {
             "scratch" => init_scratch(&shape, config.seed),
@@ -499,11 +589,8 @@ pub fn run(args: &[String]) -> Result<String, String> {
             state.m = model::download(&m);
             state.v = model::download(&v);
             let bin = template.with_families(&state.params)?;
-            let name = format!("step{:07}.bin", state.step);
-            let bin_path = run_dir.join(&name);
-            if !bin_path.exists() {
-                write_new(&bin_path.to_string_lossy(), &bin)?;
-            }
+            let name = checkpoint_name(state.step);
+            publish_checkpoint(&run_dir.join(&name), &bin)?;
             save_state(&state_path, &line, &state)?;
             let mut row = format!(
                 "{}\t{lr:.6}\t{:.5}\t{:.5}\t{:.5}\t{seen}\t{secs:.1}\t{rate:.0}\t{name} {}",
@@ -518,7 +605,6 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 write!(row, "\t{:.5}\t{:.5}", r.nats_per_token(), r.bits_per_byte()).unwrap();
             }
             println!("{row}");
-            use std::io::Write;
             std::fs::OpenOptions::new()
                 .append(true)
                 .open(&log_path)
@@ -599,6 +685,75 @@ pub fn score(args: &[String]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct TempRun(PathBuf);
+
+    impl TempRun {
+        fn new() -> Self {
+            let unique = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos();
+            let dir = std::env::temp_dir().join(format!("tokens4snes-checkpoint-{}-{unique}", std::process::id()));
+            fs::create_dir(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl Drop for TempRun {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn run_lock_rejects_another_writer_until_release() {
+        let dir = TempRun::new();
+        let writer = lock_run(&dir.0).unwrap();
+        assert!(lock_run(&dir.0).is_err());
+        drop(writer);
+        assert!(lock_run(&dir.0).is_ok());
+    }
+
+    #[test]
+    fn existing_checkpoint_must_match_in_full() {
+        let dir = TempRun::new();
+        let _writer = lock_run(&dir.0).unwrap();
+        let checkpoint = dir.0.join(checkpoint_name(1));
+        let expected = b"complete checkpoint";
+        for existing in [
+            b"complete".as_slice(),
+            b"incorrect checkpoint".as_slice(),
+            b"COMPLETE checkpoint".as_slice(),
+        ] {
+            fs::write(&checkpoint, existing).unwrap();
+            let error = publish_checkpoint(&checkpoint, expected).unwrap_err();
+            assert!(error.contains("differs"), "{error}");
+            assert_eq!(fs::read(&checkpoint).unwrap(), existing);
+        }
+        fs::write(&checkpoint, expected).unwrap();
+        publish_checkpoint(&checkpoint, expected).unwrap();
+    }
+
+    #[test]
+    fn publication_recovers_both_unlinked_and_linked_stages() {
+        let dir = TempRun::new();
+        let _writer = lock_run(&dir.0).unwrap();
+        let checkpoint = dir.0.join(checkpoint_name(1));
+        let stage = checkpoint.with_extension("bin.staging");
+        let expected = b"complete checkpoint";
+        // A stopped write left an incomplete stage with no public name.
+        fs::write(&stage, b"partial").unwrap();
+        publish_checkpoint(&checkpoint, expected).unwrap();
+        assert_eq!(fs::read(&checkpoint).unwrap(), expected);
+        assert!(!stage.exists());
+
+        // A stop after linking may leave both names pointing to the same bytes.
+        fs::hard_link(&checkpoint, &stage).unwrap();
+        publish_checkpoint(&checkpoint, expected).unwrap();
+        assert!(!stage.exists());
+        assert_eq!(fs::read(&checkpoint).unwrap(), expected);
+    }
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
