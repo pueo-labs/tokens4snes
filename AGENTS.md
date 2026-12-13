@@ -48,7 +48,7 @@ Work here may come from several agent tools, and sessions can end partway throug
 
 ## Repository gates
 - **Language rule:** the ROM uses original 65816 assembly for inference and gameplay, original SPC700 assembly for native sound and generated data tables. No C, no cc65 runtime library, no third-party 65816 code, no copied routines. Tooling stays in `tools/` and `test/` and is never linked into the ROM.
-- **Period hardware only:** plain LoROM or HiROM cartridges and their SRAM. No code may assume an MCU, FPGA compute engine or RAM size that no commercial board of that class had. SA-1 is an optional, separately labeled track.
+- **Period hardware only:** plain LoROM, HiROM or ExHiROM cartridges (ExHiROM up to the 6 MiB of commercial boards, D24) and their SRAM. No code may assume an MCU, FPGA compute engine or RAM size that no commercial board of that class had. SA-1 is an optional, separately labeled track.
 - **No committed weights or images:** never commit `.bin`, `.pt`, `.gguf`, `.sfc`, `.smc` or `.rom` files, or any Nintendo or commercial firmware.
 - **Parity before speed:** no speed number in docs, commits or PRs without its parity tier and status beside it. No real-hardware claim without the recorded setup.
 - **Math changes:** any change to number formats, tables or kernels updates `docs/math.md` in the same PR, including bounds.
