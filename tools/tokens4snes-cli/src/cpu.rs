@@ -788,8 +788,13 @@ impl Cpu {
                 let value = self.read_m(0, addr)?;
                 self.load_a(value);
             }
-            0xAE => {
-                let addr = self.fetch16()?;
+            0xAE | 0xBE => {
+                let base = self.fetch16()?;
+                let addr = if op == 0xBE {
+                    self.indexed(base, self.y)
+                } else {
+                    base
+                };
                 let value = self.read_x_at(self.dbr, addr)?;
                 self.load_x(value);
             }

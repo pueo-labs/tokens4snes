@@ -31,8 +31,9 @@ pub fn check(repo: &Path) -> Result<String, String> {
     let scan = crate::scanbench::check(repo)?;
     let rescale = crate::rescalebench::check(repo)?;
     let attn = crate::attnbench::check(repo)?;
+    let ternary = crate::ternarybench::check(repo)?;
     Ok(format!(
-        "t0-check: {n} kernel results match the integer reference on the 65816 core (CRC-16, LFSR-16, argmax)\n{math}\n{tok}\n{scan}\n{rescale}\n{attn}"
+        "t0-check: {n} kernel results match the integer reference on the 65816 core (CRC-16, LFSR-16, argmax)\n{math}\n{tok}\n{scan}\n{rescale}\n{attn}\n{ternary}"
     ))
 }
 
