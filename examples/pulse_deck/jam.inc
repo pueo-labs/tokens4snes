@@ -77,6 +77,20 @@
 :
     inc
     sta VMDATAL
+keep_light:
+    ldx #9*32+27
+    stx VMADD
+    lda a:ARMED
+    ora a:TRANSFER
+    bne @pending
+    lda a:STORED
+    asl
+    inc
+    bra @put
+@pending:
+    lda #2
+@put:
+    sta VMDATAL
     rts
 lamps: .byte 1,9,10,11,0
 .endproc

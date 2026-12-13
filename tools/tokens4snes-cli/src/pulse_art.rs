@@ -136,14 +136,15 @@ pub(super) fn panel(echo: bool, jam: bool) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let mut a = Art(canvas(echo));
     if jam {
         a.text(104, 34, "JAM", 1, 15);
+        a.text(170, 73, "SAVED", 1, 6);
         a.rect(15, 136, 227, 18, 1);
         a.text(22, 136, "YOU", 1, 12);
         a.text(22, 144, "PILOT", 1, 14);
         a.rect(16, 174, 222, 34, 2);
         a.text(19, 176, "DOWN LOW    Y MID    UP HIGH", 1, 7);
         a.text(225, 144, "R", 1, 6);
-        a.text(19, 188, "R LOOP REPLY   B CLEAR", 1, 6);
-        a.text(19, 200, "A ANSWER   X PIN   START RESTART", 1, 5);
+        a.text(19, 188, "R LOOP  B CLEAR  X PIN  A ANSWER", 1, 6);
+        a.text(19, 200, "SELECT SAVE   L RECALL", 1, 5);
     }
     let mut palette = Vec::new();
     for [r, g, b] in RGB {

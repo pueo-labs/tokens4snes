@@ -6,6 +6,20 @@ org $1a00
 mov a,$03
 and a,#$0f
 bne slot
+mov a,$1b
+beq normal
+mov $1b,#$00
+mov x,#$0f
+recall:
+mov a,$40+x
+mov $20+x,a
+dec x
+bpl recall
+mov $18,#$00
+mov $19,#$ff
+mov $12,#$ff
+mov $11,#$ff
+normal:
 mov a,$12
 and a,$19
 mov $17,a

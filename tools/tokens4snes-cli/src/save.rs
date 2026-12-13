@@ -3,6 +3,8 @@
 use crate::{emu, picture::INKS, ref_model::crc16_ccitt, rombuild, sfc};
 use std::{fs, path::Path};
 
+#[path = "save_reply.rs"]
+pub(crate) mod reply;
 const PAGE: usize = 1024;
 const CARD: usize = 258;
 const CRC: usize = 5 + 3 * CARD;
@@ -70,6 +72,12 @@ fn print(card: &[u8; CARD]) -> emu::RgbImage {
 }
 
 fn export(bytes: &[u8], dir: &Path) -> Result<String, String> {
+    if let Some((generation, notes)) = reply::read(bytes) {
+        if gallery(bytes).is_ok() {
+            return Err("ambiguous mixed battery formats".into());
+        }
+        return reply::export(bytes, dir, generation, notes);
+    }
     let (generation, cards) = gallery(bytes)?;
     fs::create_dir(dir).map_err(|e| format!("create new directory {}: {e}", dir.display()))?;
     let write = |name: &str, data: &[u8]| rombuild::publish_file(&dir.join(name), data, false);
@@ -89,6 +97,9 @@ fn export(bytes: &[u8], dir: &Path) -> Result<String, String> {
 }
 
 fn import(archive: &[u8], out: &Path) -> Result<String, String> {
+    if archive.starts_with(reply::MAGIC) {
+        return reply::import(archive, out);
+    }
     if archive.len() != BACKUP || !archive.starts_with(MAGIC) {
         return Err("invalid Picture Letters archive header or length".into());
     }
@@ -105,7 +116,7 @@ fn import(archive: &[u8], out: &Path) -> Result<String, String> {
 }
 
 pub(crate) fn run(args: &[String]) -> Result<String, String> {
-    let usage = "save export <picture.srm> <new-directory> or save import <gallery.t4s> <new.srm>";
+    let usage = "save export <battery.srm> <new-directory> or save import <backup.t4s> <new.srm>";
     let args: Vec<_> = args
         .iter()
         .filter(|s| s.as_str() != "--json")

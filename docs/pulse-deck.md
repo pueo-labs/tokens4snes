@@ -27,7 +27,7 @@ cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
 
 The build produces `build/pulse-deck.sfc` without model files. A separate native SPC700 program reads its own timer, selects pitches and keys four finite BRR samples on the S-DSP. Timer 0 divides the nominal 8 kHz input by 125. Eight 64 Hz ticks make one sixteenth, for 120 BPM. Eight bars contain 128 steps. The 65816 reads the joypad and draws the SPC's committed state in Mode 1. An epoch on the audio ports publishes a complete requested voicing. The SPC applies the last accepted request on a bar boundary. [S-SMP timer and ports](https://snes.nesdev.org/wiki/S-SMP) · [S-DSP registers](https://snes.nesdev.org/wiki/S-DSP_registers)
 
-The score and samples are original. The 6,000-byte audio RAM upload includes 2,160 BRR bytes, including one silent END block for each instrument. The remaining space holds code, the directory, control and pitch tables, and padding. Voices use dry stereo. The cartridge needs no SRAM. The linker rejects a graphics or audio image that reaches the cartridge header. The NES sibling puts its synthesizer in the NMI; the SNES composition keeps playing on its independent sound processor. [NES counterpart](https://github.com/pueo-labs/Tokens4NES/tree/main/examples/pulse_deck)
+The score and samples are original. The 6,000-byte audio RAM upload includes 2,160 BRR bytes, including one silent END block for each instrument. The remaining space holds code, the directory, control and pitch tables, and padding. Voices use dry stereo. The original and Glass Echo editions need no SRAM. The linker rejects a graphics or audio image that reaches the cartridge header. The NES sibling puts its synthesizer in the NMI; the SNES composition keeps playing on its independent sound processor. [NES counterpart](https://github.com/pueo-labs/Tokens4NES/tree/main/examples/pulse_deck)
 
 ## Emulator receipts
 
@@ -63,7 +63,7 @@ Run `pulse-check --echo --core <libretro.so>` on the 32 KiB cartridge with SHA-2
 3. Press **R** during the answer. At the next downbeat the R lamp lights and the reply repeats. Play over it. If the Pilot is silent, R can also catch the phrase you are playing.
 4. Press **B** to cancel before a reply starts or release the loop at the next downbeat. B also queues the original accompaniment, respecting the bass pin. Play your next call after that downbeat.
 
-A held key gives one note. Two different taps before a sixteenth use the last tap. Simultaneous note keys are ignored. The separate A accompaniment, X bass pin, Left and Right groove choices and Start restart still work. Loops live only until cleared or powered off.
+A held key gives one note. Two different taps before a sixteenth use the last tap. Simultaneous note keys are ignored. The separate A accompaniment, X bass pin, Left and Right groove choices and Start restart still work. A loop stays live until cleared or powered off. To keep the Pilot part, press Select.
 
 ```sh
 "$cli" build --target pulse-deck --jam
@@ -72,7 +72,7 @@ A held key gives one note. Two different taps before a sixteenth use the last ta
 
 Open `build/pulse-deck-jam.sfc` or kit image 40. The Jam and Glass Echo editions are separate. Jam uses a fixed musical rule and needs no checkpoint. The replay compares a pinned performance with an untouched run on the same core. It checks step order, the sixteenth grid, both note rows, the loop lamp, stereo differences, cancellation and return to the original mix. The [audio and memory layout](math.md#pulse-deck-jam) describes the two alternating bars.
 
-On both cores, the 590-field replay of ROM `caf64589e7718511ab9d5e62cd060b62783edb2ed3fbf725b4107a804ff408ed` logged 77 successive steps. Counts below are samples differing from the untouched performance by more than two PCM counts. The second call overlaps the held reply.
+On both cores, the 590-field replay of ROM `776839d563ac04a4ea67a6228a5a07da05a0519d45fe17a16f326cd040214366` logged 77 successive steps. Counts below are samples differing from the untouched performance by more than two PCM counts. The second call overlaps the held reply.
 
 | Jam passage | Snes9x left / right | Mesen-S left / right |
 | --- | ---: | ---: |
@@ -80,3 +80,11 @@ On both cores, the 590-field replay of ROM `caf64589e7718511ab9d5e62cd060b62783e
 | Pilot reply | 0 / 5,030 | 0 / 5,004 |
 | Duet | 7,718 / 5,030 | 7,699 / 5,004 |
 | After clear | 0 / 0 | 0 / 0 |
+
+### Keep a favorite answer
+
+**Select** arms a save. The SAVED lamp glows amber until the last step of a nonempty Pilot bar, then turns green. The saved part is the 16-step reed melody, including its rests. You can arm it during your call. Press Select again to disarm it. Silence leaves the last saved reply intact.
+
+**L** brings the saved part back. The lamp turns amber during transfer. The R lamp shows when looping starts at the next bar boundary after transfer. Try changing from House to Break underneath the same melody. **B** cancels an armed save or a pending recall and releases the loop at the boundary. It leaves the battery intact.
+
+Jam remembers one reply on a 2 KiB battery. Your mallet improvisation, groove, bass pin and transport position remain session controls. [Export a MIDI file, share a single reply or restore a backup](save-format.md#pulse-deck-jam).

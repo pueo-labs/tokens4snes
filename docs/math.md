@@ -1051,7 +1051,7 @@ pair. The stamp check cannot authenticate arbitrary battery contents.
 
 The 7,664-byte upload begins at ARAM `$0200`. The four-voice bank ends
 before `$1A00`. The phrase player starts there. Pitch and mask tables
-start at `$1B00`, the tap handler at `$1BC0` and setup at `$1C00`.
+start at `$1B00`, the tap handler at `$1B20` and setup at `$1C00`.
 The mallet and reed start at `$1D00` and occupy 41 BRR blocks each,
 including one silent END block. The final 14 bytes are padding.
 
@@ -1072,3 +1072,13 @@ The DSP keys both leads with the original four voices in one write.
 The return port carries the call and reply pitch indices in bits
 0 to 3 and committed hold in bit 4. WRAM `$1300` records one such
 byte per four-byte trace stride, up to 144 events.
+
+During a recall, the 65816 sends the saved 16 entries through port 3
+in descending order on frames without a fresh gesture. Bit 7 marks a
+transfer, bits 2 through 5 select the slot and bits 0 and 1 carry a
+call index. Slot 15 invalidates a pending copy. Slot zero makes the
+staging buffer at SPC `$40..$4F` eligible for the next bar boundary.
+The player copies all 16 steps to the playing bank before keying step
+zero. On the 65816, the trace ends before `$1600`. The journal scratch
+buffer starts there, the current reply at `$1620` and the saved one
+at `$1640`. [Battery format](save-format.md#pulse-deck-jam)

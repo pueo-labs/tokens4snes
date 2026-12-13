@@ -1,11 +1,32 @@
 ; Called only for a fresh epoch. B cancels the next answer and releases
 ; the loop. The new call starts recording at the next downbeat.
 mov a,$f7
+cmp a,#$80
+bcc live
+; Each entry is addressed. Step zero is the last byte sent.
+and a,#$3c
+lsr a
+lsr a
+mov x,a
+cmp a,#$0f
+bne store
+mov $1b,#$00
+store:
+mov a,$f7
+and a,#$03
+mov $40+x,a
+mov a,x
+bne done
+mov $1b,#$01
+ret
+live:
+mov a,$f7
 and a,#$08
 beq keep
 mov $10,#$00
 mov $11,#$00
 mov $12,#$00
+mov $1b,#$00
 ret
 keep:
 mov a,$f7

@@ -49,7 +49,7 @@ pub(super) fn install(bank: &mut Vec<u8>) -> Result<(), String> {
             include_str!("../../../src/audio/pulse_jam.spcasm"),
         ),
         (
-            0x19c0,
+            0x1920,
             0x1a00,
             include_str!("../../../src/audio/pulse_tap.spcasm"),
         ),
@@ -246,6 +246,7 @@ pub(super) fn check(args: &[String], rom: &[u8], hash: &str) -> Result<String, S
             ));
         }
     }
+    battery(&core, rom)?;
     if let Some(path) = flag_path(args, "--capture") {
         scene_tiles::publish_capture(&shot.ok_or("missing loop screen")?, &path)?;
     }
@@ -253,7 +254,165 @@ pub(super) fn check(args: &[String], rom: &[u8], hash: &str) -> Result<String, S
         sound::publish_wav(&audio, &path)?;
     }
     Ok(format!(
-        "Pulse Deck Jam {hash}: {} steps, call {call:?}, reply {reply:?}, duet {both:?}, restored {clear:?}, pin and cancellation passed",
+        "Pulse Deck Jam {hash}: {} steps, call {call:?}, reply {reply:?}, duet {both:?}, restored {clear:?}, pin, cancellation, save, 26 interrupted writes, restore and recall passed",
         steps.len()
     ))
+}
+
+fn battery(core: &Path, rom: &[u8]) -> Result<(), String> {
+    use crate::save::reply;
+    let mut save = vec![0xff; 2048];
+    let take = |f| match f {
+        63..=65 => LOW,
+        81..=83 => MID,
+        101..=103 => HIGH,
+        175..=177 => 1 << 2,
+        _ => 0,
+    };
+    let mut phrase = [0; 16];
+    phrase[7] = 1;
+    phrase[10] = 2;
+    phrase[12] = 3;
+    let lamp = |run: &emu::EmuRun, color: usize| -> Result<(), String> {
+        let view = emu::crop_black(run.frame.as_ref().ok_or("missing save lamp")?);
+        if view.rgb[(9 * 8 + 4) * 256 + 27 * 8 + 4]
+            .iter()
+            .zip(art::RGB[color])
+            .any(|(&v, c)| v.abs_diff((c * 255 / 31) as u8) > 6)
+        {
+            return Err(format!("wrong save lamp at field {}", run.frames));
+        }
+        Ok(())
+    };
+    let armed = emu::drive_battery(core, rom, 195, take, &mut save)?;
+    lamp(&armed, 12)?;
+    if save.iter().any(|&v| v != 255) {
+        return Err("partial bar written to SRAM".into());
+    }
+    let first = emu::drive_battery(core, rom, 270, take, &mut save)?;
+    lamp(&first, 14)?;
+    if reply::read(&save) != Some((1, phrase)) || save[26..].iter().any(|&v| v != 255) {
+        return Err(format!(
+            "first Pilot save mismatch {:02x?}, flags {:02x?}",
+            &save[..26],
+            &first.wram[0x52..0x62]
+        ));
+    }
+    let old = save.clone();
+    let replace = |f| match f {
+        63..=65 => MID,
+        175..=177 => 1 << 2,
+        _ => 0,
+    };
+    emu::drive_battery(core, rom, 270, replace, &mut save)?;
+    let mut new = [0; 16];
+    new[7] = 2;
+    if reply::read(&save) != Some((2, new))
+        || save[..1024] != old[..1024]
+        || save[1050..] != old[1050..]
+    {
+        return Err(format!(
+            "second Pilot save mismatch {:02x?}",
+            &save[1024..1050]
+        ));
+    }
+    // Interrupt after each store, from clearing the commit tag through
+    // the last CRC byte. The actual 65816 reader must agree with Rust.
+    let mut cut = old.clone();
+    for at in std::iter::once(0).chain(1..26) {
+        cut[1024 + at] = if at == 0 { 0 } else { save[1024 + at] };
+        let mut bytes = cut.clone();
+        let boot = emu::drive_battery(core, rom, 24, |_| 0, &mut bytes)?;
+        if bytes != cut
+            || boot.wram[0x56] != 1
+            || boot.wram[0x1640..0x1650] != phrase
+            || reply::read(&bytes) != Some((1, phrase))
+        {
+            return Err(format!("lost old phrase at store {}", at + 1));
+        }
+    }
+    let mut cancelled = save.clone();
+    let stopped = emu::drive_battery(
+        core,
+        rom,
+        270,
+        |f| match f {
+            40..=42 => 1 << 10,
+            50..=52 | 212..=214 => CLEAR,
+            75..=77 => 1 << 2,
+            _ => 0,
+        },
+        &mut cancelled,
+    )?;
+    let (trace, _) = events(&stopped)?;
+    if cancelled != save
+        || stopped.wram[0x58] != 0
+        || (0..trace.len()).any(|i| stopped.wram[0x1300 + 4 * i] != 0)
+    {
+        return Err(format!(
+            "aborted recall: saved {:?} flags {:?} trace {:?}",
+            reply::read(&cancelled),
+            &stopped.wram[0x52..0x62],
+            (0..trace.len())
+                .map(|i| stopped.wram[0x1300 + 4 * i])
+                .collect::<Vec<_>>()
+        ));
+    }
+    lamp(&stopped, 14)?;
+    // The full 144-entry diagnostic trace must never touch the recall buffer.
+    let long = emu::drive_battery(
+        core,
+        rom,
+        1280,
+        |f| {
+            if (1130..1133).contains(&f) {
+                1 << 10
+            } else {
+                0
+            }
+        },
+        &mut cancelled,
+    )?;
+    if long.wram[0x1640..0x1650] != new || long.wram[0x50] & 16 == 0 || cancelled != save {
+        return Err("late recall after natural wrap lost the saved phrase".into());
+    }
+    let clean = reply::round_trip(&save)?;
+    if clean[26..].iter().any(|&v| v != 0) {
+        return Err("shared reply includes history".into());
+    }
+    for (mut bytes, notes) in [(old, phrase), (save, new), (clean, new)] {
+        let before = bytes.clone();
+        let replay = emu::drive_battery(
+            core,
+            rom,
+            395,
+            |f| match f {
+                40..=42 => 1 << 10,
+                301..=303 => CLEAR,
+                _ => 0,
+            },
+            &mut bytes,
+        )?;
+        if bytes != before {
+            return Err("recall changed SRAM".into());
+        }
+        let (steps, _) = events(&replay)?;
+        if steps.len() < 49 {
+            return Err("incomplete Pilot recall".into());
+        }
+        for i in 0..steps.len() {
+            let expected = if (16..48).contains(&i) {
+                16 | ((4 - notes[i % 16]) % 4) << 2
+            } else {
+                0
+            };
+            let got = replay.wram[0x1300 + i * 4];
+            if got != expected {
+                return Err(format!(
+                    "Pilot recall step {i}: got {got} expected {expected}"
+                ));
+            }
+        }
+    }
+    Ok(())
 }

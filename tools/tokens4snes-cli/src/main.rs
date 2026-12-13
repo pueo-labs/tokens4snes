@@ -764,8 +764,8 @@ VERBS:
   screens --core <libretro.so> --rom <file.sfc> --shots F1,F2 [--press F:a+b/hold,...] [--out-dir <dir>]
             Save PNG frames at chosen fields of a scripted controller replay.
   ci gallery-mesen|gallery-snes9x --core <libretro.so>
-  save export <picture.srm> <new-directory>
-  save import <gallery.t4s> <new.srm>
+  save export <battery.srm> <new-directory>
+  save import <backup.t4s> <new.srm>
   playtest-check [--out-dir <dir>] [--authored-only] [--core <libretro.so>]
   playtest-kit [--out-dir <dir>] [--authored-only] [--force]
             Build and check every playable cartridge for a hardware playtest.

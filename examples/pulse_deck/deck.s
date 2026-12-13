@@ -44,6 +44,9 @@ NOTES=$1300
     dex
     dex
     bpl @clear
+.ifdef JAM_GAME
+    jsr restore
+.endif
     ; A button held through power-on is not a press until it is released.
     lda #$ffff
     sta a:LAST_PAD
@@ -137,9 +140,15 @@ NOTES=$1300
     lda a:READ_MODE
     sta a:ACTIVE
     jsr log_step
+.ifdef JAM_GAME
+    jsr listen
+.endif
 @buttons:
     rep #$20
     .a16
+.ifdef JAM_GAME
+    jsr keep_pad
+.endif
     lda a:PAD
     bit #$0040                ; X pins the currently sounding bass
     beq @edit
@@ -204,14 +213,22 @@ NOTES=$1300
     .a8
     lda a:PAD
     ora a:PAD+1
+.ifdef JAM_GAME
+    bne @control
+    lda a:TRANSFER
     beq @draw
+    jsr send_saved
+    bra @publish
+@control:
+    jsr send_tap
+@publish:
+.else
+    beq @draw
+.endif
     lda a:WANT
     sta a:$2141
     lda a:RESTART
     sta a:$2142
-.ifdef JAM_GAME
-    jsr send_tap
-.endif
     inc a:EPOCH
     lda a:EPOCH
     sta a:$2140
@@ -221,6 +238,11 @@ NOTES=$1300
     cmp #$80
     bcs @again
     jsr draw
+.ifdef JAM_GAME
+    lda a:COMMIT
+    beq @again
+    jsr keep
+.endif
 @again:
     jmp @frame
 .endproc
@@ -381,6 +403,7 @@ NOTES=$1300
 .endproc
 .ifdef JAM_GAME
 .include "jam.inc"
+.include "keep.inc"
 .endif
 .include "pad_map.inc"
 .include "station_audio.inc"
@@ -393,7 +416,11 @@ tiles: .res TILE_BYTES
 .assert tiles + TILE_BYTES <= $ffc0, lderror, "pulse assets cross header"
 .segment "HEADER"
 .byte "SUPER PULSE DECK     "
+.ifdef JAM_GAME
+.byte $20,2,5,1,1,0,0
+.else
 .byte $20,0,5,0,1,0,0
+.endif
 .word 0,0
 .segment "VECTORS"
 .word 0,0,rti_stub,rti_stub,rti_stub,rti_stub,0,rti_stub

@@ -1,4 +1,8 @@
-# Picture Letters on a computer
+# Cartridge saves on a computer
+
+For a melody, see [Pulse Deck Jam](#pulse-deck-jam).
+
+## Picture Letters on a computer
 
 Save a print with X in Picture Letters or its turntable edition. Close the emulator so it finishes writing the battery, then work on a copy of the 2,048-byte `.srm`. An emulator save state contains more than battery RAM and will not work here.
 
@@ -42,3 +46,31 @@ The host backup begins with the ASCII bytes `T4SNES-PICTURE-1` and one LF, then 
 ## Replay evidence
 
 The picture benchmark saves four prints on one cartridge, exports the journal, restores it byte for byte and cold-boots the middle retained print alone. It compares the rendered artwork with the emulator viewport at rows 16 through 207. The same per-channel tolerance of eight as the cartridge screen test accommodates the cores' five-bit color expansion. The reader is also checked against an interrupted write and damaged pages. These are emulator tests. Other games use different formats.
+
+## Pulse Deck Jam
+
+Press Select while playing and wait for the green SAVED lamp. Close the emulator to flush its battery file. Use new destination names for each export and restore.
+
+```sh
+"$cli" save export 40-pulse-deck-jam.srm my-tune
+"$cli" save import my-tune/reply.t4s restored.srm
+cmp 40-pulse-deck-jam.srm restored.srm
+```
+
+- **reply.mid** plays the reed melody in a MIDI player. It uses the nearest equal-tempered pitches and a clarinet sound. At 120 BPM each sixteenth lasts 24 ticks, with a 12-tick gate. Rests count toward the full bar.
+- **reply.srm** contains only that melody at generation one on an otherwise zeroed battery. Open it alongside a separate copy of Jam under the same base name and press L.
+- **reply.t4s** is private. It holds the ASCII string `T4SNES-REPLY-1` and LF, the 32-byte SHA-256 digest and all 2,048 battery bytes including the older reply and unused space. Import checks the header, length, digest and journal before restoring the exact bytes.
+
+The [65816 journal](../examples/pulse_deck/keep.inc) uses the same page offsets, generation rule and CRC polynomial as Picture Letters. Its tag and payload identify this edition separately. Neither reader treats the other cartridge as a supported older version.
+
+| Page offset | Bytes | Meaning |
+| --- | ---: | --- |
+| 0 | 1 | Commit marker `$D5` |
+| 1 | 1 | Format version 1 |
+| 2 | 2 | Little-endian generation modulo 65,536 |
+| 4 | 4 | Item 2, generator 1, model 0, length 16 |
+| 8 | 16 | One index per step, 0 rest, 1 high, 2 middle, 3 low |
+| 24 | 2 | Little-endian CRC-16/CCITT over bytes 1 through 23, initial `$FFFF` |
+| 26 | 998 | Unused |
+
+A silent or out-of-range record is invalid. The writer clears the inactive tag, writes offsets 1 through 25, then commits the tag. The replay reconstructs each of the 26 intermediate states and cold-boots the cartridge on each. It checks the old melody, the newly committed one, the exported melody, recall after the eight-bar wrap, and cancellation during transfer. These are emulator tests.

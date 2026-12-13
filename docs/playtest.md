@@ -177,13 +177,15 @@ Images 22 and 23. Night Ferry loops on a four-voice groovebox. Changes land on t
 
 Image 40 adds Jam. Tap Down, Y and Up to play low, middle and high. Rest for a bar to hear the Pilot play your rhythm back with a different tune. Press R during a reply to keep it for the next bar, play over it, then press B to clear. The two rows show note height. The R lamp lights when the loop starts.
 
+**Keep a reply** Press Select during a call or reply. The SAVED light turns amber, then green after a complete nonempty Pilot bar. Power off, reopen image 40 and press L. Wait for the R light and play over the saved melody. B clears the live loop while keeping the saved part.
+
 **Try this in Jam** Play a short rhythm twice with different pitches. Can you recognize each answer by ear? Try catching an answer after its last note. Record whether you wanted to keep playing and which button you reached for first.
 
 **Controls:** X pins or unpins the bass. A queues the answer and B the original. D-pad Left queues House and Right queues Break. Start restarts at bar one on the next downbeat. The lamps show QUEUED, ANSWER, HOUSE, BREAK and PIN. QUEUED also stays lit from Start until bar one sounds.
 
 **Try this:** pin the bass, queue the answer, then cancel it with B before the downbeat. Switch grooves. Press Start and watch QUEUED until the downbeat. Image 23 reads GLASS ECHO under the title: listen for the glass echo on the right.
 
-**Battery** none. **Waits** none.
+**Battery** 2 KiB for image 40, none for 22 and 23. **Waits** none.
 
 ## Afterimage Sessions
 

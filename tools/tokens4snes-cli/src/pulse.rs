@@ -142,7 +142,7 @@ fn arrange(echo: bool, duet: bool) -> Result<Vec<u8>, String> {
     if duet {
         setup.push_str("call $1c00\n");
         for (hook, code) in [
-            ("; jam command", "call $1bc0"),
+            ("; jam command", "call $1b20"),
             ("; jam step", "call $1a00"),
         ] {
             if clock.matches(hook).count() != 1 {
