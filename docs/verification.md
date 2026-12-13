@@ -426,7 +426,7 @@ for power in zero random:1 random:2; do
 done
 ```
 
-The four boot and pad diagnostics are generated with `TOKENS4SNES_SHOT_DIR="$shots" "$cli" emu`. Their checked-in PNGs are compressed differently and match the new captures pixel for pixel. The [terminal inspector](#terminal-cache-inspector) uses the real model and a separate cancel-and-edit replay.
+The Mesen-S gallery also checks the four boot and pad diagnostics byte for byte. Add `--diagnostic-dir build/new-diagnostics` to keep the four PNGs in a new directory, even if a comparison fails. They come from the same title and pad replays as `TOKENS4SNES_SHOT_DIR="$shots" "$cli" emu`. The inventory test accounts for each screenshot through a gallery replay, a separate workflow comparison or one of sixteen local checkpoint captures. The [terminal inspector](#terminal-cache-inspector) uses the real model and a separate cancel-and-edit replay.
 
 The full FastROM two-prompt controller replay (`sequence --live-pad --count 256 --mapping fast`) completed on both cores with one ROM, SHA256 `1aa3e6c400d37aa49413a128be56c081dac6f543ff583e8e7dac535b2fc97155`, the same image as playtest-kit image 29. AS encoded as 1,410,447,437 and first displayed “ar” by frame 2070 after Start at 110. QQ encoded as 1,410,473,473 and first displayed “u” by frame 2045 after Start at 80. Both cores matched the full scrolled framebuffer, 253 generated IDs and all 87040 final KV bytes for each prompt. The cancel-and-replace AQ route above has its own cartridge digest.
 

@@ -774,7 +774,8 @@ VERBS:
   build --target action-desk [--station-policy indexed|full|authored]
   screens --core <libretro.so> --rom <file.sfc> --shots F1,F2 [--press F:a+b/hold,...] [--out-dir <dir>]
             Save PNG frames at chosen fields of a scripted controller replay.
-  ci gallery-mesen|gallery-snes9x --core <libretro.so>
+  ci gallery-mesen --core <libretro.so> [--diagnostic-dir <new-dir>]
+  ci gallery-snes9x --core <libretro.so>
   save export <battery.srm> <new-directory>
   save import <backup.t4s> <new.srm>
   playtest-check [--out-dir <dir>] [--authored-only] [--core <libretro.so>]

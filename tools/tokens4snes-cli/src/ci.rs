@@ -12,6 +12,12 @@ type Scene = (
     &'static [&'static str],
     &'static [(&'static str, &'static str)],
 );
+const MESEN: [(&str, Option<Language>); 3] = [
+    ("notices", None),
+    ("cape-orion", Some(Language::English)),
+    ("cape-orion-ja", Some(Language::Japanese)),
+];
+const DIAGNOSTICS: [&str; 4] = ["boot.png", "pad.png", "title.png", "cursor.png"];
 const SNES9X: &[Scene] = &[
     (
         "ferry-chest",
@@ -277,11 +283,17 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     let mut reports = Vec::new();
     match args.get(1).map(String::as_str) {
         Some("gallery-mesen") => {
-            for (name, language) in [
-                ("notices", None),
-                ("cape-orion", Some(Language::English)),
-                ("cape-orion-ja", Some(Language::Japanese)),
-            ] {
+            let keep = crate::flag_path(args, "--diagnostic-dir");
+            if let Some(path) = &keep {
+                std::fs::create_dir(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            }
+            let shots = keep.as_deref().unwrap_or(out);
+            crate::emu::diagnostic_shots(repo, &core, shots)?;
+            for file in DIAGNOSTICS {
+                published(repo, shots, file)?;
+            }
+            reports.push("Mesen-S boot, title, pad and cursor match the published PNGs".into());
+            for (name, language) in MESEN {
                 let file = format!("{name}.png");
                 let capture = out.join(&file);
                 let report = match language {
@@ -398,6 +410,65 @@ mod tests {
             .map(|line| line.rsplit_once('/').unwrap().1)
             .collect();
         assert_eq!(recordings, inventory);
+    }
+
+    #[test]
+    fn published_screens_have_replays_or_explicit_checkpoint_dependencies() {
+        use std::collections::BTreeSet;
+        let mut pending: BTreeSet<_> = include_str!("../../../docs/screenshot-sha256.txt")
+            .lines()
+            .map(|line| line.rsplit_once('/').unwrap().1)
+            .collect();
+        let mut checked = |file: &str| {
+            assert!(pending.remove(file), "missing or duplicate capture {file}");
+        };
+        for file in DIAGNOSTICS {
+            checked(file);
+        }
+        for (name, _) in MESEN {
+            checked(&format!("{name}.png"));
+        }
+        for (_, _, outputs) in SNES9X {
+            for (_, file) in *outputs {
+                if file.ends_with(".png") {
+                    checked(file);
+                }
+            }
+        }
+        for workflow in [
+            include_str!("../../../.github/workflows/ci.yml"),
+            include_str!("../../../.github/workflows/mesen-s.yml"),
+        ] {
+            for line in workflow
+                .lines()
+                .map(str::trim)
+                .filter(|s| s.starts_with("cmp "))
+            {
+                if let Some((_, file)) = line.trim_end_matches('"').split_once("docs/screens/") {
+                    checked(file);
+                }
+            }
+        }
+        // These scenes require the pinned weights and run locally.
+        let local = BTreeSet::from([
+            "comet-signoff.png",
+            "ferry-live-curator.png",
+            "ferry-post.png",
+            "ferry-radio.png",
+            "intermission-live-cabaret.png",
+            "intermission-live.png",
+            "intermission-long-clock.png",
+            "intermission-long-wait.png",
+            "notice-rumor.png",
+            "station-shift.png",
+            "terminal-decoding.png",
+            "terminal-inspector.png",
+            "terminal-phrase.png",
+            "terminal-starters.png",
+            "turtle-return-thought.png",
+            "turtle-thought.png",
+        ]);
+        assert_eq!(pending, local, "classify each new screenshot by its replay");
     }
 
     #[test]

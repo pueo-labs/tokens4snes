@@ -930,8 +930,21 @@ fn write_png(path: &Path, image: &RgbImage) -> Result<(), String> {
     crate::rombuild::publish_file(path, &bytes, true)
 }
 
-/// Four frames for the README, from one blank framebuffer and one pad framebuffer.
+/// Capture the same two Mesen-S frames as the multi-core emu check.
 /// The directory must be a real directory. The names are fixed.
+pub(crate) fn diagnostic_shots(repo: &Path, core: &Path, out: &Path) -> Result<(), String> {
+    let scratch = crate::scratch::Scratch::new("gallery-boot")?;
+    let path = scratch.path().join("blank.sfc");
+    rombuild::build_blank(repo, &path, false, false)?;
+    let blank = fs::read(path).map_err(|e| e.to_string())?;
+    let title = run_frames(core, &blank, 180, false)?.frame.ok_or("missing boot image")?;
+    let pad = run_frames(core, &crate::padbench::linked_rom(repo)?, 8, false)?
+        .frame.ok_or("missing pad image")?;
+    picture_title(&title)?;
+    picture_pad(&pad)?;
+    write_readme_shots(out, &title, &pad)
+}
+
 fn write_readme_shots(dir: &Path, blank: &EmuFrame, pad: &EmuFrame) -> Result<(), String> {
     let meta = fs::symlink_metadata(dir).map_err(|err| format!("shot dir: {err}"))?;
     if meta.file_type().is_symlink() || !meta.is_dir() {
