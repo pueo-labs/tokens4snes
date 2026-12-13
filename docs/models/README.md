@@ -21,6 +21,8 @@ Rules that keep this honest:
 
 | File | What it gives you |
 | --- | --- |
+| [model-program.md](model-program.md) | The program: every model type, what fits on 4 MiB and 6 MiB, the flagship assistant, the cartridge for each type, tooling gaps and the order of work. **Read this second.** |
+| [training-playbook.md](training-playbook.md) | The operating guide for making a model on one RTX 4090: tools, stages, defaults, commands, checks and the experiment queue. |
 | [model-design-spec.md](model-design-spec.md) | The design spec: budgets per use case, architectures, data sources with licenses, training recipe, quality bars, build order and risks. **Read this first.** |
 | [language-models.md](language-models.md) | The language model study: cost model, ternary lookup kernel, hypotheses H1 to H9 that the spec cites. |
 | [console-graphics.md](console-graphics.md) | Text to console graphics: planner, composer, critic, shape programs, evaluation design. |
@@ -32,6 +34,18 @@ Rules that keep this honest:
 | [arch-experiments.md](arch-experiments.md) | Matched-cost architecture comparison trained on the host. Source of the model-maker default below. |
 | [assistant.md](assistant.md) | The console assistant: turn format, data, probes and results so far. |
 | [tokenizer-study.md](tokenizer-study.md) | Host-only study: a 512-piece tokenizer trained on our assistant data against the pinned tok512, with the cartridge impact of a swap. |
+
+Research behind the program, each a study with its own status note:
+
+| File | What it gives you |
+| --- | --- |
+| [agentic-system.md](agentic-system.md) | The assistant cartridge as a system: routed experts, turn machine, wire format, memory, grounding, latency, the sealed agent benchmark and experiments X1 to X8. |
+| [cartridge-slate.md](cartridge-slate.md) | Fifteen cartridge proposals, one or more per model type, each at 4 MiB and 6 MiB, with period precedents, peripherals and pad text entry. |
+| [capacity-math.md](capacity-math.md) | Storage codes for low-bit weights and the four-per-byte limit, kernel cost, overflow and rounding bounds, ROM budgets, time per token, on-console learning, sampling and replay. |
+| [pretraining-and-distillation.md](pretraining-and-distillation.md) | Data, schedules, a same-vocabulary teacher, tokenizer choices and the compute plan. |
+| [post-training.md](post-training.md) | Chat fine-tuning, preference and reward stages, tool use at small scale, knowledge capacity, retrieval and judges. |
+| [quantization-and-cores.md](quantization-and-cores.md) | The bit-exact quantization contract, ternary and 2-bit training, recurrent cores, lookup memory and multiplication-free models. |
+| [rust-tooling.md](rust-tooling.md) | The state of Rust training tools in December 2026 and the trainer's gaps, ranked. |
 
 Each research file starts with a status note. Where a report disagrees with this page, this page wins.
 
@@ -72,6 +86,7 @@ Priority: P0 is shared infrastructure, P1 starts first, P5 starts last. "Ready" 
 | [#80](https://github.com/pueo-labs/tokens4snes/issues/80) | Japanese text | Kana output for Super Midnight Signal and other kana screens | P4 | #76; #77 for speech | Timing refit (with #77) and authored line families ready now. Text model blocked on #76. |
 | [#79](https://github.com/pueo-labs/tokens4snes/issues/79) | Idea Machine pitch | Buildable game pitches on the console | P5 | #76, #69, game maker (#20) | Blocked on #76 and #69. |
 | [#83](https://github.com/pueo-labs/tokens4snes/issues/83) | Song writer | Topic, title or lick to a full song with lyrics | P5 | rules maker; #76 for lyrics; #42, #40 | Ready for the rules-first maker (no model). Lyrics model blocked on #76. |
+| [#90](https://github.com/pueo-labs/tokens4snes/issues/90), #149 | General assistant (flagship, D25) | Typed requests, tools, notes and ROM facts, on 4 MiB and 6 MiB boards | P3 | kernel receipts (#87); trainer foundation (#121, #122); the sealed agent benchmark (#139) | Host work ready now: data and fine-tuning (#134, #142), the turn machine reference and benchmark (#139). Shape locked only after #87 and the routing bake-off (#131). Plan: [model-program.md](model-program.md). |
 
 Related issues: rights manifest and release gate #49, save slots #82, picture cartridge #7, voice #8, A Good Measure #40 to #43, Idea Machine #69.
 
@@ -87,6 +102,7 @@ Related issues: rights manifest and release gate #49, save slots #82, picture ca
 4. **#77 speech front end and #78 decisions.** Cheap, independent, and mostly tables and trees on the cartridge. Good parallel work for a second agent.
 5. **#76 Harbor-2.** The largest bet. It waits on measured kernels. Its retrieve, rerank and fill pipeline can start earlier.
 6. **#74, #80, #79, #83.** These build on the Harbor-2 backbone. Their rules-first or data-only parts (Japanese authored lines, the rules song maker) can start any time.
+7. **The general assistant, on the host in parallel.** Its data, fine-tuning recipe, turn machine reference and sealed agent benchmark need no new kernels ([model-program.md](model-program.md) section 9, tracks A to C). Its shape waits on the kernel receipts like every ternary model, and its trainer foundation (#121, #122, #124) serves every model above.
 
 ## The improvement loop
 
@@ -131,6 +147,7 @@ Weights and ROMs are never committed. Name them by SHA-256 and hand them over th
 ## Decisions made (December 2026)
 
 - Custom console-optimized models are the expected default, alongside the stock `stories260K` reference (D21).
+- A general assistant cartridge is the flagship text product, at 4 MiB HiROM and 6 MiB ExHiROM, with every claim gated by a sealed evaluation (D24, D25).
 - Host tools are Rust only.
 - GPU training is vendor-neutral through Burn and CubeCL, as optional cargo features: CUDA, ROCm, Metal, Vulkan or WebGPU, plus a CPU path. The owner approved these dependencies (D21). The default build keeps its current crates.
 - The work runs as a make, eval, refine, repeat loop. Runs of two days or more per model on the RTX 4090 are acceptable.
@@ -148,4 +165,4 @@ Weights and ROMs are never committed. Name them by SHA-256 and hand them over th
 
 ## Open owner decisions
 
-None open. Optional, not needed for the plan: paid human raters for studies (volunteers are the default), and native-speaker review of Japanese output (#80).
+Listed with recommended defaults in [model-program.md](model-program.md) section 12 and tracked in #171. The largest is the storage code for ternary weights, which decides whether a 6 MiB board holds about 22M or about 27M weights (16.5M if the four-per-byte kernel measures poorly) and waits on a training experiment and the kernel receipt (#87). The second is whether weights trained on share-alike text may ship or be published, since the first pretraining mix includes Wikipedia-derived text. Optional, not needed for the plan: paid human raters for studies (volunteers are the default), and native-speaker review of Japanese output (#80).

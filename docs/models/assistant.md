@@ -111,6 +111,8 @@ A 260K model learns the turn format on some prompts and almost never the content
 | Shape (dim, hidden, layers, heads, KV heads) | Parameters | Tokens seen | Dev bits per byte |
 | --- | ---: | ---: | ---: |
 | 128, 344, 6, 8, 2 | about 1.1M | 0.91B | 1.68162 |
-| 256, 688, 5, 8, 1 | about 3.5M | 0.91B of a 1.4B run | 1.48607 |
+| 256, 688, 5, 8, 1 | about 3.5M | 1.40B | 1.45536 |
 
-Fine-tuning these on chat, and the same probes and held-out benchmark for every size, come next.
+Both runs saw well under one pass of the mix (3.535B training tokens), and both are float scores on the host. The mix includes Wikipedia-derived text under CC BY-SA 4.0 and GFDL, so these checkpoints are host experiments until the share-alike decision in #171.
+
+Fine-tuning these on chat, and the same probes and held-out benchmark for every size, come next. The plan for the larger assistant is [model-program.md](model-program.md) section 6, and the steps and commands are in [training-playbook.md](training-playbook.md).
