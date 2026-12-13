@@ -115,6 +115,29 @@ make -C /tmp/tokens4snes-mesen-s/Libretro -j2
 
 The controller case starts from the scripted keyboard, then polls 16 consecutive JOY1 values and reuses the 65816 keyboard composer for fresh button edges. Right, left, down and A enter `AS` from this replay. The early-read control must return stale input, even though the busy-edge witnesses were recorded. Rust independently derives the expected events from the injected controller sequence, verifies the prompt bytes, CRC and complete nametable, then checks every active framebuffer pixel including the new cursor. Both local cores finish polling at frame 20 and display the checked picture at frame 64. This is a keyboard receipt. The packed integration below uses the same composer.
 
+## Native ternary projections
+
+`ternary-bench` assembles 20 small LoROM images and checks all 5,120 rows on each of Snes9x and Mesen-S. Each CI core job also runs these images after the eight kernel checks above. The Rust 65816 core checks the same images in `t0`, including the bank, MEMSEL and every code read address. On each emulator the proof checks the program bank, completion, fault, stack sentinel, vector bias, every table word and every signed output. The matrix at each width is identical across layouts. It covers zero, both signed extrema, the last lane, every pattern in each full group and seeded irregular rows. A partial group pads with zeros. See the [layout and timing bounds](math.md#22-packed-ternary-row-diagnostic).
+
+**T0 matched on both cores.** The table shows the larger of the two nominal H/V master-clock costs per real weight, rounded to three decimals. Setup is the larger nominal total for all builds across the full 256-row run. Each column includes only the builds through that row count. The three- and four-weight packings are called T3 and T4 here. These labels count lanes, independent of parity tier.
+
+| Width | Layout | Table bytes | Code bytes per row | FastROM setup | FastROM 64 rows | FastROM 128 | FastROM 192 | FastROM 256 | SlowROM 256 |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | T3 | 1,188 | 22 | 74,048 | 42.705 | 33.630 | 30.601 | 29.086 | 35.623 |
+| 64 | T4 | 2,592 | 16 | 129,768 | 50.922 | 35.177 | 29.882 | 27.235 | 32.921 |
+| 64 | T3 strided | 1,408 | 22 | 74,048 | 42.562 | 33.482 | 30.452 | 28.937 | 35.473 |
+| 64 | T4 strided | 4,096 | 16 | 129,768 | 50.562 | 34.680 | 29.383 | 26.737 | 32.423 |
+| 192 | T3 | 3,456 | 64 | 215,520 | 38.960 | 30.197 | 27.271 | 25.806 | 31.626 |
+| 192 | T3 strided | 4,096 | 64 | 215,520 | 38.804 | 30.017 | 27.088 | 25.624 | 31.443 |
+| 192 | Mixed | 5,886 | 55 | 313,712 | 44.277 | 31.573 | 27.312 | 25.179 | 30.619 |
+| 192 | T4 tight | 7,776 | 48 | 389,144 | 48.309 | 32.579 | 27.299 | 24.654 | 29.807 |
+| 192 | T3 strided, rebuild every 64 | 4,096 | 64 | 862,084 | 38.804 | 38.788 | 38.783 | 38.781 | 46.785 |
+| 192 | Mixed, rebuild every 64 | 5,886 | 55 | 1,254,856 | 44.277 | 44.339 | 44.333 | 44.328 | 52.846 |
+
+**Sharing the input.** Four 64-row projections can share a table if they read the same quantized vector. The paired FastROM mixed control rebuilds four times on the same matrix. T0 matched on both cores at 2,178,812 nominal clocks with rebuilds and 1,237,576 with reuse, a 43.2% reduction. The strided T3 control falls from 1,906,124 on Mesen-S and 1,906,164 on Snes9x to 1,259,464 on both, about 33.9%. For routed experts, group the up projections by input. Charge separately for each distinct down input. Requantization scales may differ. Test whether sharing the input bytes affects task quality.
+
+**Measurement limits.** Each image runs one reset phase with the display blank and interrupts off. The input is already in WRAM. The input signs affect construction branches and the packed codes affect indexed page crossings. This is a single deterministic code stream per layout. The H/V spans include native table construction, code loads, bias removal, result stores, tile transitions, refresh and the intervening latches. The empty pair is shown separately and never subtracted. Each receipt reports the ROM digest, tile spans and field crossings. Totals use 1,364 clocks per scanline and four per dot, without correcting sub-dot phase, long dots or the short line on alternate fields. Small differences of a few clocks are inconclusive. Row counts are nested prefixes of one matrix and are not independent samples. Costs exclude routing, activation quantization, recurrent updates, requantization, real bank transitions, NMI, audio and display work. The tight layout leaves just 416 bytes outside its tables in the low mirror. No live game, full token, physical timing or model accuracy follows from this kernel test. [#87](https://github.com/pueo-labs/tokens4snes/issues/87) remains open.
+
 ## Controller to packed inference
 
 Run `sequence --live-pad` with the pinned checkpoint and tokenizer. Each stock mapping boots one 512 KiB image twice. The two runs receive different pad states. Bank 14 composes three letters at most and passes their ASCII bytes in WRAM to the pinned 512-piece encoder in bank 15. The encoder admits at most five IDs including BOS and the space prefix. Layer zero reads those IDs from WRAM, then feeds each greedy choice back after the prefix. The host computes its expectation separately.

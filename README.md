@@ -82,6 +82,8 @@ Harbor Almanac has three planned play styles. **Fast** handles short conversatio
 
 The Rust tools can now compare the 1.1M and 3.5M students in float and int8 on the same development conversations. The [first calibration](docs/models/assistant.md#integer-calibration) shows why a larger student needs its own fixed-point range. Both are host experiments awaiting cartridge parity. See the [training playbook](docs/models/training-playbook.md) for the commands and checks.
 
+The [native ternary benchmark](docs/verification.md#native-ternary-projections) measures the cost of building lookup tables on the SNES. At width 192, four 64-row projections sharing one input took 43.2% fewer nominal FastROM clocks than rebuilding the same mixed tables four times. All rows matched the Rust integer reference on Snes9x and Mesen-S (T0, blank display). A full assistant turn still needs its own test.
+
 ## Learn more
 
 | If you want to... | Start here |

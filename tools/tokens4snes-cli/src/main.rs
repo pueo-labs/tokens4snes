@@ -192,6 +192,7 @@ fn dispatch() -> Result<(), String> {
         "first-token" => finish("first-token", json, projection::first_token(&repo, &args)),
         "projection" => finish("projection", json, projection::check(&repo, &args)),
         "t0" => finish("t0", json, t0::check(&repo)),
+        "ternary-bench" => finish("ternary-bench", json, ternarybench::native::both(&repo)),
         "convert" => cmd_convert(&repo, &args, json),
         "t3" => cmd_t3(&repo, &args, json),
         "fixup" => cmd_fixup(&repo, &args, json),
@@ -718,6 +719,8 @@ VERBS:
   mac-check Assemble the no-model matrix bench and run it on the Rust 65816
             core. Rows must match the integer dot product. Clock totals are
             the host bus model, not a seconds-per-token figure.
+  ternary-bench  Verify native table setup and width-64/192 T3/T4 projections
+            with H/V receipts on Snes9x and Mesen-S (local libretro cores).
   t0        Assemble the no-model kernel benches and run them on the Rust 65816
             core. CRC-16, LFSR-16, signed argmax, division, multiply, shifts,
             softmax, SwiGLU, RoPE, RMSNorm, the short-row sampler, a synthetic

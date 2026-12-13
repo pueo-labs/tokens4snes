@@ -1,6 +1,6 @@
 # The model program: every model type, both cartridge sizes, and the order of work
 
-> **Status.** Program plan, December 12, 2026. It ties the research pages in this directory into one plan. Nothing in it has run on a 65816: every speed, latency or size figure for a custom model is an estimate with no parity tier, and every stock figure names its tier. Designs here are proposals until their gates pass. Where this page disagrees with the [start-here page](README.md), the start-here page wins. How to train each model is in the [training playbook](training-playbook.md).
+> **Status.** Program plan, updated December 13, 2026. The [native lookup diagnostic](../verification.md#native-ternary-projections) has two-core T0 measurements. Custom model sizes and full-token speeds below remain planning estimates without a parity tier unless explicitly labeled. Designs remain proposals until their gates pass. Where this page disagrees with the [start-here page](README.md), the start-here page wins. See the [training playbook](training-playbook.md) for training.
 
 ## 1. What we are building
 
@@ -34,8 +34,8 @@ The answer depends on how ternary weights are packed into bytes. The kernel load
 | Format | Bits per weight | Inner loop, clocks per weight (cycle-table estimate with no parity tier, unless marked measured) | Stored on 4 MiB | Stored on 6 MiB | Status |
 | --- | ---: | ---: | ---: | ---: | --- |
 | int8 | 8 | 313 to 331 per multiply-accumulate in the stock useful loop (measured: FastROM bus model, T1/T2 parity) | 3.4M | 5.5M | Runs today |
-| Three ternary weights per byte | 2.67 | 19.3 to 21.3 | 10.2M | 16.5M | The kernel first planned in [language-models.md](language-models.md) 3.2; not yet measured (#87) |
-| Four ternary weights per byte | 2.0 | 14.5 to 16.0 | 13.6M | 22.0M | **Recommended default.** Unconstrained, and the fastest per weight; not yet measured |
+| Three ternary weights per byte | 2.67 | 19.3 to 21.3 | 10.2M | 16.5M | Inner-loop estimate. The T0 diagnostic favors three lanes at low table reuse (#87). |
+| Four ternary weights per byte | 2.0 | 14.5 to 16.0 | 13.6M | 22.0M | Inner-loop estimate. Recommended storage default, with a larger table setup cost. |
 | Five per byte, decoded through two tables | 1.6 | 34.4 | 17.0M | 27.5M | No constraint on the model, but about twice the inner-loop cost |
 | Five per byte, 8-bit accumulator | 1.6 | 15.5 to 17.5 | 17.0M | 27.5M | Needs activations limited to about 5.7 bits; a training experiment |
 | Five per byte, at least two zeros in every five | 1.6 | 12.8 | 17.0M | 27.5M | Constrains the weights; a training experiment |
@@ -44,7 +44,7 @@ Stored counts assume 768 KiB kept for everything that is not a weight code: prog
 
 What this means, plainly:
 
-- **Four weights per byte is the plan of record: a ceiling of about 22M stored on 6 MiB and 13.6M on 4 MiB.** It needs no training experiment, because it puts no constraint on the model. Its kernel is unmeasured, like every ternary kernel here (#87), and above about 150 to 200 inputs its tables live outside the low mirror. If the four-per-byte loop measures poorly, the fallback is three per byte: 16.5M and 10.2M. The costed designs sit under these ceilings: about 21M and 11M (section 6), or 18M and 12M (the balanced budget above).
+- **Four weights per byte is the storage default.** The ceilings are about 22M stored on 6 MiB and 13.6M on 4 MiB. Three per byte gives 16.5M and 10.2M. The actual fit must count each matrix's chosen packing and padding. At width 192 the four-lane tables use 7,776 bytes, leaving 416 mirror bytes for everything else. A 55-code mixed row fits the diagnostic's 6 KiB table budget. The [T0 comparison](../verification.md#native-ternary-projections) supports sharing one build across routed up projections that read identical inputs. Profile separate builds for down projections. The live display, audio and interrupt cases in #87 remain open.
 - **27M on 6 MiB and 17M on 4 MiB are real only if a five-per-byte format survives a training experiment** on the expert matrices, where bytes bind and clocks do not. #133 tracks both experiments and the kernel measurement.
 - **The 6 MiB board buys about 60 percent more stored weights** than 4 MiB at the same speed (half again the ROM, with the fixed reserve paid once). Reading weights from the SlowROM area past 4 MiB costs 2 clocks per code byte, at most about 0.02 s per token: negligible, provided the program stays in the fast banks.
 - **Speed follows active weights.** At an all-in cost of 40 to 80 clocks per active weight, 2.1M active weights is about 3.9 to 7.8 s per token, and 1.25 times that with the display, sound and interrupts live. This repository's cycle-table estimates have landed 2.3 to 2.5 times optimistic once built, and above about 80 clocks per weight the live figure leaves the 4 to 10 s range, which is also where #87 says the ternary track stops. The kernel receipt (#87) decides, and until it does no shape is locked.
@@ -157,9 +157,9 @@ Detail and sources: [rust-tooling.md](rust-tooling.md). Commands: [training-play
 
 | Gap | Why it matters | Issue |
 | --- | --- | --- |
-| The integer reference only knows the stock shape, and scoring is float | Integer results are the only ones allowed to promote a model | #121 |
+| Integer development scoring covers checked tok512 students. Integer held-out generation and generic native parity remain open | Promotion needs integer task outcomes and a cartridge receipt | #121 |
 | No quantization-aware training | The largest quality gap between what we train and what the cartridge runs | #122, #123 |
-| No job queue | One heavy job at a time is a rule kept by hand today | #124 |
+| The serial Rust queue needs resource preflight and verified recovery | Keep one heavy job active on the training machine | #124 |
 | The training loop is overhead-bound | A plausible 2 to 5 times more tokens per GPU-day | #125 |
 | The corpus loads into RAM | Caps corpus size and slows starts | #126 |
 | No run manifest, model card or runs table | Evidence is assembled by hand; publication needs it | #127 |
