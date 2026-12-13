@@ -47,7 +47,7 @@ The stock checkpoint has 260,032 parameters. Its FastROM bus-model measurement i
 
 ## ML waves
 
-These are the trainer and model workstreams within Waves 12 to 20. Use the local RTX 4090 for neural training, one heavy job at a time. The CPU integer reference and the two emulator cores provide independent cartridge checks. [Detailed dependencies and model roster](docs/models/model-program.md)
+These are the trainer and model workstreams within Waves 12 to 20. Use the local RTX 4090 for neural training, one heavy job at a time. The CPU integer reference and the two emulator cores provide independent cartridge checks. [Detailed dependencies and model roster](docs/models/model-program.md) · [Experiment protocol](docs/models/experiment-protocol.md)
 
 | Wave | Work and exit evidence |
 | --- | --- |

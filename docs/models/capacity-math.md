@@ -233,17 +233,17 @@ For a matrix with n inputs and R rows sharing one table:
 
 with c_grp = 64 (long tables) or 58 (mirror tables), c_row = 88, and 2 / g more for SlowROM codes.
 
-Table 5. Clocks per weight for the matrices of section 5 (d = 192, f = 64), cycle-table build / planning build [estimate, no parity tier].
+Table 5. Clocks per weight for the matrices of section 5 (d = 192, f = 64), cycle-table build / planning build [estimate, no parity tier]. T4 uses the mirror at width 64 and long addressing at width 192.
 
-| Matrix | n | R | T3, mirror | T4, long | T5N, long |
+| Matrix | n | R | T3, mirror | T4, placement above | T5N, long |
 |---|---|---|---|---|---|
 | mixer gate and candidate | 192 | 384 | 21.6 / 22.9 | 20.1 / 22.9 | 23.8 / 28.3 |
 | mixer output | 192 | 192 | 23.3 / 26.0 | 23.8 / 29.3 | 31.0 / 38.7 |
 | expert up-projections and router | 192 | 628 | 20.9 / 21.7 | 18.7 / 20.4 | 21.0 / 24.2 |
-| expert down-projection | 64 | 192 | 24.2 / 27.0 | 24.7 / 30.2 | 33.0 / 40.8 |
+| expert down-projection | 64 | 192 | 24.2 / 27.0 | 23.2 / 28.7 | 33.0 / 40.8 |
 | head | 192 | 512 | 21.1 / 22.1 | 19.2 / 21.3 | 22.0 / 25.7 |
 
-Break-even between group sizes [derived from the model]: g = 3 beats g = 2 when R > (b_3 - b_2) / (c_grp/2 - c_grp/3) = 33 rows (56 with planning builds). g = 4 beats g = 3 when R > 135 rows (238 with planning builds). The down-projections and the mixer output have R = 192, which is on the wrong side of the planning threshold. The measured build cost decides their group size.
+Break-even depends on placement [derived from the model]. For T3 in the mirror and T4 in long WRAM at width 192, the crossover is `R = (b_4 - b_3) / (58/3 - 64/4)`. This gives 216 rows by the cycle table and 381 with planning builds. At width 64 both tables fit the mirror, giving about 149 and 263 rows. A 192-row down-projection therefore favors T4 in the first estimate and T3 in the second. Measure table builds and rows by width and placement before selecting the format.
 
 Break-even against a multiplier. A lookup beats a multiply chain costing c_mul clocks per MAC when R > b_g / (c_mul - c_grp / g).
 
@@ -305,11 +305,11 @@ Each row output is y = round(P / 2^s) with P = S m, where the scale is an intege
 
     y = sgn(P) floor((|P| + 2^(s-1)) / 2^s) = floor((P + 2^(s-1) - [P < 0]) / 2^s).
 
-Check at s = 8: P = 128 gives 1, P = -128 gives -1, P = -127 gives 0, P = -384 gives -2. P fits 24 bits because |S| <= 32,767 and m <= 255.
+Check at s = 8: P = 128 gives 1, P = -128 gives -1, P = -127 gives 0, P = -384 gives -2. The product P fits signed 24 bits for |S| <= 32,767 and m <= 255. The rounding intermediate needs its own bound. At the maximum positive product, adding half for s >= 17 can exceed signed 24 bits. Use a wider intermediate or a quotient and remainder implementation, or prove the encoded shift and scale exclude this case.
 
 - A matrix whose output feeds a norm needs no numerator, since the norm is scale invariant up to rounding. Use m = 1 and a fixed s. With s = 8 the result is the high byte after adding 127 + [S >= 0]: about 40 to 50 clocks per row, 0.2 clocks per weight at n = 192 [cycle estimate].
-- A matrix that writes into the residual stream (mixer output, expert down-projection, memory projection) carries one (m, s) per matrix. That is one signed 16 x 8 PPU multiply per row, about 170 clocks, 0.9 clocks per weight at n = 192 [cycle estimate].
-- Round-half-up would fold into the table bias at no cost, but it differs from ties-away on exact negative ties. #94 chose ties away, so the 40 clocks are paid.
+- A matrix that writes into the residual stream (mixer output, expert down-projection, memory projection) carries one (m, s) per matrix. A signed 16 x 8 PPU multiply costs about 170 clocks, 0.9 clocks per weight at n = 192 [cycle estimate], and directly covers m <= 127. Numerators 128 to 255 require a tested unsigned correction or a different encoding and cost bound.
+- Biased rounding could fold into the table bias, but differs from ties-away on exact negative ties. Retain the explicit rounding step in this estimate pending the #94 contract.
 - Two-stage rounding (to 16 bits, then to 8) can differ from single rounding by one LSB and is excluded.
 
 ### 3.3 Normalization in integers
@@ -332,13 +332,13 @@ Whichever norm is used, the table build computes B exactly as a by-product (it s
 
 ### 3.4 The residual stream
 
-Keep the residual as signed 16-bit words and clip every sublayer output to |y| <= Y. With 2L sublayers, the embedding and one memory injection, |r| <= (2L + 2) Y. For L = 6 and Y = 2,047 that is 28,658 <= 32,767, so residual adds cannot overflow and need no saturation test [derived]. The stock model reaches the same safety by a measured clamp: docs/math.md records 13 clamped RMSNorm outputs on the receipt prompts [receipt]. The new design should have zero clamps by construction.
+Keep the residual as signed 16-bit words and clip every sublayer output to |y| <= Y. With 2L sublayers, the embedding and one memory injection, |r| <= (2L + 2) Y. For L = 6 and Y = 2,047 that is 28,658 <= 32,767 [derived]. For L = 8 the same proof needs Y <= floor(32,767 / 18) = 1,820. Count additional memory injections in the bound. The stock model reaches safety with a measured clamp: docs/math.md records 13 clamped RMSNorm outputs on the receipt prompts [receipt].
 
 ### 3.5 What the Rust reference must assert
 
 1. At every table build: B <= B_decl(layer, matrix) <= 32,767 (T4) or 32,512 (T5N), and for T5N every B_g <= 127. B_decl is the per-layer accumulator bound #104 asks the package to declare.
 2. Every activation lies in [-A, A] for the declared clip A, and -128 never occurs.
-3. No row accumulator carries: U <= 65,535 after every group.
+3. For T3 and T4 the unsigned row accumulator cannot carry out: U <= 65,535 after every group. T5N deliberately accumulates low-byte carries. Assert each entry fits a byte, the carry count stays in range and the recovered sum is exact.
 4. Requantization is the single-rounding formula of 3.2, and the count of outputs that hit the clip Y is reported per matrix. Rows declared clip-free must count zero on the gate corpus.
 5. |r| <= (sublayers so far + 2) Y after every residual add.
 6. In the recurrent update, 0 <= Z <= 2^q and the new state lies between the old state and the candidate (4.1).
@@ -368,7 +368,7 @@ Properties [derived]:
 4. Dead zone. The increment round(Z (c - h) / 2^q) is zero whenever |c - h| < 2^(q-1) / Z state LSB. At Z = 1 the state stalls within 2^(q-1) state LSB of its target, which is the bound of item 3, so that bound is tight.
 5. Typical size. If the per-step rounding errors are independent and uniform, the stationary RMS error is 1 / sqrt(12 z (2 - z)) state LSB.
 
-Rule: F >= q. A 16-bit state with 8 fractional bits and gates of at most 8 bits keeps the accumulated rounding error at or below half an activation LSB for every sequence length.
+Rule: F >= q. With the same quantized gates, candidate and initial state, eight fractional bits with q <= 8 keep the stated recurrence rounding bound at or below half an activation LSB. Sub-LSB stalls can remain. Measure additional drift from quantized gates, candidates and changes between layers against the float network.
 
 Table 8. Worst-case accumulated rounding error in state LSB [derived].
 
@@ -395,15 +395,15 @@ Per layer the state is h (2d bytes), plus 2d more if the block keeps a token-shi
 
 Table 9. State size and what fits [derived]; copy time [cycle table, estimate, no parity tier].
 
-| d, L | State bytes | ROM snapshots per 32 / 64 KiB | Save slots in 32 KiB SRAM (2 KiB kept back) | Block copy |
+| d, L | State with 140 B bookkeeping | ROM snapshots per 32 / 64 KiB | Raw slots in 32 KiB SRAM (2 KiB kept back) | Payload copy estimate |
 |---|---|---|---|---|
-| 160, 6 | 3,840 | 8 / 17 | 8 | 0.18M clocks, 8.2 ms |
-| 192, 6 | 4,608 | 7 / 14 | 6 | 0.21M clocks, 9.9 ms |
-| 256, 6 | 6,144 | 5 / 10 | 5 | 0.28M clocks, 13.2 ms |
+| 160, 6 | 3,980 | 8 / 16 | 7 | 0.18M clocks, 8.2 ms |
+| 192, 6 | 4,748 | 6 / 13 | 6 | 0.21M clocks, 9.9 ms |
+| 256, 6 | 6,284 | 5 / 10 | 4 | 0.28M clocks, 13.2 ms |
 
-A ROM "system prompt" snapshot is the exact integer state after the reference has read the prompt. It is bit-exact by construction, because the reference and the cartridge compute the same integer function, and that is a parity claim to test directly: load the snapshot, continue, and compare against a console-run prefill. At d = 192 a snapshot is 4,608 B, so 227 fit per MiB. A 200-token system prompt would take 12 to 25 minutes to prefill on the console at 40 to 80 clocks per weight [estimate]. The snapshot loads in 10 ms. Snapshots do not compose: the state after prompt A then B is not a function of the two separate snapshots, so each ordered combination is its own snapshot.
+A ROM "system prompt" snapshot stores the reference's integer state after the prompt. Test parity by loading it, continuing, and comparing against a console-run prefill. At d = 192 and L = 6 the complete snapshot is about 4,748 B, so up to 220 fit per MiB before alignment and catalog entries. A 200-token system prompt would take 12 to 25 minutes to prefill on the console at 40 to 80 clocks per weight [estimate]. The payload copy is about 10 ms [estimate]. Each ordered prompt combination needs its own snapshot.
 
-An SRAM save is the same copy plus a CRC-16 at 150 to 300 clocks per byte, 32 to 64 ms in all [cycle estimate]. Saving after every generated token costs under 2% of token time and makes multi-hour letters safe against power loss.
+The raw slot counts exclude journals, headers and redundant copies. A full snapshot save also needs a CRC, sequence handling and commit stores. Journal committed tokens separately from state snapshots. With snapshots every 16 tokens and 30 to 90 seconds per token [estimate, no parity tier], replaying 15 tokens could take 7.5 to 22.5 minutes. Measure worst resume time and test power cuts at each write boundary separately from how much committed text survives.
 
 ## 5. Sparse routing
 
@@ -592,7 +592,7 @@ BM25 (Robertson and Zaragoza 2009) scores a card D for query q as
 
 Every factor except the set of query terms is static. So the host precomputes each term weight as a one-byte impact, I(t, D) = round(255 w(t, D) / w_max), and the console only adds bytes.
 
-- Bounds. A query of at most 16 terms scores at most 16 x 255 = 4,080, which is 12 bits, so 16-bit accumulators have 4 bits to spare [derived]. The quantization error is at most half an impact unit per term, so two cards can swap rank only when their exact scores differ by less than q / 510 of w_max for a q-term query.
+- Bounds. A query of at most 16 terms scores at most 16 x 255 = 4,080, which is 12 bits, so 16-bit accumulators have 4 bits to spare [derived]. A q-term score has error at most `q * w_max / 510`. Two cards' errors can point in opposite directions, so quantization can change their rank or tie when their exact scores differ by at most `q * w_max / 255`.
 - Layout. A hashed keyword directory (4 bytes per bucket: pointer and an 8-bit fingerprint) and postings of 2 bytes (12-bit card number, 4-bit impact, up to 4,096 cards) or 3 bytes (16-bit card number, 8-bit impact). With 12 indexed terms per card the index is 24 to 36 bytes per card.
 - Cost. About 180 clocks per posting. Lists are stored in decreasing impact and cut at 64, so a 4-term query touches at most 256 postings, 46K clocks. The top-1 scan over N cards at 40 clocks each dominates: 0.32M clocks at N = 8,000. The whole query is under 0.5M clocks, 0.02 s [cycle estimate].
 
@@ -613,6 +613,8 @@ Table 15. Card storage [sample-based estimate].
 | order-1 static code, 4.74 bits per token | 72.7 | 14,429 | 10,847 |
 | order-2 static code, 3.58 bits per token | 54.9 | 19,101 | 13,290 |
 | coded against the n-gram memory, 1.39 bits per byte | 34.7 | 30,196 | 17,855 |
+
+Check the card count against the actual postings. At 40,000 cards and 12 three-byte postings per card, postings alone consume 1,440,000 bytes. A 1.5 MiB allowance then leaves about 3.3 bytes per card for text and directory entries. Start by measuring 10,000 to 20,000 deduplicated cards and report the full packed image, touched score storage and query latency before raising the target (#146).
 
 - Plain 16-bit token numbers are worse than ASCII. A 512-piece vocabulary averages 1.63 bytes per token on general English and each number takes 2 bytes.
 - Nine-bit packing saves 31% over ASCII with a trivial decoder. A static order-0 code saves 50%, and order-1 saves 64% with a pruned table of about 16 KiB (top successors per previous token plus an escape).
@@ -821,7 +823,7 @@ Each row gives the working value, its basis, the measurement in #87 that would r
 |---|---|---|---|---|
 | 1 | All-in clocks per active ternary weight | 23.2 by cycle table, 28.5 with planning constants, 53 to 58 with the historic factor | one full layer and one full token on the bus model, divided by active weights | The active budget. At 5 s live per token, active = 85.9M / cost: 2.15M at 40, 1.43M at 60, 1.07M at 80. Above 80, #87 says stop. |
 | 2 | Inner loop per group of 4 | 64 clocks with long tables, 58 with mirror tables (16.0 and 14.5 per weight) | the counted loop on both emulators | If long tables cost 80 or more, T3 in the mirror wins and stored weights fall by a quarter. |
-| 3 | Table build per input | 1,400 by cycle table, 2,470 planning | the Gray-order build for g = 3 and g = 4, in and out of the mirror | Group size for matrices with 192 rows (break-even 135 against 238 rows), and whether builds are 20% or 30% of a token. |
+| 3 | Table build per input | 1,400 by cycle table, 2,470 planning | the Gray-order build for g = 3 and g = 4, in and out of the mirror | Group size for matrices with 192 rows, and whether builds are 20% or 30% of a token. Compare the placement-specific crossovers in section 2.3. |
 | 4 | Per-row overhead | 88 clocks (planning 130; the stock path pays 5,466 [receipt]) | row prologue and epilogue with the push-to-buffer form | The narrowest sensible row. A 64-input expert row pays 1.4 clocks per weight at 88 and 4.7 at 300, which would argue for wider experts. |
 | 5 | SlowROM surcharge | 2 clocks per code byte, 0.005 to 0.02 s per token | the same kernel with codes in a bank past 4 MiB | Confirms that the 6 MiB board is free in speed. Only a result several times larger would change placement. |
 | 6 | Five-per-byte expert formats | T5N 15.5 to 17.5 inner and +5.3 all-in, T5D +18.4, S5 12.8 inner | the T5N loop with real carry rates and its 243-entry build | Whether 27M and 17M stored are reachable, or the plan is 22M and 13.6M at T4. Needs the training result as well. |
