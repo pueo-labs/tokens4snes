@@ -257,7 +257,7 @@ Run in this order and stop at the first stage that does not beat its control (po
 tokens4snes-cli eval --corpus TinyStories-valid.txt --model runs/student-a/step0001500.bin --model-sha256 <sha>
 ```
 
-- **Today, any other shape.** Float only (`score`, `probe`, `heldout`). Such results are progress reports and cannot promote a model.
+- **Today, any other shape.** Use `score`, `probe` and `heldout` for float assistant results. For a CPU comparison with stock on the pinned TinyStories validation excerpts, use `tokens4snes-cli eval --corpus TinyStories-valid.txt --candidate-float <checkpoint> --candidate-sha256 <sha>`. The comparison uses complete excerpts that fit the common context, capped at 256 positions. It accepts tied tok512 trainer checkpoints up to 64 MiB. These results cannot promote a model.
 - **Planned.** `eval-int` on the corpus dev windows (rank 1) and integer `heldout` with a KV cache (rank 9), as queued CPU jobs that still obey rule 1.
 - **Rules.** Dev split only while refining. The sealed set runs once per candidate, with its digest, the named baseline on the same set and thresholds fixed beforehand. Paired bootstrap for scores, Wilson intervals for rates, exact McNemar for paired binary outcomes (spec 5). Report a risk and coverage curve for abstention, never one accuracy (agent 5.4).
 - **Judges.** A local judge may rank data and open chat only after POST-E6: kappa at least 0.6 against owner labels, swap consistency at least 90%, dummy-answer acceptance under 5%, self-preference gap under 5 points. Teacher and judge are both Qwen-family today, so self-preference is a live risk (post 5.5). Prefer reference "contains" checks where a reference exists.

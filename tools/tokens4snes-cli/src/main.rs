@@ -797,7 +797,7 @@ VERBS:
             Check the village postings, evidence, ending and original room pixels.
   lifecycle [--core <libretro.so> [--capture <new.png>]] [--json]
             Run the shared ABI fixture at two WRAM direct pages.
-  eval --corpus <path> [--model <path> --model-sha256 <hex>] [--stock-context] [--tiny1m <pinned-model.bin> [--raw-stories] | --samplers] [--window full|64|112|144|256] [--sinks 0|4] [--json]
+  eval --corpus <path> [--model <path> --model-sha256 <hex>] [--stock-context] [--candidate-float <path> --candidate-sha256 <hex> | --tiny1m <pinned-model.bin> [--raw-stories] | --samplers] [--window full|64|112|144|256] [--sinks 0|4] [--json]
             Score the 300 frozen validation excerpts with float and integer arithmetic.
   mass-study [--prompt <text> | --corpus <validation-file> | --facts] [--model <path>] [--tokenizer <path>] [--json]
             Measure attention mass and compare two host arithmetic controls on pinned inputs.

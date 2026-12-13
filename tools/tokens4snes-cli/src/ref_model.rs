@@ -501,6 +501,64 @@ struct FloatShape {
     context: usize,
 }
 
+const FLOAT_CHECKPOINT_CAP: usize = 64 * 1024 * 1024;
+
+impl FloatShape {
+    fn from_header(header: [i32; 7]) -> Result<Self, String> {
+        let [dim, hidden, layers, heads, kv_heads, vocab, context] = header;
+        let bad_geometry = || format!("unsupported float checkpoint geometry {header:?}");
+        if vocab.unsigned_abs() as usize != VOCAB
+            || [dim, hidden, layers, heads, kv_heads].iter().any(|&n| n <= 0)
+            || context < 2
+        {
+            return Err(bad_geometry());
+        }
+        let [dim, hidden, layers, heads, kv_heads, _, context] = header.map(|n| n as usize);
+        if !dim.is_multiple_of(heads)
+            || !(dim / heads).is_multiple_of(2)
+            || !heads.is_multiple_of(kv_heads)
+        {
+            return Err(bad_geometry());
+        }
+        Ok(Self {
+            dim,
+            hidden,
+            layers,
+            heads,
+            kv_heads,
+            context,
+        })
+    }
+
+    fn tensor_counts(self, tied: bool) -> Result<[usize; 13], String> {
+        let Self { dim, hidden, layers, heads, kv_heads, context } = self;
+        let head = dim / heads;
+        let kv = head * kv_heads;
+        let product = |factors: &[usize]| {
+            factors
+                .iter()
+                .try_fold(1usize, |n, &x| n.checked_mul(x))
+                .ok_or("float checkpoint tensor size overflow")
+        };
+        // llama2.c v0 family order, including legacy RoPE and optional output head.
+        Ok([
+            product(&[VOCAB, dim])?,
+            product(&[layers, dim])?,
+            product(&[layers, dim, dim])?,
+            product(&[layers, kv, dim])?,
+            product(&[layers, kv, dim])?,
+            product(&[layers, dim, dim])?,
+            product(&[layers, dim])?,
+            product(&[layers, hidden, dim])?,
+            product(&[layers, dim, hidden])?,
+            product(&[layers, hidden, dim])?,
+            dim,
+            product(&[context, head])?,
+            if tied { 0 } else { product(&[VOCAB, dim])? },
+        ])
+    }
+}
+
 #[derive(Clone)]
 pub struct FloatTransformer {
     shape: FloatShape,
@@ -565,7 +623,11 @@ impl AttentionWindow {
 impl FloatTransformer {
     pub fn load(model_path: &Path) -> Result<Self, String> {
         let raw = read_capped(model_path, convert::MODEL_READ_CAP)?;
-        Self::decode(&raw, [64, 172, 5, 8, 4, 512, 512])
+        Self::decode_stock(&raw)
+    }
+
+    pub(crate) fn decode_stock(raw: &[u8]) -> Result<Self, String> {
+        Self::decode(raw, [64, 172, 5, 8, 4, 512, 512])
     }
 
     pub(crate) fn load_tiny1m(path: &Path) -> Result<Self, String> {
@@ -578,68 +640,91 @@ impl FloatTransformer {
         Self::decode(&raw, [128, 352, 4, 2, 2, -512, 256])
     }
 
-    fn decode(raw: &[u8], expected: [i32; 7]) -> Result<Self, String> {
-        if raw.len() < 28 {
-            return Err("model truncated".to_string());
+    pub(crate) fn load_trainer_candidate(path: &Path, expected_digest: &str) -> Result<Self, String> {
+        let raw = read_capped(path, FLOAT_CHECKPOINT_CAP)?;
+        if crate::sfc::sha256_hex(&raw) != expected_digest {
+            return Err("trainer candidate SHA-256 mismatch".into());
         }
-        if !raw[..28]
-            .as_chunks::<4>().0.iter()
-            .map(|b| i32::from_le_bytes(*b))
-            .eq(expected)
-        {
+        Self::decode_trainer_candidate(&raw)
+    }
+
+    fn header(raw: &[u8]) -> Result<[i32; 7], String> {
+        let bytes: &[u8; 28] = raw.first_chunk().ok_or("model truncated")?;
+        Ok(std::array::from_fn(|i| {
+            i32::from_le_bytes(bytes[i * 4..i * 4 + 4].try_into().unwrap())
+        }))
+    }
+
+    fn decode(raw: &[u8], expected: [i32; 7]) -> Result<Self, String> {
+        if Self::header(raw)? != expected {
             return Err("unsupported float checkpoint header".into());
         }
-        let [dim, hidden, layers, heads, kv_heads, _, context] =
-            expected.map(|n| n.unsigned_abs() as usize);
-        let shape = FloatShape {
-            dim,
-            hidden,
-            layers,
-            heads,
-            kv_heads,
-            context,
-        };
-        let kv = dim / heads * kv_heads;
-        let rem = raw.len() - 28;
-        if !rem.is_multiple_of(4) {
-            return Err(format!("model payload length {rem} is not a multiple of 4"));
+        Self::decode_shape(raw, expected, usize::MAX)
+    }
+
+    fn decode_trainer_candidate(raw: &[u8]) -> Result<Self, String> {
+        let header = Self::header(raw)?;
+        if header[5] != VOCAB as i32 {
+            return Err("trainer candidate requires the tied tok512 classifier".into());
         }
-        let n_floats = rem / 4;
-        let mut f = Vec::with_capacity(n_floats);
-        for i in 0..n_floats {
-            let off = 28 + i * 4;
-            f.push(f32::from_le_bytes(raw[off..off + 4].try_into().unwrap()));
+        Self::decode_shape(raw, header, MAX_POS)
+    }
+
+    fn decode_shape(raw: &[u8], header: [i32; 7], cache_limit: usize) -> Result<Self, String> {
+        let mut shape = FloatShape::from_header(header)?;
+        let tied = header[5] > 0;
+        let counts = shape.tensor_counts(tied)?;
+        let expected_bytes = counts
+            .iter()
+            .try_fold(28usize, |total, &count| total.checked_add(count.checked_mul(4)?))
+            .ok_or("float checkpoint byte length overflow")?;
+        if expected_bytes != raw.len() {
+            return Err(format!("float checkpoint is {} bytes, expected {expected_bytes}", raw.len()));
         }
-        let mut pos = 0_usize;
-        let mut take = |n: usize| -> Result<Vec<f32>, String> {
-            if pos + n > f.len() {
-                return Err("model payload truncated".to_string());
-            }
-            let s = f[pos..pos + n].to_vec();
-            pos += n;
-            Ok(s)
+        shape.context = shape.context.min(cache_limit);
+        let kv = shape.dim / shape.heads * shape.kv_heads;
+        let cache_len = shape
+            .layers
+            .checked_mul(shape.context)
+            .and_then(|n| n.checked_mul(kv))
+            .filter(|&n| n <= FLOAT_CHECKPOINT_CAP / (2 * std::mem::size_of::<f32>()))
+            .ok_or("float key/value cache exceeds 64 MiB")?;
+        let mut pos = 28;
+        let mut take = |count: usize| {
+            let (start, end) = (pos, pos + count * 4);
+            pos = end;
+            &raw[start..end]
         };
-        let emb = take(VOCAB * dim)?;
-        let rms_att = take(layers * dim)?;
-        let wq = take(layers * dim * dim)?;
-        let wk = take(layers * kv * dim)?;
-        let wv = take(layers * kv * dim)?;
-        let wo = take(layers * dim * dim)?;
-        let rms_ffn = take(layers * dim)?;
-        let w1 = take(layers * hidden * dim)?;
-        let w2 = take(layers * dim * hidden)?;
-        let w3 = take(layers * hidden * dim)?;
-        let rms_final = take(dim)?;
-        // llama2.c v0 stores two legacy RoPE tables before an untied classifier.
-        let _rope = take(context * (dim / heads))?;
-        let classifier = if expected[5] < 0 {
-            Some(take(VOCAB * dim)?)
-        } else {
+        let floats = |bytes: &[u8]| -> Result<Vec<f32>, String> {
+            bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|bytes| {
+                    let value = f32::from_le_bytes(*bytes);
+                    value.is_finite().then_some(value).ok_or_else(|| "nonfinite float checkpoint weight".into())
+                })
+                .collect()
+        };
+        let [emb, rms_att, wq, wk, wv, wo, rms_ffn, w1, w2, w3, rms_final, rope, classifier] = counts;
+        let emb = floats(take(emb))?;
+        let rms_att = floats(take(rms_att))?;
+        let wq = floats(take(wq))?;
+        let wk = floats(take(wk))?;
+        let wv = floats(take(wv))?;
+        let wo = floats(take(wo))?;
+        let rms_ffn = floats(take(rms_ffn))?;
+        let w1 = floats(take(w1))?;
+        let w2 = floats(take(w2))?;
+        let w3 = floats(take(w3))?;
+        let rms_final = floats(take(rms_final))?;
+        let _legacy_rope = take(rope);
+        let classifier = if tied {
             None
+        } else {
+            Some(floats(take(classifier))?)
         };
-        if pos != f.len() {
-            return Err("unexpected trailing float tensors".into());
-        }
+        debug_assert_eq!(pos, expected_bytes);
         Ok(Self {
             shape,
             classifier,
@@ -654,9 +739,13 @@ impl FloatTransformer {
             w2,
             w3,
             rms_final,
-            key_cache: vec![0.0; layers * context * kv],
-            val_cache: vec![0.0; layers * context * kv],
+            key_cache: vec![0.0; cache_len],
+            val_cache: vec![0.0; cache_len],
         })
+    }
+
+    pub(crate) fn context(&self) -> usize {
+        self.shape.context
     }
 
     /// Symmetric int8 weights dequantized per row, retaining float activations.
@@ -2150,6 +2239,36 @@ mod tests {
     use super::*;
     use crate::convert::convert_stock;
     use crate::rombuild::repo_root_from_manifest;
+
+    #[test]
+    fn trainer_float_model_checks_shape_and_preserves_tensor_order() {
+        // One layer with two query heads and a shared key/value head.
+        let header = [4_i32, 2, 1, 2, 1, VOCAB as i32, 512];
+        let mut raw: Vec<_> = header.into_iter().flat_map(i32::to_le_bytes).collect();
+        let mut weights = vec![0.0_f32; VOCAB * 4];
+        weights[4] = 1.0; // BOS embedding, tied to the first classifier lane.
+        weights.extend([0.0; 4 + 16 + 8 + 8 + 16 + 4 + 8 + 8 + 8]);
+        weights.extend([2.0, 1.0, 1.0, 1.0]); // Final RMSNorm gain.
+        weights.extend([42.0; 1024]); // Legacy RoPE, ignored.
+        raw.extend(weights.into_iter().flat_map(f32::to_le_bytes));
+        let mut net = FloatTransformer::decode_trainer_candidate(&raw).unwrap();
+        assert_eq!(net.context(), MAX_POS);
+        for pos in 0..2 {
+            let scores = net.forward(1, pos);
+            let expected = (2.0_f64 / (0.25_f64 + 1e-5).sqrt()) as f32;
+            assert!((scores[1] - expected).abs() < 1e-6);
+            assert_eq!(scores.iter().filter(|&&x| x != 0.0).count(), 1);
+        }
+        assert!(FloatTransformer::decode_trainer_candidate(&raw[..raw.len() - 1]).is_err());
+        raw.push(0);
+        assert!(FloatTransformer::decode_trainer_candidate(&raw).is_err());
+        raw.pop();
+        raw[20..24].copy_from_slice(&(-(VOCAB as i32)).to_le_bytes());
+        assert!(FloatTransformer::decode_trainer_candidate(&raw).is_err());
+        let huge = [i32::MAX - 1, i32::MAX, i32::MAX, 1, 1, VOCAB as i32, 2];
+        let huge: Vec<_> = huge.into_iter().flat_map(i32::to_le_bytes).collect();
+        assert!(FloatTransformer::decode_trainer_candidate(&huge).is_err());
+    }
 
     #[test]
     fn untied_float_model_reads_its_classifier_after_the_rotary_tables() {

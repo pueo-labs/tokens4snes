@@ -70,12 +70,7 @@ impl Metrics {
     }
 }
 
-fn paired_float_study(
-    records: &[&str],
-    tokenizer: &Tokenizer,
-    stock: &mut FloatTransformer,
-    candidate: &mut FloatTransformer,
-) -> Result<String, String> {
+fn verify_tiny1m_oracle(candidate: &mut FloatTransformer) -> Result<(), String> {
     // Frozen independently with the upstream llama2.c forward path at
     // 350e04fe35433e6d2941dce5a1f53308f87058eb and the pinned tiny1m weights.
     let probes = [
@@ -94,12 +89,23 @@ fn paired_float_study(
             return Err(format!("tiny1m float oracle differs at position {pos}"));
         }
     }
+    Ok(())
+}
+
+fn paired_float_study(
+    records: &[&str],
+    tokenizer: &Tokenizer,
+    stock: &mut FloatTransformer,
+    candidate: &mut FloatTransformer,
+    candidate_label: &str,
+) -> Result<String, String> {
+    let context = stock.context().min(candidate.context()).min(crate::ref_model::MAX_POS);
     let mut bits = [0.0; 2];
     let (mut included, mut byte_count, mut positions) = (0, 0, 0);
     let mut candidate_wins = 0;
     for record in records {
         let ids = tokenizer.encode(record, true, false);
-        if ids.len() > 257 {
+        if ids.len() > context + 1 || ids.len() < 2 {
             continue;
         }
         included += 1;
@@ -112,7 +118,11 @@ fn paired_float_study(
             for (sum, net) in loss.iter_mut().zip([&mut *stock, &mut *candidate]) {
                 let scores = net.forward(pair[0], pos);
                 let scores: Vec<_> = scores.into_iter().map(f64::from).collect();
-                *sum -= softmax_f64(&scores)[pair[1]].log2();
+                let bits = -softmax_f64(&scores)[pair[1]].log2();
+                if !bits.is_finite() {
+                    return Err(format!("nonfinite float loss at position {pos}"));
+                }
+                *sum += bits;
             }
         }
         candidate_wins += usize::from(loss[1] < loss[0]);
@@ -120,8 +130,11 @@ fn paired_float_study(
             *sum += part;
         }
     }
+    if byte_count == 0 {
+        return Err("no complete excerpts fit the common candidate context".into());
+    }
     Ok(format!(
-        "Float teacher forcing on {included}/{} complete held-out excerpts fitting 256 positions, {byte_count} bytes, {positions} positions. Stock {:.6} BPB, tiny1m {:.6} BPB, candidate lower loss on {candidate_wins} excerpts.",
+        "Float teacher forcing on {included}/{} complete held-out excerpts fitting {context} positions, {byte_count} bytes, {positions} positions. Stock {:.6} BPB, {candidate_label} {:.6} BPB, candidate lower loss on {candidate_wins} excerpts.",
         records.len(),
         bits[0] / byte_count as f64,
         bits[1] / byte_count as f64
@@ -200,6 +213,23 @@ fn raw_weight_study(
     Ok(report)
 }
 
+fn load_pinned_float_baseline(
+    model: &Path,
+    tokenizer: &Path,
+) -> Result<(FloatTransformer, Tokenizer), String> {
+    let model_raw = crate::sfc::read_capped(model, crate::convert::MODEL_READ_CAP)?;
+    let tok_raw = crate::sfc::read_capped(tokenizer, 16384)?;
+    if crate::sfc::sha256_hex(&model_raw) != crate::sfc::EXPECTED_MODEL_SHA256
+        || crate::sfc::sha256_hex(&tok_raw) != crate::sfc::EXPECTED_TOK_SHA256
+    {
+        return Err("candidate study requires the pinned stock model and tokenizer".into());
+    }
+    Ok((
+        FloatTransformer::decode_stock(&model_raw)?,
+        Tokenizer::from_bytes(&tok_raw)?,
+    ))
+}
+
 pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     let corpus =
         crate::flag_path(args, "--corpus").ok_or("eval requires --corpus <validation file>")?;
@@ -233,6 +263,21 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         crate::flag_path(args, "--tokenizer").unwrap_or_else(|| repo.join("models/tok512.bin"));
     let stock_context = args.iter().any(|a| a == "--stock-context");
     let expected = crate::flag_value(args, "--model-sha256");
+    if args.iter().any(|a| a == "--candidate-float" || a == "--candidate-sha256") {
+        let candidate = crate::flag_path(args, "--candidate-float")
+            .ok_or("--candidate-sha256 requires --candidate-float <checkpoint>")?;
+        let candidate_digest = crate::flag_value(args, "--candidate-sha256")
+            .ok_or("--candidate-float requires --candidate-sha256 <hex>")?;
+        if expected.is_some() || stock_context || recent != usize::MAX || sinks != 0
+            || args.iter().any(|a| matches!(a.as_str(), "--tiny1m" | "--raw-stories" | "--samplers"))
+        {
+            return Err("--candidate-float compares one trainer checkpoint against the pinned stock baseline at full common context".into());
+        }
+        let (mut stock, tokenizer) = load_pinned_float_baseline(&model, &tok)?;
+        let mut candidate = FloatTransformer::load_trainer_candidate(&candidate, &candidate_digest)?;
+        let score = paired_float_study(&records, &tokenizer, &mut stock, &mut candidate, "trainer candidate")?;
+        return Ok(format!("Float host comparison, candidate {candidate_digest}, corpus {source_hash}\n{score}"));
+    }
     if let Some(candidate) = crate::flag_path(args, "--tiny1m") {
         if expected.is_some() || stock_context {
             return Err("--tiny1m has its own pinned checkpoints and context policy".into());
@@ -240,17 +285,7 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         if recent != usize::MAX || sinks != 0 || args.iter().any(|a| a == "--samplers") {
             return Err("--tiny1m compares two full-context float models only".into());
         }
-        if crate::sfc::sha256_hex(&crate::sfc::read_capped(
-            &model,
-            crate::convert::MODEL_READ_CAP,
-        )?) != crate::sfc::EXPECTED_MODEL_SHA256
-            || crate::sfc::sha256_hex(&crate::sfc::read_capped(&tok, 16384)?)
-                != crate::sfc::EXPECTED_TOK_SHA256
-        {
-            return Err("candidate study requires the pinned stock model and tokenizer".into());
-        }
-        let tokenizer = Tokenizer::load(&tok)?;
-        let mut stock = FloatTransformer::load(&model)?;
+        let (mut stock, tokenizer) = load_pinned_float_baseline(&model, &tok)?;
         let mut candidate = FloatTransformer::load_tiny1m(&candidate)?;
         if args.iter().any(|a| a == "--raw-stories") {
             if source_hash != SOURCE {
@@ -263,7 +298,8 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
                 candidate,
             );
         }
-        return paired_float_study(&records, &tokenizer, &mut stock, &mut candidate);
+        verify_tiny1m_oracle(&mut candidate)?;
+        return paired_float_study(&records, &tokenizer, &mut stock, &mut candidate, "tiny1m");
     }
     if args.iter().any(|a| a == "--raw-stories") {
         return Err("--raw-stories requires --tiny1m".into());
