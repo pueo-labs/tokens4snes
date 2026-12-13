@@ -4,6 +4,8 @@ use std::{fmt::Write, path::Path};
 
 use crate::cpu::{Cpu, RunOptions};
 
+pub(crate) mod native;
+
 const MARKER: &[u8] = b"TOKENS4SNES-TERNARY\0";
 const ROWS: usize = 24;
 const CASES: [(usize, usize); 4] = [(60, 3), (60, 4), (64, 3), (64, 4)];
@@ -46,11 +48,7 @@ fn fixture(width: usize, group: usize) -> Fixture {
     let groups = width.div_ceil(group);
     let patterns = patterns(group);
     let entries = patterns.len();
-    let mut x: Vec<i8> = (0..width)
-        .map(|lane| (lane * 197 + 47) as u8 as i8)
-        .collect();
-    x[..4].copy_from_slice(&[-128, 127, -1, 0]);
-    x[width - 1] = 127;
+    let mut x = activation(width);
     x.resize(groups * group, 0);
     let bias = bias_for(&x).expect("bounded fixture vector");
 
@@ -97,6 +95,15 @@ fn fixture(width: usize, group: usize) -> Fixture {
         codes,
         dots: dots.map(|sum| i16::try_from(sum).expect("bounded fixture dot")),
     }
+}
+
+fn activation(width: usize) -> Vec<i8> {
+    let mut x: Vec<i8> = (0..width)
+        .map(|lane| (lane * 197 + 47) as u8 as i8)
+        .collect();
+    x[..4].copy_from_slice(&[-128, 127, -1, 0]);
+    x[width - 1] = 127;
+    x
 }
 
 fn emit<T: std::fmt::Display>(source: &mut String, directive: &str, values: &[T]) {
@@ -185,8 +192,9 @@ pub(crate) fn check(repo: &Path) -> Result<String, String> {
         },
     )?;
     let rows = prove(&rom, &cpu.wram)?;
+    native::verify(repo, &[])?;
     Ok(format!(
-        "ternary-check: {rows} T3/T4 rows of width 60 and 64 match the Rust dot product on the 65816 core (prebuilt tables)"
+        "ternary-check: {rows} prebuilt T3/T4 rows of width 60 and 64 plus 20 native ROMs and 5120 width-64/192 rows match Rust on the 65816 core"
     ))
 }
 

@@ -1152,6 +1152,7 @@ fn cross_kernels(
             ));
         }
     }
+    lines.extend(crate::ternarybench::native::verify(repo, present)?);
     Ok(lines)
 }
 
