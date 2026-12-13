@@ -138,6 +138,25 @@ The controller case starts from the scripted keyboard, then polls 16 consecutive
 
 **Measurement limits.** Each image runs one reset phase with the display blank and interrupts off. The input is already in WRAM. The input signs affect construction branches and the packed codes affect indexed page crossings. This is a single deterministic code stream per layout. The H/V spans include native table construction, code loads, bias removal, result stores, tile transitions, refresh and the intervening latches. The empty pair is shown separately and never subtracted. Each receipt reports the ROM digest, tile spans and field crossings. Totals use 1,364 clocks per scanline and four per dot, without correcting sub-dot phase, long dots or the short line on alternate fields. Small differences of a few clocks are inconclusive. Row counts are nested prefixes of one matrix and are not independent samples. Costs exclude routing, activation quantization, recurrent updates, requantization, real bank transitions, NMI, audio and display work. The tight layout leaves just 416 bytes outside its tables in the low mirror. No live game, full token, physical timing or model accuracy follows from this kernel test. [#87](https://github.com/pueo-labs/tokens4snes/issues/87) remains open.
 
+## Four-level activation lookup
+
+`ternary-bench` also checks 20 Q2 images per core. Four run the existing T4 kernel with prequantized input, four use ROM lookup on the same two matrices from raw WRAM bytes and twelve exercise all 256 four-lane keys in two mappings. Together with the 20 images above, that gives 10,240 checked row results per core. [The derivation](math.md#22-packed-ternary-row-diagnostic) includes the accumulator and error bounds.
+
+**T0 matched on Snes9x and Mesen-S.** These are the larger nominal H/V master clocks per real weight, including setup once, on the same measurement protocol as the native projections above. The rebuild control uses strided tables at width 64 and tight tables at width 192. Both implementations must reproduce the same signed dots after rounding. The control receives rounded bytes before the clock starts. ROM lookup pays to select the activation levels and pointers and restore the output scale. At width 192 the tight control stores outside the low WRAM mirror while ROM lookup stores inside it. Compare whole layouts here. The time saved cannot all be attributed to the lookup instruction.
+
+| Width | Implementation | FastROM setup clocks | FastROM 64 rows | FastROM 128 | FastROM 192 | FastROM 256 | SlowROM 256 |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | Rebuild | 129,768 | 50.562 | 34.680 | 29.383 | 26.737 | 32.423 |
+| 64 | ROM | 6,292 | 24.924 | 24.112 | 23.841 | 23.706 | 28.984 |
+| 192 | Rebuild | 389,144 | 48.309 | 32.579 | 27.299 | 24.654 | 29.807 |
+| 192 | ROM | 18,804 | 21.719 | 20.938 | 20.678 | 20.549 | 25.129 |
+
+At width 192, FastROM T0 matched on both cores. At 64 rows the larger total falls from 593,620 to 266,884 nominal clocks (55.0%). At 256 rows it falls from 1,211,788 to 1,010,008 (16.7%). On Snes9x the row tiles alone take 822,644 clocks with rebuild and 991,204 with ROM. The advantage comes from cheaper setup. Measure again before extrapolating to taller shared projections. Charge the 43,264 bytes of ROM tables and maps to each board budget once and reserve room for instructions.
+
+**Cost in precision.** Against the original signed-byte inputs, the mean absolute raw dot errors across the 256 rows were 84.723 at width 64 and 129.625 at width 192. Peak errors were 351 and 692. Even an input of zero maps to +32. The matrices exercise arithmetic and addressing. A trained model could behave differently. Before selecting this path, compare matched ternary students on integer dev loss and task success, check activation outliers and repeated zeroes, then replay complete tokens with routing, display and audio. No full-token timing or model quality result follows from T0.
+
+[T-MAC](https://arxiv.org/abs/2407.00088) studies lookup-based low-bit inference on CPUs. [BitNet a4.8](https://arxiv.org/abs/2411.04965) studies mixed activation precision including four-bit layer inputs. Neither establishes that four activation levels preserve assistant quality on a 65816.
+
 ## Controller to packed inference
 
 Run `sequence --live-pad` with the pinned checkpoint and tokenizer. Each stock mapping boots one 512 KiB image twice. The two runs receive different pad states. Bank 14 composes three letters at most and passes their ASCII bytes in WRAM to the pinned 512-piece encoder in bank 15. The encoder admits at most five IDs including BOS and the space prefix. Layer zero reads those IDs from WRAM, then feeds each greedy choice back after the prefix. The host computes its expectation separately.

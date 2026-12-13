@@ -118,8 +118,8 @@ impl Cpu {
     }
 
     fn run_inner(rom: &[u8], opts: &RunOptions, trace: bool, stages: u16, seed: Option<&CacheReplay<'_>>) -> Result<Cpu, String> {
-        if !matches!(rom.len(), 32768 | 524288 | 2097152) {
-            return Err(format!("bench ROM is {} bytes, expected 32768, 524288 or 2097152", rom.len()));
+        if !matches!(rom.len(), 32768 | 131072 | 524288 | 2097152) {
+            return Err(format!("bench ROM is {} bytes, expected 32768, 131072, 524288 or 2097152", rom.len()));
         }
         let mut cpu = Cpu {
             rom: rom.to_vec(),
@@ -293,6 +293,17 @@ impl Cpu {
 
     fn read(&mut self, bank: u8, addr: u16) -> Result<u8, String> {
         self.read_bus(bank, addr, true)
+    }
+
+    fn read_indexed_address(&mut self, address: u32, byte: bool) -> Result<u16, String> {
+        // Splitting the address at each read wraps the bus at 24 bits.
+        let lo = self.read((address >> 16) as u8, address as u16)?;
+        if byte {
+            return Ok(u16::from(lo));
+        }
+        let next = address + 1;
+        let hi = self.read((next >> 16) as u8, next as u16)?;
+        Ok(u16::from_le_bytes([lo, hi]))
     }
 
     fn read_bus(&mut self, bank: u8, addr: u16, data: bool) -> Result<u8, String> {
@@ -803,6 +814,13 @@ impl Cpu {
                 let value = self.read_x_at(self.dbr, addr)?;
                 self.load_y(value);
             }
+            0xBC => {
+                let base = self.fetch16()?;
+                let index = if self.x8() { self.x & 0xFF } else { self.x };
+                let address = (u32::from(self.dbr) << 16) + u32::from(base) + u32::from(index);
+                let value = self.read_indexed_address(address, self.x8())?;
+                self.load_y(value);
+            }
             0x8D => {
                 let addr = self.fetch16()?;
                 self.write_m(self.dbr, addr)?;
@@ -1068,6 +1086,18 @@ impl Cpu {
                 let value = self.read_m(self.dbr, addr)?;
                 self.adc(value)?;
             }
+            0x77 => {
+                let off = self.fetch()?;
+                let ptr = self.dp(off);
+                // Long indirect pointers stay in bank zero, without emulation page wrapping.
+                let lo = self.read(0, ptr)?;
+                let hi = self.read(0, ptr.wrapping_add(1))?;
+                let bank = self.read(0, ptr.wrapping_add(2))?;
+                let address = u32::from_le_bytes([lo, hi, bank, 0]);
+                let index = if self.x8() { self.y & 0xFF } else { self.y };
+                let value = self.read_indexed_address(address + u32::from(index), self.m8())?;
+                self.adc(value)?;
+            }
             0x6D => {
                 let addr = self.fetch16()?;
                 let value = self.read_m(self.dbr, addr)?;
@@ -1110,6 +1140,118 @@ impl Cpu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn opcode_cpu(opcode: &[u8]) -> Cpu {
+        let mut rom = vec![0; 4 * 32768];
+        rom[..5].copy_from_slice(&[0xA9, 1, 0x8D, 0x10, 0]);
+        rom[0x100..0x100 + opcode.len()].copy_from_slice(opcode);
+        rom[0x7FFC..0x7FFE].copy_from_slice(&0x8000_u16.to_le_bytes());
+        let mut cpu = Cpu::run_traced(
+            &rom,
+            &RunOptions {
+                fast: false,
+                nmi_at: None,
+                bad_nmi: false,
+            },
+        )
+        .unwrap();
+        cpu.pc = 0x8100;
+        cpu
+    }
+
+    #[test]
+    fn ldy_absolute_indexed_uses_x_width_and_traces_carried_rom_reads() {
+        let mut cpu = opcode_cpu(&[0xBC, 0xFF, 0xFF]);
+        cpu.e = false;
+        cpu.p = FLAG_M | FLAG_C;
+        cpu.x = 0x8001;
+        cpu.rom[0x8000..0x8002].copy_from_slice(&[0x34, 0x80]);
+        cpu.step().unwrap();
+        assert_eq!(cpu.y, 0x8034);
+        assert_eq!(cpu.p & (FLAG_N | FLAG_Z | FLAG_C), FLAG_N | FLAG_C);
+        assert_eq!(
+            cpu.rom_reads
+                .iter()
+                .map(|r| (r.op, r.op_bank, r.op_addr, r.bank, r.addr))
+                .collect::<Vec<_>>(),
+            [(0xBC, 0, 0x8100, 1, 0x8000), (0xBC, 0, 0x8100, 1, 0x8001)]
+        );
+
+        cpu.pc = 0x8100;
+        cpu.p = FLAG_X;
+        cpu.x = 1;
+        cpu.dbr = 0x7E;
+        cpu.wram[0x10001] = 0x80;
+        cpu.step().unwrap();
+        assert_eq!(cpu.y, 0);
+        assert_eq!(cpu.p & (FLAG_N | FLAG_Z), FLAG_Z);
+    }
+
+    #[test]
+    fn adc_long_indirect_wraps_pointer_and_carries_the_word_read() {
+        let mut cpu = opcode_cpu(&[0x77, 1]);
+        cpu.e = false;
+        cpu.p = FLAG_C;
+        cpu.d = 0xFFFE;
+        cpu.dbr = 0x40;
+        cpu.y = 0x0101;
+        cpu.a = 0x7FFE;
+        // Bank-zero pointer at $FFFF encodes $7E:FEFE.
+        cpu.rom[0x7FFF] = 0xFE;
+        cpu.wram[0..2].copy_from_slice(&[0xFE, 0x7E]);
+        cpu.wram[0xFFFF] = 1;
+        cpu.wram[0x10000] = 0;
+        cpu.step().unwrap();
+        assert_eq!(cpu.a, 0x8000);
+        assert_eq!(cpu.p & (FLAG_N | FLAG_V | FLAG_Z | FLAG_C), FLAG_N | FLAG_V);
+    }
+
+    #[test]
+    fn adc_long_indirect_does_not_page_wrap_in_emulation_and_wraps_bus() {
+        let mut cpu = opcode_cpu(&[0x77, 0xFF]);
+        cpu.y = 1;
+        cpu.a = 0xBEFF;
+        cpu.wram[0xFF..0x102].fill(0xFF);
+        cpu.wram[0] = 1;
+        cpu.step().unwrap();
+        assert_eq!(cpu.a, 0xBE00);
+        assert_eq!(cpu.p & (FLAG_N | FLAG_V | FLAG_Z | FLAG_C), FLAG_Z | FLAG_C);
+    }
+
+    #[test]
+    fn adc_long_indirect_traces_both_bytes_in_the_pointer_bank() {
+        let mut cpu = opcode_cpu(&[0x77, 0x20]);
+        cpu.e = false;
+        cpu.p = FLAG_X;
+        cpu.d = 0x101;
+        cpu.a = 0;
+        cpu.y = 2;
+        cpu.wram[0x121..0x124].copy_from_slice(&[0, 0x82, 0x80]);
+        cpu.rom[0x202..0x204].copy_from_slice(&[0x76, 0x98]);
+        cpu.memsel = true;
+        cpu.step().unwrap();
+        assert_eq!(cpu.a, 0x9876);
+        assert_eq!(
+            cpu.rom_reads
+                .iter()
+                .map(|r| (r.op, r.bank, r.addr, r.memsel))
+                .collect::<Vec<_>>(),
+            [(0x77, 0x80, 0x8202, true), (0x77, 0x80, 0x8203, true)]
+        );
+    }
+
+    #[test]
+    fn indexed_reads_preserve_bus_and_decimal_faults() {
+        let mut cpu = opcode_cpu(&[0xBC, 0, 0, 0x77, 0x20]);
+        cpu.dbr = 0x40;
+        assert!(cpu.step().unwrap_err().contains("unmapped $40:0000"));
+        cpu.wram[0x22] = 0x40;
+        assert!(cpu.step().unwrap_err().contains("unmapped $40:0000"));
+        cpu.pc = 0x8103;
+        cpu.wram[0x22] = 0;
+        cpu.set_flag(FLAG_D, true);
+        assert!(cpu.step().unwrap_err().contains("decimal ADC"));
+    }
 
     #[test]
     fn setting_the_index_flag_drops_the_high_byte() {

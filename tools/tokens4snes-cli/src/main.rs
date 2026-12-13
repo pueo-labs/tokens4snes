@@ -725,7 +725,7 @@ VERBS:
   mac-check Assemble the no-model matrix bench and run it on the Rust 65816
             core. Rows must match the integer dot product. Clock totals are
             the host bus model, not a seconds-per-token figure.
-  ternary-bench  Verify native table setup and width-64/192 T3/T4 projections
+  ternary-bench  Verify native T3/T4 and ROM Q2 projections at widths 64/192
             with H/V receipts on Snes9x and Mesen-S (local libretro cores).
   t0        Assemble the no-model kernel benches and run them on the Rust 65816
             core. CRC-16, LFSR-16, signed argmax, division, multiply, shifts,
