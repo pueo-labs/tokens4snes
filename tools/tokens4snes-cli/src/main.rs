@@ -751,7 +751,7 @@ VERBS:
   console-bench --suite stage-policies --core <libretro.so> [--playset <fresh-directory>]
   console-bench --suite turtle --model-on|--fixture-model --core <libretro.so>
   console-bench --suite turtle --core <libretro.so> [--capture <spring.png>] [--return-capture <autumn.png>] [--dive-capture <wide.png>] [--close-capture <near.png>] [--wav <walk.wav>]
-  console-bench --suite intermission --core <libretro.so> [--capture <matinee.png>] [--late-capture <cabaret.png>] [--wav <set.wav>]
+  console-bench --suite intermission --core <libretro.so> [--capture <matinee.png>] [--late-capture <cabaret.png>] [--wav <set.wav>] [--late-wav <cabaret.wav>]
   console-bench --suite intermission --model-on|--fixture-model --core <libretro.so> [--long-set] [--capture <matinee.png>] [--late-capture <cabaret.png>] [--auditions <new-dir> [--audition-order <1..6>]]
             Add --wait-capture <wait.png> with --long-set to capture four completed pieces.
   console-bench --suite measure --composition --core <libretro.so> [--capture <frame.png>] [--wav <answer.wav>] [--space-wav <space.wav>]

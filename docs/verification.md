@@ -386,7 +386,7 @@ The README features six of the captures below. Mesen-S supplies the two watch lo
 | [picture-letters](screens/picture-letters.png) | Snes9x | `0e9f7e3b8b4859014b5c465099a3a72a3f7e65d59ef8162812717eee9522a25e` |
 | [picture-pair](screens/picture-pair.png) | Snes9x | `cceb8c1f889f4a5d884ee4f1759f41c405a66af82a459549a3afe8bf735cd4c1` |
 | [vanishing-act](screens/vanishing-act.png) | Snes9x | `bf2082e3719ca68f36da60d2b92ee9fc203051db7a8a989ec19df57a12f01e45` |
-| [intermission-matinee](screens/intermission-matinee.png) | Snes9x | `e98831102f4ac62d63926b9259dbe96c331dcd37fd55c495ef9e09a2815999dc` |
+| [intermission-matinee](screens/intermission-matinee.png) | Snes9x | `7e095c6ada518db3a6d98028d94a7bccf0f55b16fb957dfa2ba787200174935d` |
 | [turtle-dive](screens/turtle-dive.png) | Snes9x | `51f27794e353cf6b1f235f16ddbb094c66ddcce1305946c008bc8a8471daaf5f` |
 | [comet-dispatch](screens/comet-dispatch.png) | Snes9x | `0b1ab728d3bb3e0597416d94e98a2a5010d8cf27cfaed30f1172927a97000647` |
 | [measure-yard](screens/measure-yard.png) | Snes9x | `5954d031f8c45568e03898323cdd0714a701eef6516b9ffa5bdbf8abab33e765` |

@@ -1,0 +1,109 @@
+org $0200
+; Acorn Hall pit band. $0200 code, $0300 cue offsets and rows,
+; $0400 register pairs, $0500 sample directory. Timer 0 runs at 64 Hz.
+clrp
+mov $f2,#$2c
+mov $f3,#$00
+mov $f2,#$3c
+mov $f3,#$00
+mov $f2,#$7d
+mov $f3,#$00
+mov $f2,#$6c
+mov $f3,#$20
+mov $f2,#$5c
+mov $f3,#$ff
+mov x,#$00
+setup:
+mov a,$0400+x
+cmp a,#$ff
+beq ready
+mov $f2,a
+inc x
+mov a,$0400+x
+mov $f3,a
+inc x
+bra setup
+ready:
+mov $fa,#$7d
+mov $f1,#$01
+; A short entrance murmur only at boot. Select and B always cut to silence.
+mov a,$0300
+mov $02,a
+mov $01,#$03
+mov a,$f4
+mov $00,a
+mov $f4,a
+mov $f7,#$a5
+poll:
+mov a,$f4
+cmp a,$00
+beq timer
+mov $00,a
+mov $f4,a
+mov $f2,#$5c
+mov $f3,#$ff
+mov $01,#$00
+mov a,$f5
+beq poll
+cmp a,#$07
+bcs poll
+mov x,a
+mov a,$0300+x
+mov $02,a
+; Leave a tick for the previous voices to release.
+mov a,$fd
+mov $01,#$01
+timer:
+mov a,$fd
+beq poll
+mov $03,a
+mov a,$01
+beq poll
+setc
+sbc a,$03
+bcc row
+beq row
+mov $01,a
+bra poll
+row:
+mov x,$02
+mov a,$0300+x
+mov $01,a
+bne notes
+mov $f2,#$5c
+mov $f3,#$ff
+bra poll
+notes:
+inc x
+mov a,$0300+x
+mov $04,a
+mov $05,a
+inc x
+mov $06,#$02
+; Ascending bits in the key mask consume one pitch word apiece.
+voice:
+lsr $05
+bcc next
+mov a,$06
+mov $f2,a
+mov a,$0300+x
+mov $f3,a
+inc x
+mov a,$06
+inc a
+mov $f2,a
+mov a,$0300+x
+mov $f3,a
+inc x
+next:
+clrc
+adc $06,#$10
+mov a,$05
+bne voice
+mov $02,x
+mov $f2,#$5c
+mov $f3,#$00
+mov $f2,#$4c
+mov a,$04
+mov $f3,a
+jmp poll

@@ -271,6 +271,7 @@ mod tests {
     fn every_driver_silences_power_on_echo_before_keying() {
         for (name, src) in [
             ("station", include_str!("../../../src/audio/station.spcasm")),
+            ("club", include_str!("../../../src/audio/club.spcasm")),
             ("measure", include_str!("../../../src/audio/measure.spcasm")),
             ("voice_init", include_str!("../../../src/audio/voice_init.spcasm")),
             ("voice_units", include_str!("../../../src/audio/voice_units.spcasm")),

@@ -343,7 +343,13 @@ OBJ_ATTR=$78
     sta a:WAITING
     lda a:PHASE
     cmp #2
-    bne @text
+    beq @offer
+    stz a:AUD_TICKS
+    lda a:ROOM
+    inc a
+    jsr cue
+    jmp @text
+@offer:
     ; Offer no callback initially. The player picks one from the menu.
     sta a:CHOICE
     jsr clap
@@ -352,18 +358,26 @@ OBJ_ATTR=$78
     stz a:HIT
     lda a:CHOICE
     cmp a:PREMISE
-    bne @quiet
+    beq :+
+    jsr silence
+    jmp @text
+:
     inc a:HIT
-    jsr clap
+    lda #8
+    sta a:AUD_TICKS
+    lda #5
+    clc
+    adc a:ROOM
+    jsr cue
 @quiet:
     jmp @text
 .endproc
 .proc clap
     .a16
-    lda #8
-    sta a:AUD_TICKS
-    lda a:ROOM
-    inc
+    ; The sound CPU finishes the tag by itself, even during a live wait.
+    lda #3
+    clc
+    adc a:ROOM
     jmp cue
 .endproc
 .proc silence

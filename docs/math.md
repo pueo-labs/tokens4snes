@@ -984,3 +984,23 @@ The three authored turns are a mail order, its correction, and a question about 
 The editor stores its decode selection at WRAM $7E:33E8. Greedy returns the lowest-ID maximum of the 512 signed Q9 logits. Each of the three sampled profiles uses the same two highest rows and the receiver's exact 16-bit cumulative-weight cutoff. Let `g` be their unsigned logit gap, 0 through 65535. At temperatures 0.5, 1 and 2 the Q6 lookup indices are respectively `(g + 2) >> 2`, `(g + 4) >> 3` and `(g + 8) >> 4`. The index reaches 768 at gaps 3,070, 6,140 and 12,280. Each path tests its bound before the addition. The largest table index is 767. The 768 two-byte cutoffs occupy 1,536 bytes at $0D:FA00, in the remaining space in the classifier bank. The packer checks that linked code and tables fit.
 
 The 16-bit sampler restarts from $ACE1 on a sampled submission and advances once per generated token. Teacher-forced prefix pieces leave it untouched. Greedy uses state zero. The same temperature formulas apply after the optional DRY adjustment. [Player replay and parity bounds](verification.md#playable-terminal-decoding-settings)
+
+### Intermission Club sound bank
+
+All three editions use the same 1,424-byte upload at ARAM `$0200..$078F`. The
+driver, score and DSP setup each fit one 256-byte page. The sample directory
+uses 16 reserved bytes at `$0500`. Starting at `$0510`, the mallet, palm and
+voiced crowd patches take 4, 24 and 42 filter-zero BRR blocks respectively,
+630 bytes in total. Only the 64-sample mallet loops. The integer waveform
+has absolute value at most 256 before weighting. Weighted amplitudes are
+bounded by 19,968 for the mallet, 20,480 for the palm and 21,197 for the
+vowel. Envelope products use signed 32-bit arithmetic before division.
+
+Timer 0 divides 8,000 by 125. A row stores a positive tick count, a key mask
+and one little-endian pitch word per set bit in ascending voice order. A zero
+duration releases the voices. Six room cues and the entrance share the page.
+The entrance uses two low-volume audience voices. The performance pairs
+mallets, palms and chuckles across stereo. A new command releases the old
+phrase before keying another. The bench checks both channels for the
+entrance, setup, punchline and response, a quiet miss and silence after a
+room cut. These checks measure emulator output, not listening preference.

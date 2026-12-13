@@ -3,6 +3,8 @@ use crate::{emu, flag_path, rombuild, scene_tiles, sfc, sound};
 use std::{collections::BTreeMap, path::Path};
 #[path = "club_art.rs"]
 pub(crate) mod art;
+#[path = "club_band.rs"]
+mod band;
 const MARKER: &[u8] = b"INTERMISSION-CLUB-ART\0";
 const A: u16 = 1 << 8;
 const X: u16 = 1 << 9;
@@ -111,36 +113,7 @@ pub(crate) fn image_with_flags(repo: &Path, defs: &[&str]) -> Result<Vec<u8>, St
             }
         }
     }
-    sound::install(repo, &mut rom)?;
-    let audio = b"TOKENS4SNES-AUDIO\0";
-    let at = rom
-        .windows(audio.len())
-        .position(|s| s == audio)
-        .ok_or("missing club APU")?
-        + audio.len()
-        + 272;
-    // A finite double handclap. Alternating bursts of filtered noise and a
-    // short palm resonance end in a non-looping BRR block.
-    let mut state = 0x2635u32;
-    let mut previous = 0;
-    for block in 0..128 {
-        let samples: [i16; 16] = std::array::from_fn(|i| {
-            let n = (block * 16 + i) as i32;
-            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-            let noise = (state >> 18) as i32 - 8192;
-            let high = noise - previous / 2;
-            previous = noise;
-            let local = if n >= 570 { n - 570 } else { n };
-            let envelope = (540 - local).max(0);
-            let body = if local % 72 < 36 { 1100 } else { -1100 };
-            ((high + body) * envelope / 540 * envelope / 540) as i16
-        });
-        let (mut packed, _) = crate::voice::block(&samples);
-        if block == 127 {
-            packed[0] |= 1;
-        }
-        rom[at + block * 9..at + block * 9 + 9].copy_from_slice(&packed);
-    }
+    band::install(&mut rom)?;
     sfc::fix_lorom_checksum(&mut rom)?;
     sfc::preflight(&rom)?;
     if !defs.contains(&"CLUB_GAME=1") {
@@ -343,18 +316,16 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
                 if hit && bows != [true, true] {
                     return Err("still audience at encore".into());
                 }
-                if !late
-                    && !prop
+                if !prop
                     && hit
-                    && let Some(dst) = flag_path(args, "--wav")
+                    && let Some(dst) = flag_path(args, if late { "--late-wav" } else { "--wav" })
                 {
                     sound::publish_wav(&av, &dst)?;
                 }
                 check_audio(&av, hit)?;
                 if !prop && hit {
-                    // The two pitches play the same finite noise burst. Measure
-                    // its mean sample-to-sample change per unit amplitude, so
-                    // a faster and shorter clap cannot pass as the same sound.
+                    // The cabaret roll needs more high-frequency energy than
+                    // the matinee chord, independent of their absolute levels.
                     let segment = &av.samples[av.ends[87]..av.ends[96]];
                     let change: u64 = segment
                         .windows(2)
@@ -433,7 +404,7 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
     }
     battery(repo, &core, &rom)?;
     Ok(format!(
-        "Intermission Club {digest}: eight authored sets, two distinct rooms, encore and quiet endings, native stereo applause, planted leak rejection and byte-cut set lists passed; normalized clap differences {timbres:?}"
+        "Intermission Club {digest}: eight authored sets, two distinct rooms, encore and quiet endings, stereo entrance, theme, sting, crowd and applause, planted leak rejection and byte-cut set lists passed; normalized sting differences {timbres:?}"
     ))
 }
 fn peak(av: &emu::AudioTrace, first: usize, last: usize) -> [i32; 2] {
@@ -446,6 +417,28 @@ fn peak(av: &emu::AudioTrace, first: usize, last: usize) -> [i32; 2] {
     result
 }
 fn check_audio(av: &emu::AudioTrace, hit: bool) -> Result<(), String> {
+    for (label, first, last, floor) in [
+        ("entrance", 10, 19, 100),
+        ("theme", 50, 59, 1400),
+        ("cadence", 70, 79, 1400),
+        ("crowd", 101, 108, 1000),
+    ] {
+        let levels = peak(av, first, last);
+        if levels.iter().any(|&n| n < floor) {
+            return Err(format!("quiet club {label}: {levels:?}"));
+        }
+    }
+    if av
+        .samples
+        .iter()
+        .flatten()
+        .any(|n| n.unsigned_abs() >= 32000)
+        || av.samples[av.ends[50]..av.ends[79]]
+            .iter()
+            .all(|s| s[0] == s[1])
+    {
+        return Err("club mix clipped or lost its stereo spread".into());
+    }
     let tag = peak(av, 88, 96);
     let payoff = peak(av, 134, 142);
     let silent = peak(av, 144, 153);

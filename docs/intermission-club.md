@@ -23,8 +23,12 @@ The front row tips its hats during the pause. Deliver the next line once
 the prompt changes. Holding A through the pause leaves the next beat in
 your hands. A fresh early A gets a reminder. The right callback brings
 up the back row, and the wrong one gets a folding chair and silence.
-In the stereo recording the tag gets a double clap, followed by a second
-reaction when the callback lands. [Listen to the matinee set](audio/intermission-matinee.wav)
+At Acorn Hall a rising mallet phrase opens the set. At Last Train Cabaret
+the tune falls away and a quick roll sets up the punchline. Listen for
+a murmur as the audience settles, then staggered chuckles after the tag.
+An encore earns a short burst of applause. B or Select cuts the sound.
+
+[Hear the matinee](audio/intermission-matinee.wav) | [Hear the cabaret](audio/intermission-cabaret.wav)
 
 ## Cartridge
 
@@ -32,17 +36,17 @@ The [NES Intermission Club](https://github.com/pueo-labs/Tokens4NES/tree/main/ex
 supplies the three-press performance, separate all-ages and late rooms,
 and immediate cancellation. This 32 KiB LoROM has original sets, two Mode 1
 background layers, a 16 by 16 emcee, ten audience sprites with two costume
-palettes and a finite BRR double handclap. One room gives the line 22
+palettes and an eight-voice pit band. One room gives the line 22
 gameplay fields and the other gives it 30. Both can wait indefinitely for
-the next press. The SNES DSP plays the room's applause from an original
-sample; the cabaret plays it at a higher pitch.
+the next press. The [SPC700 driver](../src/audio/club.spcasm) plays the
+[original score](../tools/tokens4snes-cli/src/club_band.rs) independently of the controller. Each phrase ends on its own.
 
 ```sh
 "$cli" build --target intermission-club --out build/intermission.sfc
 "$cli" rom-check build/intermission.sfc --intermission
 "$cli" console-bench --suite intermission --core "$core" \
   --capture build/intermission-matinee.png --late-capture build/intermission-cabaret.png \
-  --wav build/intermission-matinee.wav
+  --wav build/intermission-matinee.wav --late-wav build/intermission-cabaret.wav
 ```
 
 Each room owns two nine-byte records, 16 bytes apart in the 2 KiB battery.
@@ -107,7 +111,7 @@ passes on words for the same set.
 
 The pinned
 two-piece cartridge SHA-256 is
-`088abc0766dd88df154829fca74bfde50edd934e45fac4b5da752b2235224593`.
+`a3b986ca55fb0d6aca371be785e446e71b1b5dec352fe39722c173bea0535688`.
 
 The benchmark changes only the last selection for each timing comparison.
 For the same premise, the generated tag, a strong authored tag naming the
@@ -186,7 +190,7 @@ during the forced-blank room transition. The 38,912 independently composed
 stage pixels still match the source art.
 
 Pinned long-cartridge SHA-256
-`dfe9c6a1cd213a3764bfe5bf82f9d78045506b333f8c6b15b5e4edfd188b4288`.
+`706196f804c5482cecc09b53dd23cd1e76f675a5091e227fce41917c085746c5`.
 
 The live NMI handler falls through to its return and omits the generic B path, which the club handler never reaches. The whole handler now fits the 256-byte window that `rom-check` reads for multiplier-latch writes. The earlier long image, `edde6c48...`, failed that preflight. Both live editions matched their previous replays and published Snes9x captures after the change.
 
