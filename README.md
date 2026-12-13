@@ -80,6 +80,8 @@ Harbor Almanac is the planned flagship assistant, targeting 4 MiB HiROM and 6 Mi
 
 Harbor Almanac has three planned play styles. **Fast** handles short conversations and card lookups. **Quality** takes longer on difficult turns and can use more of the model. **Overnight** pursues the best answer the cartridge can produce, with hours or a full day available for a long letter or draft and progress saved to battery RAM. The ML waves test each tier and each specialized model in its own playable cartridge. Hugging Face publication comes after the final quality, parity and rights review. [ML waves](ROADMAP.md#ml-waves) · [Assistant tiers](ROADMAP.md#harbor-almanac-tiers)
 
+The Rust tools can now compare the 1.1M and 3.5M students in float and int8 on the same development conversations. The [first calibration](docs/models/assistant.md#integer-calibration) shows why a larger student needs its own fixed-point range. Both are host experiments awaiting cartridge parity. See the [training playbook](docs/models/training-playbook.md) for the commands and checks.
+
 ## Learn more
 
 | If you want to... | Start here |

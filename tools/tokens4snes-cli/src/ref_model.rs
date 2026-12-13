@@ -933,10 +933,14 @@ pub struct QMatrix {
 
 impl QMatrix {
     pub(crate) fn embedding_q11(&self, token: usize, sat: &mut usize) -> Vec<i16> {
+        self.embedding_fixed(token, Q_RES, sat)
+    }
+
+    fn embedding_fixed(&self, token: usize, bits: i32, sat: &mut usize) -> Vec<i16> {
         let mw = self.sm[token] as i64;
-        let shift = (self.se[token] as i32) - Q_RES;
-        let mut x = Vec::with_capacity(DIM);
-        let row = &self.w[token * DIM..(token + 1) * DIM];
+        let shift = (self.se[token] as i32) - bits;
+        let mut x = Vec::with_capacity(self.n_in);
+        let row = &self.w[token * self.n_in..(token + 1) * self.n_in];
         for &qij in row {
             let val = rshift_round_signed((qij as i64) * mw, shift);
             x.push(clamp_i16(val, sat));
@@ -1044,6 +1048,7 @@ enum AttentionExperiment<'a> {
 
 #[path = "student_gradient.rs"]
 pub(crate) mod student_gradient;
+pub(crate) mod candidate;
 
 #[path = "paired_heads.rs"]
 pub(crate) mod paired_heads;
@@ -1480,13 +1485,18 @@ impl IntTransformer {
     }
 
     pub fn rmsnorm_quant(&mut self, x_q11: &[i16], gain_q11: &[i16]) -> (Vec<i8>, u8, u8) {
+        let y = self.rmsnorm_q11(x_q11, gain_q11);
+        self.quantize_vec_i16(&y, Q_RES)
+    }
+
+    fn rmsnorm_q11(&mut self, x_q11: &[i16], gain_q11: &[i16]) -> Vec<i16> {
         let n = x_q11.len();
         let mut max_abs = 0_i32;
         for &v in x_q11 {
             max_abs = max_abs.max((v as i32).abs());
         }
         if max_abs == 0 {
-            return (vec![0; n], 0, 0);
+            return vec![0; n];
         }
         let mut sh_u = 0_i32;
         let mut t = max_abs;
@@ -1506,7 +1516,7 @@ impl IntTransformer {
             ss += u32::from(self.sq256[uv.unsigned_abs() as usize]);
         }
         if ss == 0 {
-            return (vec![0; n], 0, 0);
+            return vec![0; n];
         }
         let mut k = 0_i32;
         let mut m = ss;
@@ -1527,7 +1537,7 @@ impl IntTransformer {
             y_q11.push(clamp_i16(yv, &mut self.other_sat));
             self.norm_sat += self.other_sat - before;
         }
-        self.quantize_vec_i16(&y_q11, Q_RES)
+        y_q11
     }
 
     pub fn rope_inplace(&mut self, vec: &mut [i16], n_heads: usize, pos: usize) {
@@ -1552,23 +1562,27 @@ impl IntTransformer {
     }
 
     pub fn swiglu_q11(&mut self, hb_q11: &[i16], hb2_q11: &[i16]) -> Vec<i16> {
+        self.swiglu_fixed(hb_q11, hb2_q11, Q_RES, Q_RES)
+    }
+
+    fn swiglu_fixed(&mut self, gate: &[i16], up: &[i16], input_bits: i32, output_bits: i32) -> Vec<i16> {
         let mut max_abs = 0_i32;
-        for &v in hb_q11 {
+        for &v in gate {
             max_abs = max_abs.max((v as i32).abs());
         }
         let mut e = 0_i32;
-        while e < 7 && (max_abs >> (e + 4)) > 127 {
+        while e < 7 && (max_abs >> (e + input_bits - 7)) > 127 {
             e += 1;
         }
-        let sh = e + 4;
+        let sh = e + input_bits - 7;
         let lut_base = (e as usize) * 256;
-        let mut out = Vec::with_capacity(hb_q11.len());
-        for i in 0..hb_q11.len() {
-            let h1 = hb_q11[i] as i64;
+        let mut out = Vec::with_capacity(gate.len());
+        for i in 0..gate.len() {
+            let h1 = gate[i] as i64;
             let idx_s = rshift_round_signed(h1, sh).clamp(-128, 127) as i8;
             let sig = self.sig_lut[lut_base + (idx_s as u8 as usize)] as i64;
-            let silu_q11 = rshift_round_signed(h1 * sig, 8);
-            let gated = rshift_round_signed(silu_q11 * (hb2_q11[i] as i64), Q_RES);
+            let silu = rshift_round_signed(h1 * sig, 8);
+            let gated = rshift_round_signed(silu * i64::from(up[i]), 2 * input_bits - output_bits);
             out.push(clamp_i16(gated, &mut self.other_sat));
         }
         out

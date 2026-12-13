@@ -109,7 +109,25 @@ The reply-only arms score better on reply tokens across both seeds. Tool name ma
 
 The corpus manifest SHA-256 is `c471296885cb8cdf721e1630ddb3d8d2ea33fafb2bb1caec47641a7d436ba3cb`. The deduplicated test input export SHA-256 is `96b6d0bcb87e85ae2f51e886ae115f671ce231387c7423433c0cf2cf302abd14`.
 
-As of December 12, 2026. Bits per byte is the float dev score from `score`; lower is better. Integer scores for shapes other than the stock one wait on a shape-generic integer reference. Every run below used the default all-token loss, and a corpus from the first version of the export (document-hash split, the earlier English and Markdown rules). Corpora built after the export fixes will differ, so new runs do not compare with these rows to the last digit.
+### Integer calibration
+
+The seed 1 reply-only students were sensitive to the range of the fixed-point words. The table compares the same weights, data and single-round activation rule with different [fraction counts](../math.md#candidate-int8-study-v1). All numbers are host diagnostics with no native parity. The first 16 dev conversations have 3,177 targets and 5,004 decoded target bytes at sequence length 256. Each score covers all targets including prompt text and EOS. Agreement measures how often the integer and float paths choose the same highest logit. It says nothing about whether an answer is correct.
+
+| Student | R,G,A | Float BPB | Int8 BPB | Agreement | Mean KL (nats) | i16 clamps, residual / norm / other |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1.1M | 11,11,11 | 2.03194 | 2.12211 | 84.67% | 0.08330 | 8,453 / 0 / 5,134 |
+| 1.1M | 8,8,9 | 2.03194 | 2.01860 | 90.93% | 0.02561 | 0 / 0 / 0 |
+| 3.5M | 11,11,11 | 1.79789 | 2.93385 | 48.13% | 1.49388 | 165,879 / 0 / 108,344 |
+| 3.5M | 8,11,11 | 1.79789 | 1.93823 | 79.82% | 0.17504 | 1,062 / 0 / 9,342 |
+| 3.5M | 6,6,9 | 1.79789 | 1.81895 | 89.24% | 0.04738 | 0 / 0 / 0 |
+
+The 3.5M residual-only change isolates one large source of error. The others vary multiple scales together. The search tried five settings for 1.1M and eleven for 3.5M. These rows show selected examples. One alternative, 6,6,8, gave lower 3.5M BPB (1.80330) but had 32 residual clamps and weaker agreement (88.26%). Keep 8,8,9 and 6,6,9 as candidates for a separate check starting at dev index 16. Compare against 11,11,11 and include reply-only results. Repeat on seed 2 before choosing a format. Both calibration agreement rates fall below the stock T3 target of 92%. Neither shape is ready to promote.
+
+The 1.1M checkpoint SHA-256 is `9495292f1b2e64ed09dd6e2565db873f8182e51d15611495d959dfb4dfecb070`. The 3.5M digest is `cb0a8d18360cef3e6cdebe30da019916a9d5aab6de693269bc8870d6e227a948`. Use the manifest above and the [playbook](training-playbook.md) with `--eval-docs 16 --offset-docs 0` to repeat the calibration. This short CPU diagnostic ran during a separate CUDA pilot. It provides no throughput evidence.
+
+### Earlier runs
+
+As of December 12, 2026. Bits per byte is the float dev score from `score` and lower is better. The chat runs below used the default all-token loss and a corpus from the first version of the export (document-hash split, the earlier English and Markdown rules). Corpora built after the export fixes will differ, so new runs do not compare with these rows to the last digit.
 
 **Stock shape (260K), first chat corpus** (93,284 conversations, 15.9M training tokens, 6,000 steps at batch 64):
 
@@ -141,4 +159,4 @@ A 260K model learns the turn format on some prompts and almost never the content
 
 Both runs saw well under one pass of the mix (3.535B training tokens), and both are float scores on the host. The mix includes Wikipedia-derived text under CC BY-SA 4.0 and GFDL, so these checkpoints are host experiments until the share-alike decision in #171.
 
-Fine-tuning these on chat, and the same probes and held-out benchmark for every size, come next. The plan for the larger assistant is [model-program.md](model-program.md) section 6, and the steps and commands are in [training-playbook.md](training-playbook.md).
+A separate pilot uses three pretraining shards filtered to CC BY 4.0, with 257,769,591 training tokens. The 1.1M scratch run reached 1.09518 float BPB after 922,946,748 tokens on its own development distribution. The corpus manifest SHA-256 is `2bbbabbeb3c9d7d40ccbd0ac45520a73322038965b89305150f67fe303ce4f22` and the checkpoint SHA-256 is `b6a3e62006af58cd5dd5f40eadd0634245debb964d4a3badc15669d5190735ae`. Score the two pretraining recipes on common data before comparing them. The larger assistant plan is in [model-program.md](model-program.md) section 6 and the commands are in [training-playbook.md](training-playbook.md).
