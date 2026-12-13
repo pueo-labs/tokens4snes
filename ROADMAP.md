@@ -2,7 +2,7 @@
 
 Tokens4SNES runs machine-learning models on a stock Super Nintendo: original 65816 code on the 5A22 of a plain cartridge, native SPC700 sound and Rust host tools. Waves 1 to 11 built the platform and proved it with the published `stories260K` model. The waves below turn it into a family of models made for the console, each one verified byte for byte and used in a game worth playing.
 
-The evidence and decision history for Waves 1 to 11 is in [docs/roadmap-history.md](docs/roadmap-history.md). Each `Tokens4NES` feature and its SNES counterpart is in [docs/feature-parity.md](docs/feature-parity.md). Model roster and order: [docs/models/README.md](docs/models/README.md).
+The evidence and decision history for Waves 1 to 11 is in [docs/roadmap-history.md](docs/roadmap-history.md). Each `Tokens4NES` feature and its SNES counterpart is in [docs/feature-parity.md](docs/feature-parity.md). Model roster and order: [docs/models/README.md](docs/models/README.md). The plan for every model type at both cartridge sizes: [docs/models/model-program.md](docs/models/model-program.md).
 
 ## Where things stand
 
@@ -12,7 +12,7 @@ The evidence and decision history for Waves 1 to 11 is in [docs/roadmap-history.
 | Kit and maker | Relocatable lifecycle ABI, Notice Board consumer, offline maker | Shared ABI cases on two direct pages and two cores ([kit guide](docs/kit-guide.md)) |
 | Games | Midnight Signal (EN, JA), Notice Board, Museum, Comet Dispatch, Turtle, Intermission Club, Vanishing Act, Picture Letters, Pulse Deck, Afterimage Sessions, A Good Measure, Scene Composer, terminal, Action Desk, Ferry Post, voice carts | Controller replays and byte-exact captures in CI ([catalog](docs/games.md)) |
 | Small learned models | 32-byte gaze policy, 128-byte duration model, picture cell decoder, learned bass answer | Native replay on both cores ([model lab](docs/model-lab.md)) |
-| Custom-model pipeline | Rust trainer, optional GPU trainer (D22), research and roster | Host only. No custom model is on the cartridge yet ([models](docs/models/README.md)) |
+| Custom-model pipeline | Rust trainer, optional GPU trainer (D22), research, roster, program plan and training playbook | Host only. No custom model is on the cartridge yet ([models](docs/models/README.md), [program](docs/models/model-program.md), [playbook](docs/models/training-playbook.md)) |
 | Physical console | Not run | Emulator receipts only. A console claim needs a recorded run. |
 
 ## How the work is split
@@ -32,10 +32,13 @@ Each family has a baseline that already ships, a target, a sealed set and a game
 | Family | Baseline on the cart today | Target | Issues | First game |
 | --- | --- | --- | --- | --- |
 | Text | `stories260K` int8 transformer | Near term: a stock-shape student trained for the games, which runs on today's kernels. Then Harbor-2 ternary recurrent chat, and an Elite tier for watched text | #39, #76, #90, #23, #80 | Midnight Signal, Midnight Desk (#6) |
+| Assistant (flagship, D25) | Action Desk rules and the stock model | A general assistant with tools, memory and ROM facts: a recurrent trunk with routed experts, about 2M weights active per token and 18M to 22M stored on 6 MiB ExHiROM (up to 27M if a five-per-byte storage format passes its experiment), with a 4 MiB sibling (estimates, no parity tier) | #90, #149, #139 | Harbor Almanac (#157) |
+| Facts and memo | Authored cards in the story kit | ROM fact cards with a retrieval index and a fact guard; replies and persona states precomputed by the integer reference | #146, #147, #25 | Lantern Quiz, The Sealed Storybook |
 | Pictures | Keyword planner, seeded tile solver, exact critic | Fast caption-to-plan planner, learned critic, shape-program writer | #73, #75, #74, #7 | Scene Composer, Picture Letters |
 | Speech | BRR units with a 128-byte duration model | Text to phones, stress and timing for any English word, then kana | #77, #8, #80 | Voice Workshop, Signal Voice |
 | Music | Rule songwriter, learned bass answer | Song writer model that fills the same recipe fields | #83, #42, #52, #13 | A Good Measure, Pulse Deck, Afterimage |
-| Decisions | 32-byte gaze policy, legal-action scoring | Small policies for opponents and helpers | #78, #27, #55 | Vanishing Act, Station Shift, Comet Dispatch |
+| Decisions | 32-byte gaze policy, legal-action scoring | Small policies for opponents and helpers; logic-gate networks with no multiplies | #78, #27, #55, #151 | Vanishing Act, Station Shift, Comet Dispatch, Riposte |
+| On-console learning | None | Learners that update in SRAM, replayed to the same bytes by the Rust reference (training parity) | #151 | Jackdaw |
 | Pitches | None | Idea Machine pitch model | #79, #69 | Idea Machine |
 
 **Where model files live.** Weights and ROM images are never committed. Packages under a few KiB ship as generated source tables made from a committed recipe and seed, the way the gaze and duration models do today. Larger checkpoints are published as versioned model repositories with a model card, digests and their rights manifest (#49). Hugging Face is proposed as the host and is an open owner decision.
@@ -81,7 +84,7 @@ Waves run in order. A later wave can start its host-only parts early, but nothin
 
 ### Wave 13: the custom-model foundation
 - Cartridge side: ternary and recurrent kernel receipts (#87), sealed sets (#88), model package and generic runtime (#104), 4 MiB HiROM board (#105), single-rounding quantizer (#94), intervals and stage ablation (#96).
-- Training side: model maker and GPU trainer (#39, #71), teachers and data recipes (#108), and a stock-shape text student that needs no new kernels and already replays on both cores.
+- Training side: model maker and GPU trainer (#39, #71), teachers and data recipes (#108), and a stock-shape text student that needs no new kernels and already replays on both cores. Trainer foundation from the [program](docs/models/model-program.md) section 9, track A: an integer reference for any shape with integer scoring (#121), the bit-exact quantization contract (#122), a one-job queue (#124) and run manifests (#127).
 - **Exit:** a synthetic package of every family runs byte for byte on both cores in CI. #87 has a go or no-go. The trainer has the sealed digests.
 
 ### Wave 14: pictures
@@ -97,11 +100,11 @@ Waves run in order. A later wave can start its host-only parts early, but nothin
 - **Exit:** the model's songs win or tie the rule writer in a blind listening test, and the cartridge replays them byte for byte.
 
 ### Wave 17: decisions and agents
-- Decision policies (#78), first-token tool choice (#27), the agent studio (#14), more Vanishing Act tricks (#55), museum and orbit control comparisons (#4, #5).
+- Decision policies (#78), first-token tool choice (#27), the agent studio (#14), more Vanishing Act tricks (#55), museum and orbit control comparisons (#4, #5). The host reference of the assistant's turn machine and its sealed agent benchmark (#139). Multiplication-free models and on-console learners (#151).
 - **Exit:** each policy beats its authored control in a matched controller replay, with solutions and scores unchanged with the model off.
 
 ### Wave 18: the text flagship
-- Harbor-2 chat (#76), then the Elite tier (#90). Context policy, ROM prefixes and long-context evals (#25, #26, #18). Midnight Desk (#6). Japanese text (#80).
+- Harbor-2 chat (#76), then the Elite tier (#90) with the flagship assistant at both board sizes (#149, D25): shape frozen only after the kernel receipts and the routing bake-off (#131). Context policy, ROM prefixes and long-context evals (#25, #26, #18). Midnight Desk (#6). Japanese text (#80).
 - **Exit:** Harbor-2 beats `stories260K` on the sealed paired-fact and domain sets, runs on the HiROM board at a measured speed with its parity tier, and Midnight Signal ships it as an option beside the stock model.
 
 ### Wave 19: the games, finished
@@ -133,4 +136,7 @@ No speed number without its parity tier beside it. No real-hardware claim withou
 ## Open owner decisions
 
 - Where larger model packages are published (Hugging Face proposed), and whether small generated tables may be committed as source (proposed: yes, under a size cap).
+- The storage code for ternary weights, which decides whether 6 MiB holds about 22M or about 27M weights, or 16.5M if the four-per-byte kernel measures poorly (#133, with #87). ExHiROM itself is decided (D24).
+- Whether weights trained on share-alike text (Wikipedia and its rewrites) may ship or be published; the first pretraining mix includes it (#171).
+- The cartridge slate's inputs, save sizes and clock, with recommended defaults (#171).
 - SA-1 stays an optional, separately labeled track.
