@@ -78,10 +78,25 @@ Weights, corpora and downloads stay outside the repository. Name a model by the 
 
 1. **Dev bits per byte** on the corpus dev split, with `score`.
 2. **Behaviour probes.** `tokens4snes-train probe --models a.bin b.bin [--show]` decodes greedily on the held-out prompts in `test/assist/probes.tsv` and stops where the runtime would. Prompt and reply together may fill 256 positions, the cartridge cache (`--positions` changes it). A reply has good form when it opens with `Bot:` or `Call:`, stops at EOS or at the end of a call line, and every call is a well-formed `name(...)`. It passes when it also says an expected answer as a word: `hi` does not match inside `this`, and a number must stand alone. Kinds: `chat` (answer directly), `tool` (should call a tool), `answer` (should answer from a given result). Never train on the probe file; the export refuses conversations that open with a probe prompt. Four of the six `tool` probes (weather, restaurants, currency, flights) ask for tools no cartridge can run. They are known to be out of catalog and will move to an honest-refusal kind when the closed tool catalog is defined.
-3. **Held-out benchmark.** `tokens4snes-train heldout --conversations export.txt --models a.bin b.bin [--limit 600]` uses only the test bucket of an export, by the same family rule `corpus` splits by, so no case shares its opening question with a training conversation from that export. Test conversations are taken in digest order, so the limit cuts a mix of sources. Each one gives up to two cases, cut at the model's last decision: `tool` (did the model call the same tool as the reference?) and `answer` or `chat` (token F1 against the reference answer). The report counts the cases of each kind and says when a kind has none. No benchmark result is recorded yet.
+3. **Held-out benchmark.** `tokens4snes-train heldout --conversations eligible.txt --models a.bin` uses the test bucket of the eligible export. For family-tagged exports, the corpus builder and scorer assign conversations with the same opening question to the same bucket. Each unique test conversation in digest order gives up to two cases from the model's last decision. The tool case compares the tool name and reports response form separately. Answer and chat cases use word-overlap F1 against the reference. Use the [batched protocol](training-playbook.md) for larger runs.
 4. **Console parity.** `tokens4snes-cli console-bench --suite inference --emu --model <ckpt> --model-sha256 <sha>` on Snes9x and Mesen-S, SlowROM and FastROM.
 
 ## Results
+
+### Reply-only loss on the corrected corpus
+
+The corrected export at `d624652` built 72,630 training conversations (12,679,467 tokens), 639 dev conversations and 579 test conversations. The corpus builder excluded five additional rows that repeated sealed prompts in later turns. On one RTX 4090, each arm used seed 1, batch 256, sequence length 256, 1,135 updates and learning rate 0.0005. These are float host results. Both parents used `pre-mix1`, whose publication decision is open (#171).
+
+| Parameters | Loss | Full dev bits per byte | Reply dev bits per byte | Strict probes |
+| --- | --- | ---: | ---: | ---: |
+| 1.1M | All tokens | 1.14435 | 1.28882 | 3/26 |
+| 1.1M | Replies only | 1.72124 | 1.24948 | 5/26 |
+| 3.5M | All tokens | 0.98680 | 1.05162 | 6/26 |
+| 3.5M | Replies only | 1.52007 | 1.03252 | 6/26 |
+
+All four arms passed zero of six strict tool probes. In a separate 60-case test-bucket slice (54 chat, three tool choice, three tool answer), the 3.5M reply-only arm reached chat word-overlap F1 of 0.225 versus 0.191 for its control and chose the right tool in three of three cases versus one of three. The full 600-case attempt ended without a result when the trainer approached the Windows commit limit. The remaining test cases and second seed are open under #142.
+
+The corpus manifest SHA-256 is `c471296885cb8cdf721e1630ddb3d8d2ea33fafb2bb1caec47641a7d436ba3cb`. The deduplicated test input export SHA-256 is `96b6d0bcb87e85ae2f51e886ae115f671ce231387c7423433c0cf2cf302abd14`.
 
 As of December 12, 2026. Bits per byte is the float dev score from `score`; lower is better. Integer scores for shapes other than the stock one wait on a shape-generic integer reference. Every run below used the default all-token loss, and a corpus from the first version of the export (document-hash split, the earlier English and Markdown rules). Corpora built after the export fixes will differ, so new runs do not compare with these rows to the last digit.
 

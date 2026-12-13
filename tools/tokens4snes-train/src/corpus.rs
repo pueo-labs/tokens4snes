@@ -356,7 +356,15 @@ fn build_text(
         writeln!(manifest, "{name}\t{line}\t{}", split.starts.len()).unwrap();
         writeln!(report, "{name}: {} docs, {} tokens", split.starts.len(), split.tokens.len()).unwrap();
     }
-    writeln!(manifest, "\ntokenizer\t{EXPECTED_SHA256}\nsplit_rule\tsha256(text)[0..2] mod 100: 0 dev, 1 test, else train").unwrap();
+    let has_family = stories.iter().any(|story| {
+        story.strip_prefix("<|family:").is_some_and(|rest| rest.contains("|>"))
+    });
+    let split_key = if has_family {
+        "family:<key> for tagged documents, text otherwise"
+    } else {
+        "text"
+    };
+    writeln!(manifest, "\ntokenizer\t{EXPECTED_SHA256}\nsplit_rule\tsha256({split_key})[0..2] mod 100: 0 dev, 1 test, else train").unwrap();
     manifest.push_str(provenance);
     crate::write_new(&out.join("manifest.tsv").to_string_lossy(), manifest.as_bytes())?;
     Ok(report)
