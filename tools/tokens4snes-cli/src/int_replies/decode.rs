@@ -19,6 +19,7 @@ fn greedy_ids(
     prompt_ids: Vec<usize>,
     tokens: usize,
     positions: usize,
+    mut capture: impl FnMut(Vec<i16>),
 ) -> Result<Reply, String> {
     candidate.reset_window();
     let mut cached = 0;
@@ -28,18 +29,29 @@ fn greedy_ids(
         tokens,
         positions,
         |prefix| {
-            let mut logits = None;
-            for &id in &prefix[cached..] {
-                logits = Some(candidate.forward(id)?);
+            let (&last, prefill) = prefix[cached..]
+                .split_last()
+                .ok_or("missing decode input token")?;
+            for &id in prefill {
+                capture(candidate.forward(id)?);
             }
+            let logits = candidate.forward(last)?;
+            let token = next_token(&logits);
+            capture(logits);
             cached = prefix.len();
-            logits
-                .as_deref()
-                .map(next_token)
-                .ok_or_else(|| "missing decode input token".into())
+            Ok(token)
         },
         crate::assistant_cases::well_formed_call,
     )
+}
+
+fn encode_prompt(tokenizer: &Tokenizer, prompt: &str) -> Result<Vec<usize>, String> {
+    // The reference BPE repeatedly scans the remaining input. Reject
+    // oversized records before encoding, never truncate or omit a case.
+    if prompt.len() > 16 * 1024 {
+        return Err("assistant prompt exceeds 16 KiB".into());
+    }
+    Ok(tokenizer.encode(prompt, true, false))
 }
 
 pub(super) fn greedy(
@@ -49,18 +61,35 @@ pub(super) fn greedy(
     tokens: usize,
     positions: usize,
 ) -> Result<Reply, String> {
-    // The reference BPE repeatedly scans the remaining input. Reject
-    // oversized records before encoding, never truncate or omit a case.
-    if prompt.len() > 16 * 1024 {
-        return Err("assistant prompt exceeds 16 KiB".into());
-    }
     greedy_ids(
         candidate,
         tokenizer,
-        tokenizer.encode(prompt, true, false),
+        encode_prompt(tokenizer, prompt)?,
         tokens,
         positions,
+        |_| {},
     )
+}
+
+/// Retain every candidate forward vector in input-position order. The last
+/// vector produces the final decision, including EOS when it stops decoding.
+/// If no decision fits, the shared decoder performs no forward calls.
+pub(super) fn greedy_trace(
+    candidate: &mut Candidate,
+    tokenizer: &Tokenizer,
+    prompt: &str,
+    tokens: usize,
+    positions: usize,
+) -> Result<(Reply, Vec<Vec<i16>>), String> {
+    let mut trace = Vec::new();
+    let ids = encode_prompt(tokenizer, prompt)?;
+    if ids.len() > 16 {
+        return Err("probe-cart requires at most 16 prompt IDs including BOS".into());
+    }
+    let reply = greedy_ids(candidate, tokenizer, ids, tokens, positions, |logits| {
+        trace.push(logits);
+    })?;
+    Ok((reply, trace))
 }
 
 #[cfg(test)]
@@ -113,6 +142,7 @@ mod tests {
         for ids in [short, full, vec![1]] {
             canonical.reset_cache();
             let mut pos = 0;
+            let mut expected_trace = Vec::new();
             let expected = assistant_decode::greedy(
                 ids.clone(),
                 &tokenizer.vocab,
@@ -127,6 +157,7 @@ mod tests {
                             .enumerate()
                             .max_by_key(|&(id, logit)| (*logit, std::cmp::Reverse(id)))
                             .map(|(id, _)| id);
+                        expected_trace.push(logits);
                         pos += 1;
                     }
                     best.ok_or("missing canonical input token")
@@ -134,10 +165,36 @@ mod tests {
                 crate::assistant_cases::well_formed_call,
             )
             .unwrap();
+            let mut trace = Vec::new();
+            let reply = greedy_ids(&mut candidate, &tokenizer, ids, 8, 256, |logits| {
+                trace.push(logits)
+            })
+            .unwrap();
+            assert_eq!(reply, expected);
+            assert_eq!(trace, expected_trace);
+            assert!(trace.iter().all(|row| row.len() == 512));
             assert_eq!(
-                greedy_ids(&mut candidate, &tokenizer, ids, 8, 256).unwrap(),
-                expected
+                trace.len(),
+                reply.prompt_ids.len() + reply.token_ids.len() - 1
             );
         }
+        let prompt = "User: Hi there!\n";
+        let (reply, trace) = greedy_trace(&mut candidate, &tokenizer, prompt, 8, 256).unwrap();
+        assert_eq!(
+            reply,
+            greedy(&mut candidate, &tokenizer, prompt, 8, 256).unwrap()
+        );
+        assert_eq!(
+            trace.len(),
+            reply.prompt_ids.len() + reply.token_ids.len() - 1
+        );
+        let (reply, trace) = greedy_trace(&mut candidate, &tokenizer, prompt, 0, 256).unwrap();
+        assert!(reply.token_ids.is_empty() && trace.is_empty());
+        let large = "User: Hi there!\n".repeat(8);
+        assert!(
+            greedy_trace(&mut candidate, &tokenizer, &large, 4, 256)
+                .unwrap_err()
+                .contains("16 prompt IDs")
+        );
     }
 }

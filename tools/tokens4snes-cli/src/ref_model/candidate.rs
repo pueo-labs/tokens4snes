@@ -1,8 +1,8 @@
 //! Host-only int8 study for tied tok512 students. Float is confined to table
 //! construction. The two modes differ only at the activation block quantizer.
 use super::{
-    FloatShape, FloatTransformer, IntTransformer, Q_QK, Q_RES, QMatrix, VOCAB, av_pw, clamp_i16,
-    convert, rescale_acc, rshift_round_signed,
+    FloatShape, FloatTransformer, IntTransformer, MAX_POS, Q_QK, Q_RES, QMatrix, VOCAB, av_pw,
+    clamp_i16, convert, rescale_acc, rshift_round_signed,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -292,6 +292,44 @@ impl Candidate {
         s.layers * (2 * (s.dim / s.heads * s.kv_heads) + 4)
     }
 
+    /// Serialize the live stock cache in position, layer, key, value order.
+    /// The trainer decoder caps the live context at MAX_POS. Callers check
+    /// the checkpoint's original 512-position geometry before decoding it.
+    pub(crate) fn stock_cache(&self) -> Result<Vec<u8>, String> {
+        use convert::{DIM, HIDDEN, N_HEADS, N_KV_HEADS, N_LAYERS};
+        const LANES: usize = DIM / N_HEADS * N_KV_HEADS;
+
+        let s = self.shape;
+        if (s.dim, s.hidden, s.layers, s.heads, s.kv_heads, s.context)
+            != (DIM, HIDDEN, N_LAYERS, N_HEADS, N_KV_HEADS, MAX_POS)
+            || self.layers.len() != N_LAYERS
+        {
+            return Err("stock cache requires the stock geometry and live context".into());
+        }
+        let len = self.layers[0].cache.len();
+        if !(1..=MAX_POS).contains(&len) {
+            return Err(format!("stock cache length {len} is outside 1 to {MAX_POS}"));
+        }
+        if self.layers.iter().any(|layer| layer.cache.len() != len) {
+            return Err("stock cache layers have different lengths".into());
+        }
+
+        let mut packed = Vec::with_capacity(len * N_LAYERS * 2 * (LANES + 2));
+        for pos in 0..len {
+            for layer in &self.layers {
+                let (key, value) = &layer.cache[pos];
+                for (codes, mantissa, exponent) in [key, value] {
+                    if codes.len() != LANES {
+                        return Err(format!("stock cache block at position {pos} has wrong width"));
+                    }
+                    packed.extend(codes.iter().map(|&code| code as u8));
+                    packed.extend([*mantissa, *exponent]);
+                }
+            }
+        }
+        Ok(packed)
+    }
+
     pub(crate) fn clamps(&self) -> [usize; 3] {
         let t = &self.kernel.tables;
         [t.residual_sat, t.norm_sat, t.other_sat - t.norm_sat]
@@ -366,6 +404,59 @@ mod tests {
         weights.extend([0.; 4]);
         raw.extend(weights.into_iter().flat_map(f32::to_le_bytes));
         FloatTransformer::decode_trainer_candidate(&raw).unwrap()
+    }
+
+    #[test]
+    fn stock_cache_packs_position_layer_and_key_value_order() {
+        let model = FloatTransformer::decode_trainer_candidate(&convert::synthetic_model()).unwrap();
+        let mut net = Candidate::build(&model, standard(Rounding::Legacy)).unwrap();
+        assert!(net.stock_cache().is_err());
+        for (layer, data) in net.layers.iter_mut().enumerate() {
+            for pos in 0..2 {
+                let marker = (10 * pos + 2 * layer) as i8;
+                let key = ((0..32).map(|lane| marker - lane).collect(), 65, 11);
+                let value = (vec![marker + 1; 32], 98, 17);
+                data.cache.push((key, value));
+            }
+        }
+        let packed = net.stock_cache().unwrap();
+        assert_eq!(packed.len(), 680);
+        for (index, slot) in packed.as_chunks::<68>().0.iter().enumerate() {
+            let marker = (index * 2) as i8;
+            for (lane, &code) in slot[..32].iter().enumerate() {
+                assert_eq!(code as i8, marker - lane as i8);
+            }
+            assert_eq!(&slot[32..34], &[65, 11]);
+            assert_eq!(&slot[34..66], &[(marker + 1) as u8; 32]);
+            assert_eq!(&slot[66..], &[98, 17]);
+        }
+        net.reset_window();
+        assert!(net.stock_cache().is_err());
+    }
+
+    #[test]
+    fn stock_cache_rejects_nonstock_and_corrupt_shapes() {
+        let mut nonstock = Candidate::build(&fixture(), standard(Rounding::Legacy)).unwrap();
+        nonstock.forward(1).unwrap();
+        assert!(nonstock.stock_cache().unwrap_err().contains("geometry"));
+
+        let model = FloatTransformer::decode_trainer_candidate(&convert::synthetic_model()).unwrap();
+        let mut net = Candidate::build(&model, standard(Rounding::Legacy)).unwrap();
+        let key = (vec![0; 32], 0, 0);
+        for layer in &mut net.layers {
+            layer.cache.resize(MAX_POS, (key.clone(), key.clone()));
+        }
+        assert_eq!(net.stock_cache().unwrap().len(), MAX_POS * 340);
+        net.layers[0].cache.push((key.clone(), key.clone()));
+        assert!(net.stock_cache().unwrap_err().contains("outside"));
+        net.layers[0].cache.pop();
+        net.layers[1].cache.pop();
+        assert!(net.stock_cache().unwrap_err().contains("different lengths"));
+        net.layers[1].cache.push((key.clone(), key));
+        net.layers[2].cache[0].1.0.pop();
+        assert!(net.stock_cache().unwrap_err().contains("wrong width"));
+        net.layers.pop();
+        assert!(net.stock_cache().unwrap_err().contains("geometry"));
     }
 
     #[test]
@@ -487,6 +578,10 @@ mod tests {
         assert_eq!(net.kv_bytes(), 340);
         for (pos, id) in [1, 403, 407, 261, 278, 277, 511, 0].into_iter().enumerate() {
             assert_eq!(net.forward(id).unwrap(), canonical.forward(id, pos));
+            assert_eq!(
+                net.stock_cache().unwrap(),
+                canonical.pack_prefix_kv(pos + 1).unwrap()
+            );
             for (l, layer) in net.layers.iter().enumerate() {
                 let (k, v) = &layer.cache[pos];
                 let slot = l * super::super::MAX_POS + pos;
