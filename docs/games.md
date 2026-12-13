@@ -59,6 +59,6 @@ Both frames come from stock 32 KiB cartridges. CI replays them in Snes9x and com
 
 The [speaking portrait research](voice-and-portrait.md) measures recorded speech through the stock audio path and fits a 128-byte Japanese phoneme-duration model. Both emulators reproduced the learned timings. A separate 32 KiB cartridge plays two syllable orders from three shared sound units. Its original portrait moves its mouth when the audio processor starts each unit and closes it when you interrupt with B. In Voice Workshop you can type a short phrase such as SOUP MOO, hear its supported sounds, and interrupt playback. The field recorder keeps your text and animates its mouth. Broader pronunciation and listener scores remain open.
 
-**[Night Bus](night-bus.md)** plays three original sixteen-bar electronic tracks. Cut the drums or roll the snare with the shoulder buttons. Build with `"$cli" build --target night-bus`.
+**[Night Bus](night-bus.md)** plays three original sixteen-bar electronic tracks. Cut the drums or roll the snare with the shoulder buttons. Tap Up or Down to cue a one-bar cut or snare build. Build with `"$cli" build --target night-bus`.
 
 **Afterimage Sessions** plays a sixteen-bar downtempo set overlooking a pixel-art river. Choose whether the kick comes back with the hook or waits two more bars. [Play the cartridge and hear the return](afterimage-sessions.md)

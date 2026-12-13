@@ -12,6 +12,10 @@ MASK=$38
 FRAME=$3a
 COUNT=$3c
 HINT=$3e
+QUEUED=$40
+PART=$42
+EDGE=$44
+DIRTY=$46
 TRACE=$1000
 ONSETS=$1200
 LOOP_FRAME=$1400
@@ -29,7 +33,7 @@ LOOP_FRAME=$1400
     plb
     lda #0
     tcd
-    ldx #HINT
+    ldx #DIRTY
 @clear:
     stz a:0,x
     dex
@@ -99,20 +103,8 @@ LOOP_FRAME=$1400
     jsr pad_edge
     .a16
     inc a:FRAME
-    pha
-    lda a:LAST_PAD
-    and #$0030
-    sep #$20
-    .a8
-    sta a:$2142
-    cmp a:HINT
-    beq @same
-    sta a:HINT
-    jsr draw
-@same:
-    rep #$20
-    .a16
-    pla
+    sta a:EDGE
+    stz a:DIRTY
     bit #$0080
     beq @breaks
     lda #1
@@ -133,6 +125,10 @@ LOOP_FRAME=$1400
     lda #0
 @send:
     sta a:BRIEF
+    stz a:QUEUED
+    stz a:PART
+    stz a:EDGE
+    inc a:DIRTY
     stz a:COUNT
     stz a:LOOP_FRAME
     lda #$ff
@@ -140,13 +136,15 @@ LOOP_FRAME=$1400
     sep #$20
     .a8
     sta a:MASK
+    lda a:LAST_PAD
+    and #$30
+    sta a:$2142
     lda a:BRIEF
     sta a:$2141
     inc a:EPOCH
     lda a:EPOCH
     sta a:$2140
-    jsr draw
-    jmp @frame
+    bra @again
 @sample:
     sep #$20
     .a8
@@ -154,12 +152,22 @@ LOOP_FRAME=$1400
     cmp a:EPOCH
     bne @again
     lda a:$2143
-    cmp #1
-    bne @again
+    bit #$40
+    beq @again
     lda a:$2142
     cmp a:STEP
     beq @again
     sta a:STEP
+    and #15
+    bne @attacks
+    ; Retire only the command heard by the SPC. A late tap stays queued.
+    lda a:$2143
+    and #3
+    sta a:PART
+    cmp a:QUEUED
+    bne @attacks
+    stz a:QUEUED
+@attacks:
     lda a:$2141
     sta a:MASK
     ; Record the step and trigger mask actually reported by the audio CPU.
@@ -190,9 +198,50 @@ LOOP_FRAME=$1400
 @paint:
     sep #$20
     .a8
-    jsr draw
-    jmp @frame
+    inc a:DIRTY
 @again:
+    lda a:BRIEF
+    beq @live
+    lda a:EDGE+1
+    and #$0c
+    beq @live
+    cmp #$0c
+    beq @live
+    lsr
+    lsr
+    cmp a:QUEUED
+    bne @queue
+    lda #0
+@queue:
+    sta a:QUEUED
+    inc a:DIRTY
+@live:
+    lda a:LAST_PAD
+    and #$30
+    ora a:QUEUED
+    sta a:$2142
+    and #$30
+    bne @hint
+    lda a:PART
+    beq @hint
+    clc
+    adc #6
+    bra @compare
+@hint:
+    lsr
+    lsr
+    lsr
+    lsr
+@compare:
+    cmp a:HINT
+    beq @check
+    sta a:HINT
+    inc a:DIRTY
+@check:
+    lda a:DIRTY
+    beq @done
+    jsr draw
+@done:
     jmp @frame
 .endproc
 .proc draw
@@ -204,15 +253,17 @@ LOOP_FRAME=$1400
     jsr line
     lda #21*32+8
     sta VMADD
+    lda a:QUEUED
+    clc
+    adc #8
+    jsr line
+    lda #20*32+8
+    sta VMADD
     lda a:HINT
-    lsr
-    lsr
-    lsr
-    lsr
     clc
     adc #4
     jsr line
-    lda #19*32+8
+    lda #18*32+8
     sta VMADD
     ldy #0
 @bar:
@@ -286,7 +337,7 @@ rti_stub: rti
 .byte "NIGHT-BUS-ART",0
 palette: .res 32
 backdrop: .res 2048
-labels: .res 8*32
+labels: .res 13*32
 lamp: .res 4
 tiles: .res TILE_BYTES
 .assert tiles + TILE_BYTES <= $ffc0, lderror, "night bus assets cross header"

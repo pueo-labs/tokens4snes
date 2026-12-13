@@ -104,6 +104,24 @@ mov $06,#$01
 mov $07,#$02
 mov a,$f6
 mov $08,a
+; Only the first sixteenth samples the one-bar part. Shoulders take
+; priority on individual rows without erasing the rest of the part.
+mov a,$02
+and a,#$0f
+bne controls
+mov a,$08
+and a,#$03
+mov $09,a
+controls:
+mov a,$08
+and a,#$30
+bne live
+mov a,$09
+cmp a,#$02
+bne live
+mov a,#$20
+live:
+mov $08,a
 voice:
 mov a,$06
 cmp a,#$08
@@ -113,7 +131,17 @@ bra next
 fill:
 cmp a,#$02
 bne score
-bbc $08.4,score
+bbc $08.4,build
+bra roll
+build:
+bbc $09.0,score
+mov a,$02
+and a,#$0f
+mov x,a
+mov a,$0460+x
+beq next
+bra hit
+roll:
 mov a,$02
 and a,#$03
 clrc
@@ -157,9 +185,11 @@ mov $f2,#$4c
 mov a,$05
 mov $f3,a
 mov $f5,a
+mov a,$09
+or a,#$40
+mov $f7,a
 mov a,$02
 mov $f6,a
-mov $f7,#$01
 ret
 
 ; Let the attack speak for twelve ticks before bending the sustained lead.

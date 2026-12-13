@@ -41,7 +41,7 @@ fn text(pixels: &mut [u8], x: usize, y: usize, s: &str, scale: usize, ink: u8) {
         }
     }
 }
-pub(super) const LABELS: [&str; 8] = [
+pub(super) const LABELS: [&str; 13] = [
     "CHOOSE A RECORD",
     "SALT AIR   HOUSE",
     "SLIPSTREAM   DNB",
@@ -50,6 +50,11 @@ pub(super) const LABELS: [&str; 8] = [
     "SNARE ROLL",
     "DRUM CUT",
     "DRUM CUT",
+    "NO CUE",
+    "SNARE BUILD",
+    "DRUM CUT",
+    "BUILD   ONE BAR",
+    "CUT     ONE BAR",
 ];
 pub(super) fn strip(caption: &str) -> Vec<u8> {
     let mut line = vec![2; 256 * 8];
@@ -129,12 +134,13 @@ pub(super) fn build() -> (Vec<u8>, usize) {
     text(&mut scene, 19, 36, "LAST RUN TO THE SEA", 1, 15);
     text(&mut scene, 20, 121, "SIDE", 1, 14);
     text(&mut scene, 20, 137, "HITS", 1, 14);
-    text(&mut scene, 20, 153, "BARS", 1, 14);
-    text(&mut scene, 20, 169, "LIVE", 1, 14);
+    text(&mut scene, 20, 145, "BARS", 1, 14);
+    text(&mut scene, 20, 161, "LIVE", 1, 14);
+    text(&mut scene, 20, 169, "NEXT", 1, 14);
     text(
         &mut scene,
         17,
-        192,
+        187,
         "A HOUSE   B DNB   Y SWING   X STOP",
         1,
         9,
@@ -142,10 +148,18 @@ pub(super) fn build() -> (Vec<u8>, usize) {
     text(
         &mut scene,
         17,
-        206,
+        198,
         "HOLD L CUT DRUMS   R SNARE ROLL",
         1,
         15,
+    );
+    text(
+        &mut scene,
+        17,
+        209,
+        "TAP UP CUT   DOWN BUILD   AGAIN UNDO",
+        1,
+        9,
     );
     let mut tiles = Vec::new();
     let mut ids = BTreeMap::new();

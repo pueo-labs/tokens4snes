@@ -174,6 +174,8 @@ pub(super) fn bank() -> Result<Vec<u8>, String> {
         bytes[0x240 + i] = lo;
         bytes[0x250 + i] = hi;
     }
+    // Quarter notes open into eighths and sixteenths. Leave a breath before the drop.
+    bytes[0x260..0x270].copy_from_slice(&[5, 0, 0, 0, 5, 0, 6, 0, 6, 6, 7, 7, 7, 8, 8, 0]);
     for id in 0..11 {
         let address = (bytes.len() + 512) as u16;
         let p = 0x200 + id * 4;

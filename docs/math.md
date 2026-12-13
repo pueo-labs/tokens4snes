@@ -1107,11 +1107,13 @@ at `$1640`. [Battery format](save-format.md#pulse-deck-jam)
 
 ## Night Bus
 
-The SPC700 starts at $0200. The sample directory at $0400 has eleven four-byte entries. The signed bend table begins at $0440, divisors at $04F1 and three register lists at $0500. Pitch bytes occupy $0800 and $0900. The 24 pages at $0A00 through $21FF hold one byte per sixteenth per voice. Zero leaves the envelope alone. The eight-bit step wraps after 256 entries. Samples start at $2200. Three one-shots with silent end blocks and eight 128-sample loops take (80 + 64 + 24 + 3 + 8 * 8) * 9 = 2115 bytes. Echo writes stay off.
+The SPC700 starts at $0200. The sample directory at $0400 has eleven four-byte entries. The signed bend table begins at $0440, the sixteen build steps at $0460, divisors at $04F1 and three register lists at $0500. Pitch bytes occupy $0800 and $0900. The 24 pages at $0A00 through $21FF hold one byte per sixteenth per voice. Zero leaves the envelope alone. The eight-bit step wraps after 256 entries. Samples start at $2200. Three one-shots with silent end blocks and eight 128-sample loops take (80 + 64 + 24 + 3 + 8 * 8) * 9 = 2115 bytes. Echo writes stay off.
 
 At nominal 32 kHz a 128-sample period at pitch 4096 sounds at 250 Hz. Equal-tempered C5 through B5 use rounded pitch words, shifted down by whole octaves. A delayed 16-tick vibrato offsets the lead by at most 20 pitch units after twelve ticks. Even the highest table entry plus 20 is below 16384. The parabolic half-wave x(64 - x) peaks at 1024. Each harmonic sum has absolute coefficient sum at most 27. Noise differences use signed 32-bit intermediates, including the snare product bounded by 32768 * 10800. Clamp to +/-30000 before filter-zero BRR encoding.
 
 Timer 0 divides the nominal 8 kHz input by 119, 88 or 150. Eight ticks per sixteenth give 15000 divided by the divisor in quarter notes per minute. Blue Hour alternates nine and seven ticks. This leaves every pair at sixteen ticks. NTSC replay measures the first wrap in video fields independently of the timer.
+
+Night Bus reads $F6 once per step. Bits 4 and 5 select live roll and cut. On steps divisible by 16 it also takes the low pair into $09 (0 score, 1 build, 2 cut). The build replaces only the snare with pitch indices 5 through 8 or a rest, addressed by the low four step bits. The audio CPU publishes $40 plus the latched part on $F7 before the step on $F6. On seeing a new downbeat the console clears a matching pending cue before processing new button edges.
 
 ## Moon Post encore
 

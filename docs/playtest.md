@@ -313,6 +313,8 @@ The bag shows the initial of each animal that signed. Select a stamped parcel to
 
 Image 41. A plays Salt Air (house), B plays Slipstream (drum and bass), Y plays Blue Hour (swing). Tap the same button to restart. X stops. Each track loops after sixteen bars.
 
+Tap Up for one bar without drums or Down for a rising snare build. NEXT shows the cue until the next bar line. Tap again to undo it. Try the [four-bar break](night-bus.md#play-a-four-bar-break) and then try it by hand.
+
 Hold L to cut new drum hits. Let go just before the next downbeat. Hold R to roll the snare, then release it to return to the written part. L wins if both are down. Try a roll in the last bar of the break, then bring the kick back yourself. The top lights show hits, the lower row counts bars.
 
 **Battery** none. **Waits** a short sample upload on power-up.

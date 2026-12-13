@@ -95,6 +95,8 @@ const SNES9X: &[Scene] = &[
         &["night-bus-check"],
         &[
             ("--out-dir", "night-bus.png"),
+            ("--out-dir", "night-bus-cue.png"),
+            ("--out-dir", "salt-air-break.wav"),
             ("--out-dir", "salt-air.wav"),
             ("--out-dir", "slipstream.wav"),
             ("--out-dir", "blue-hour.wav"),

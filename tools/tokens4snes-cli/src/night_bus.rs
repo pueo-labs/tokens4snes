@@ -41,6 +41,7 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
     let core = flag_path(args, "--core").ok_or("night-bus-check needs --core")?;
     let out = flag_path(args, "--out-dir");
     check_controls(&core, &rom)?;
+    check_override(&core, &rom)?;
     for (song, (name, pad)) in [("salt-air", 256), ("slipstream", 1), ("blue-hour", 2)]
         .into_iter()
         .enumerate()
@@ -81,6 +82,7 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
         if span.abs_diff(duration as usize) > 6 {
             return Err(format!("{name} loop span {span}"));
         }
+        check_cues(&core, &rom, song, pad, &run, &audio, out.as_deref())?;
         if let Some(dir) = &out {
             if song == 0 {
                 scene_tiles::publish_capture(
@@ -96,17 +98,136 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
     Ok(format!("Night Bus {hash} three complete loops"))
 }
 
+// Compare the same four bars with and without a performed break.
+fn check_cues(
+    core: &Path,
+    rom: &[u8],
+    song: usize,
+    pad: u16,
+    plain: &emu::EmuRun,
+    baseline: &emu::AudioTrace,
+    out: Option<&Path>,
+) -> Result<(), String> {
+    const UP: u16 = 1 << 4;
+    const DOWN: u16 = 1 << 5;
+    let bar = u32::from(music::DIVISORS[song]) * 16 * 60 / 1000;
+    let start = |i| 100 + i * bar;
+    let buttons = |f| match f {
+        100..=102 => pad,
+        // Replace a build with a cut and hold through the downbeat.
+        114..=116 => DOWN,
+        130.. if f < start(1) + 10 => UP,
+        _ if (start(1) + 24..start(2) + 12).contains(&f) => DOWN,
+        // Two fresh taps cancel the following cut.
+        _ if [start(2) + 24, start(2) + 40].contains(&f) => UP,
+        _ => 0,
+    };
+    let (take, mut audio) =
+        emu::drive_audio_song(core, rom, start(4) + 12, buttons, &[start(1) + 48])?;
+    if take.wram[0x3c] < 64 || take.wram[0x40..0x44] != [0; 4] {
+        return Err(format!(
+            "unresolved cues on record {song}: {:?}",
+            &take.wram[0x34..0x44]
+        ));
+    }
+    for i in 0..64 {
+        let row = 0x1000 + 2 * i;
+        let written = plain.wram[row + 1];
+        let expected = match i {
+            16..=31 => written & !7,
+            32..=47 => {
+                (written & !2)
+                    | if matches!(i - 32, 0 | 4 | 6 | 8..=14) {
+                        2
+                    } else {
+                        0
+                    }
+            }
+            _ => written,
+        };
+        let onset = |r: &emu::EmuRun| u16::from_le_bytes([r.wram[row + 512], r.wram[row + 513]]);
+        if take.wram[row..row + 2] != [i as u8, expected] || onset(&take).abs_diff(onset(plain)) > 1
+        {
+            return Err(format!(
+                "cue record {song} step {i}: expected {expected}, got {} at {} vs {}",
+                take.wram[row + 1],
+                onset(&take),
+                onset(plain)
+            ));
+        }
+    }
+    for i in 0..3 {
+        let range = |a: &emu::AudioTrace| {
+            a.ends[(start(i) + 12) as usize]..a.ends[(start(i + 1) - 8) as usize]
+        };
+        if (audio.samples[range(&audio)] == baseline.samples[range(baseline)]) != (i == 0) {
+            return Err(format!("unexpected cue audio on record {song} bar {i}"));
+        }
+    }
+    if let Some(dir) = out.filter(|_| song == 0) {
+        scene_tiles::publish_capture(
+            &emu::crop_black(&audio.views[0].1),
+            &dir.join("night-bus-cue.png"),
+        )?;
+        audio.samples.truncate(audio.ends[start(4) as usize]);
+        audio.samples.drain(..audio.ends[96]);
+        sound::publish_wav(&audio, &dir.join("salt-air-break.wav"))?;
+    }
+    Ok(())
+}
+
+fn check_override(core: &Path, rom: &[u8]) -> Result<(), String> {
+    const L: u16 = 1 << 10;
+    const R: u16 = 1 << 11;
+    let buttons = |f| match f {
+        100 => 256,
+        150 => 1 << 4,
+        230..=253 => R,
+        254..=274 | 286..=298 => L | R,
+        275..=285 => L,
+        299..=311 => R,
+        _ => 0,
+    };
+    emu::drive_pad_checkpoints(
+        core,
+        rom,
+        buttons,
+        &[175, 226, 250, 271, 283, 297, 310, 325],
+        0x44,
+        |r| {
+            let (hint, pending, active, drums) = match r.frames {
+                175 => (0, 2, 0, None),
+                226 | 325 => (8, 0, 2, Some(0)),
+                250 | 310 => (1, 0, 2, Some(2)),
+                _ => (3 - u8::from(r.frames == 283), 0, 2, Some(0)),
+            };
+            if [r.wram[0x3e], r.wram[0x40], r.wram[0x42]] != [hint, pending, active]
+                || drums.is_some_and(|mask| r.wram[0x38] & (if mask == 0 { 7 } else { 2 }) != mask)
+            {
+                return Err(format!(
+                    "live override at {}: {:?}",
+                    r.frames,
+                    &r.wram[0x34..0x44]
+                ));
+            }
+            Ok(())
+        },
+    )
+}
+
 fn check_controls(core: &Path, rom: &[u8]) -> Result<(), String> {
     let buttons = |f| match f {
         100..=102 => 256,
         140..=202 => 1 << 10,
         203..=264 => 1 << 11,
+        291 | 356 => 1 << 5,
         320..=322 => 1,
         361..=363 => 1 << 9,
         _ => 0,
     };
     let (run, audio) = emu::drive_audio_window(core, rom, 0, 410, buttons, &[])?;
     if run.wram[0x34] != 0
+        || run.wram[0x40..0x44] != [0; 4]
         || audio.samples[audio.ends[390]..]
             .iter()
             .flatten()
@@ -116,10 +237,13 @@ fn check_controls(core: &Path, rom: &[u8]) -> Result<(), String> {
     }
     emu::drive_pad_checkpoints(core, rom, buttons, &[200, 262, 315, 353], 0x1402, |r| {
         if r.frames == 353 {
-            if r.wram[0x34] != 2 || r.wram[0x36] >= 10 {
+            if r.wram[0x34] != 2 || r.wram[0x36] >= 10 || r.wram[0x40..0x44] != [0; 4] {
                 return Err("track switch failed".into());
             }
             return Ok(());
+        }
+        if r.frames == 315 && r.wram[0x40] != 1 {
+            return Err("missing pending build before changing tracks".into());
         }
         let n = usize::from(r.wram[0x3c]);
         if n < 6 {
