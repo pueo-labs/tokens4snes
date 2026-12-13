@@ -239,13 +239,13 @@ Each rung is a strict simplification of the one above, so no training or cartrid
 ```text
 IDLE -> LISTEN   player types; each finished word is read at once; peek after each word
      -> DECIDE   rule router first; else one model step over the legal action set
-     -> ACT      bind slots, validate, execute natively, show the result at once (at most 2 per turn)
+     -> ACT      bind slots and validate; run pure or read-only work; stage writes and hardware intents
      -> COMPOSE  masked generation with slots; B interrupts
      -> CHECK    deterministic checks; on failure fall back to an authored line
-     -> COMMIT   journal, state card, SRAM; back to IDLE
+     -> COMMIT   publish validated and authorized effects, journal and state card; back to IDLE
 ```
 
-Authority follows #14 and #26: the interpreter, not a prompt, enforces tools and limits. Each tool declares an effect class, in the sense of EffectWorld (2610.35981): `pure` (calculator, convert, dice), `read` (cards, dictionary, notes lookup), `write` (notes, profile, reminders) and `hardware` (draw, music, speech). Pure tools may be pre-run speculatively. Write and hardware effects proposed by the model need one A press unless the player typed an explicit command that the rule router matched. On resume or replay, results are read from the journal and never re-executed, so no effect is committed twice. The step cap is 2 tool calls per interactive turn and a larger, visible cap for background jobs; the existing `agent.rs` stop reasons (Done, ContextFull, StepCap) carry over.
+The interpreter enforces authority and limits (#14, #26, #141). Each tool declares its effect class: `pure` (calculator, conversion), `read` (cards, dictionary, note lookup), `write` (notes, profile, reminders) or `hardware` (draw, music, speech). A random draw is pure only with explicit input and output RNG state. Speculation uses a private copy. Model-proposed writes and hardware effects require one A press unless the player issued an explicit command matched by the router. Stage the intent and validate it before commitment. Durable writes use a journal sequence and idempotent recovery. Play a sound or similar transient output at most once across reset, and acknowledge a stored change only after its durable receipt. The step cap is two tool calls per interactive turn, with a larger visible cap for background jobs.
 
 ### 3.2 Wire format v2: functional tokens, slots, and a text codec
 
@@ -260,7 +260,7 @@ Keep the `User:` / `Call: name(k=v)` / `Result:` / `Bot:` text as the canonical 
 | Reply modes: CHAT, EXPLAIN, HOWTO, STORY; ASK; IDK | 6 | action class and family in one token |
 | End tokens: END and END-UNSURE | 2 | the confidence marker of section 5 |
 
-About 63 of 512 IDs. `pretraining-and-distillation.md` 4.3 expects about 100 byte-fallback IDs to be reclaimable, which would cover it; that must be measured on the in-house vocabulary.
+About 63 of 512 IDs. With 256 byte values and three legacy special tokens, that leaves 190 merge IDs if all 63 are additional. Measure this full-fallback design before testing an alternate byte escape encoding. Specify the reversible input domain, whitespace semantics, slot overflow behavior and any lexical escape in the codec contract (#136, #140).
 
 The multiply exchange becomes: `USER what is N1 times N2 ?` (7 steps with word-level input, see 6.4), `mul N1 N2` (3), `RES-OK R1` (1 or 2), `BOT N1 times N2 is R1 . END` (about 9). About 21 steps against 72, 3.4 times fewer [estimate; X3 measures it].
 
@@ -288,7 +288,7 @@ Design rules: at most 24 tool tokens in total and at most 16 legal in any mode (
 
 ### 3.4 Deciding by first-token logits, under a grammar
 
-At DECIDE the legal set is the reply modes, the tool tokens available in the current mode, ASK and IDK: at most 24 rows. One step scores them with the indexed head of #27. The top-2 margin drives the control flow: above the calibrated threshold, take the action; below it, prefer the rule router's weak guess if any, else ASK. This keeps the half-nat idea of `tools.rs` but calibrates the threshold on held-out data and reports accepted shortcuts, wrong shortcuts and coverage separately, as #27 requires.
+At DECIDE, score at most 24 legal rows with the indexed head of #27. Exact rule matches can resolve a request first. Where the model must decide, accept the action above the calibrated top-two margin and return ASK or IDK below it, according to the missing information and catalog rules (#144). Choose the threshold on dev before sealing it. Report errors per accepted action, errors per request, coverage and steps saved.
 
 After a tool token, the grammar is instantiated from the environment in the sense of Decode-Time Grammars (2607.18357): the argument count comes from the tool's signature, and each argument position admits only slot tokens that are bound and of the right type. If exactly one binding fits, the argument is fixed by the runtime, but it is still fed as a step. A call that fails validation never executes. During COMPOSE the mask depends on the family (section 5.5). Train with the masks applied, as the spec's 2.8 says, so the model's distribution matches the grammar.
 
@@ -434,7 +434,7 @@ WRAM check [estimate]: state 5.7 KiB, low-mirror tables 8 KiB, activations 4 KiB
 
 - **Anchors**: section 4.3.
 - **ROM reply cache.** For the few hundred most likely first turns per persona, the host integer reference generates the reply and stores its token IDs: at most 24 tokens x 9 bits = 27 bytes each, 500 replies in 13.5 KiB [derived]. A hit needs the same anchor and the same normalized input, so the cartridge would have produced exactly these tokens; this is #25's argument applied to whole replies. The HUD shows RECALLED instead of THINKING, and the state is caught up in the background. A diagnostic mode recomputes and compares.
-- **Session memo.** Determinism makes memoization sound: the same state CRC and the same input give the same greedy reply.
+- **Session memo.** Use a checksum to find candidates quickly. Before serving a memo, compare the canonical input and state identity, model and tokenizer digests, fact and tool versions, and decode settings. A CRC collision must become a miss when the state bytes differ. Memoization is limited to deterministic, effect-free turns (#147).
 
 ### 6.6 Faster typing
 
@@ -477,13 +477,13 @@ Scored on the integer model, through the host reference of the turn machine (sam
 | Persona and system-line adherence over 6 turns | 40 conversations | persona classifier or validated judge; reply length for brevity |
 | Open chat | 100 | validated judge with paired statistics (`post-training.md` 5), reference "contains" checks where a reference exists |
 
-About 920 scenarios (880 plus 40 persona conversations). Split by family before augmentation, seal with a digest, run once per candidate. Report Wilson 95% lower bounds per stratum (a 160-item stratum at 90% has a half-width of about 4.6 points [derived]), the action-class confusion matrix, pass^3 across seeds in the tau-bench sense (2406.12045), median steps per solved turn, and the risk and coverage curve. ToolSandbox (2408.04682) is the precedent for stateful, milestone-based scoring; LongMemEval for the memory strata; PersonaGym (2407.18416) for persona scoring.
+The initial design has 920 scenarios, including 40 persona conversations. Split by family before augmentation and seal with a digest. Report Wilson 95% intervals for independent binary outcomes, paired family-cluster intervals for comparisons, and pass^3 across sampler seeds as a per-scenario reliability score. Also report the action-class confusion matrix, steps per solved turn, and risk against coverage. Score argument values, executed effects, final state and evidence independently. [Tau-bench](https://arxiv.org/abs/2406.12045) · [ToolSandbox](https://arxiv.org/abs/2408.04682) · [Evaluation protocol](experiment-protocol.md)
 
 ### 7.3 What "exceptional" should mean
 
 Reference points: micro models of 8.8M to 29.5M score about 3.0 of 5 on a chat rubric against 3.6 for a 135M instruct model, and a dedicated 270M caller reaches 85% on its domain only after task fine-tuning (both in `post-training.md`); the smallest "super-tiny" function-calling students in a 2026 ICLR paper are 0.6B (2602.03022) [secondary]; a 4B model goes from 53% to 99% task success in distribution, and to 81% on held-out task kinds, with effect-typed training data (2610.35981, abstract); frontier agents were below 25% on pass^8 in tau-bench retail (2406.12045). Nothing published is close to 27M stored and 2M active, so the bar is set for the system, with the model's share isolated by the rules-only run.
 
-| Metric (sealed set, integer model, Wilson lower bound where binary) | Ship floor | Exceptional |
+| Metric (sealed set, integer model) | Ship target | Exceptional target |
 | --- | ---: | ---: |
 | Invalid or unvalidated call executed; unsupported numeral shown; resume mismatch; parity mismatch on 100 benchmark transcripts across two emulators | 0 | 0 (hard gates) |
 | Action class accuracy, all strata | 90% | 97% |
@@ -502,7 +502,7 @@ Reference points: micro models of 8.8M to 29.5M score about 3.0 of 5 on a chat r
 | Median steps per solved tool turn | at most 30 | at most 20 |
 | Time to first useful content on tool and card turns | within 1 s, measured in fields with its parity tier | within 2 fields |
 
-In one sentence: exceptional means the cartridge is right and honest on closed tasks at a level that general chat models a hundred times its size do not reach without tools, never shows a number or cites a card it cannot back, resumes a sentence after a power cut, and stays within half a rubric point of a 135M-class model on open chat. Model latency targets stay unpublished until they have a parity tier.
+The rates above are design targets. For a confirmed floor or ceiling, size the independent holdout in advance and require the corresponding lower success bound or upper error bound to clear it. Even an all-correct refusal result at 60 cases gives a two-sided 95% Wilson lower bound of about 94%. An all-correct argument result needs at least 765 independent cases to clear 99.5%, and zero overcalls need at least 189 to clear a 2% upper bound. These are best-case sample counts. Power the real comparison using dev estimates, account for family clustering, and mark underpowered outcomes inconclusive. Exercise the zero-error invariants with targeted negative and power-cut fixtures as separate hard gates. [Binomial interval method](https://doi.org/10.1214/ss/1009213286)
 
 ---
 
