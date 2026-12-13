@@ -8,7 +8,7 @@ Section references look like "pre 2.4": `pre` is [pretraining-and-distillation.m
 
 ## 1. Ground rules
 
-1. **One heavy job at a time on the training machine.** Training, evaluation, the teacher server, a dataset download and an emulator bench never overlap. No model server runs during a download. Chain jobs in one shell with `&&` until the `queue` verb exists (section 2.3).
+1. **One heavy job at a time on the training machine.** Training, evaluation, the teacher server, a dataset download and an emulator bench never overlap. No model server runs during a download. Use one `queue` directory for local trainer jobs and end external jobs before draining it.
 2. **Integer results promote. Float never does.** A float score chooses what to try next. Only the Rust integer reference and the two-emulator replay decide what ships.
 3. **Never train on sealed text.** That means everything under `test/` that is a sealed set (#88), `test/painter/held-out-prompts.txt` and `test/assist/probes.tsv`. Pass sealed texts to `corpus --exclude`. Run a sealed set once per candidate and log its digest.
 4. **Nothing heavy is committed.** No weights, corpora, teacher output, ROM images or run directories in the repository. Name a model by the SHA-256 of its checkpoint.
@@ -47,6 +47,7 @@ The assistant verbs (`text-export`, `assist-export`, `assist-teach`, `probe`, `h
 | `tokens4snes-train judge`, `judge-report` | Local judge scores each teacher document against its brief, 1 to 5 on four axes | `--run`, `--judge`, `--judge-revision`, `--judge-license`, `--runtime`, `--quant`, `--parallel`; report: `--runs` | `judge.tsv`, `judge-manifest.tsv`, means per kind |
 | `tokens4snes-train corpus` | Tokenize, dedupe, split by content hash, write provenance | `--input` (text file or parquet directory), `--out`, `--source`, `--revision`, `--license`, `--teacher`, `--teacher-license`, `--role`, `--exclude`, `--max-docs`, `--formats` | token splits and `manifest.tsv` |
 | `tokens4snes-train train` | AdamW on any llama2.c-format shape, byte-exact pause and resume | `--corpus`, `--run`, `--init` (`scratch` or `parent`), `--parent`, `--shape`, `--context`, `--seed`, `--steps`, `--batch`, `--seq`, `--lr`, `--wd`, `--eval-every`, `--eval-docs`, `--pause-after`, `--backend`; `--loss-on` (`all` or `replies`) | `config.txt`, `log.tsv`, one checkpoint per eval, `state.t4s` |
+| `tokens4snes-train queue` | Strict FIFO for local trainer jobs, one worker at a time | `--dir PATH add -- <verb and args>`, `--dir PATH list`, `--dir PATH cancel ID`, `--dir PATH run` | `queue.tsv`, `jobs/ID.log`, saved working directory and arguments |
 | `tokens4snes-train score` | Float dev bits per byte for any checkpoints on one corpus, same windows as `train` | `--corpus`, `--models`, `--seq`, `--eval-docs`, `--backend`; `--loss-on replies` also prints the score on reply tokens alone | table |
 | `tokens4snes-train sample` | Float sampling for reading only | `--model`, `--prompt`, `--tokens`, `--temperature`, `--seed`, `--count` | text |
 | `tokens4snes-train probe` | Greedy float decode on `test/assist/probes.tsv`, stopped where the runtime would stop | `--models`, `--probes`, `--tokens` (120), `--positions` (256, the cartridge cache), `--show`, `--backend` | form and pass counts per kind |
@@ -73,7 +74,7 @@ Missing, in order of damage to final console quality (tools 5):
 2. **No quantization in the training loop.** No fake-quant, no ternary path, and post-hoc int8 error is not measured during training.
 3. **No distillation loss.**
 4. **Only the llama2.c transformer.** The recurrent core, untied head, n-gram tables and routed experts that the designs call for are not in the trainer.
-5. **No intervals on any figure** (#96), no run manifest, no results table, no sweep driver, no job queue.
+5. **No intervals on any figure** (#96), no run manifest, no results table, no sweep driver. The local queue has strict serial execution; resource preflight and automatic recovery are open (#124).
 6. **The training loop is overhead-bound.** Step time barely changes from 1.1M to 3.5M parameters (tools 2).
 7. **A run holds about 15 GB of RAM** because the corpus and window table are copied (tools 3).
 
@@ -341,6 +342,17 @@ So one student reaches the 10B to 14B target in about a day, and the scarce reso
 For scale: late-2026 on-demand prices were about 3 to 5 US dollars per H100-hour, so 50 dollars is 10 to 17 hours (pre 5c).
 
 ## 6. Experiment queue
+
+From the repository root on the training machine, use one queue directory outside the checkout. For example:
+
+```sh
+tokens4snes-train queue --dir E:/ML/queue add -- check --backend cuda
+tokens4snes-train queue --dir E:/ML/queue add -- smoke --backend cuda
+tokens4snes-train queue --dir E:/ML/queue list
+tokens4snes-train queue --dir E:/ML/queue run
+```
+
+Each job runs from the directory where it was added. The worker keeps the execution lock if the coordinator exits. A later run marks a job interrupted when its worker has gone without recording a result. Inspect its log and any outputs before adding a replacement. Use `cancel ID` for a pending job. Before running the queue, check free RAM and VRAM and finish any external download, teacher server or emulator bench. Automated preflight and recovery remain tracked in #124.
 
 IDs keep their page numbers with a prefix: PRE is pre 7, POST is post 7, QA is quant 8, X is agent 10, P is the packing pair from [capacity-math.md](capacity-math.md) section 1.4. Cost is GPU-hours for all arms and seeds, derived at the measured 1.1M or 3.5M rate; rates for recurrent and routed models are unmeasured, so those rows are estimates. "Today" says whether the current trainer can run it and names any other tool it waits on. Order is value per GPU-hour.
 
