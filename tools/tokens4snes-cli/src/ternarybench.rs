@@ -154,7 +154,7 @@ pub(crate) fn prove(_rom: &[u8], wram: &[u8]) -> Result<usize, String> {
     let results = wram
         .get(RESULT_BASE..RESULT_BASE + count * 2)
         .ok_or("ternary results outside WRAM")?;
-    for ((width, group), bytes) in CASES.into_iter().zip(results.chunks_exact(ROWS * 2)) {
+    for ((width, group), bytes) in CASES.into_iter().zip(results.as_chunks::<{ ROWS * 2 }>().0) {
         let expected = fixture(width, group);
         for (row, (got, want)) in bytes
             .as_chunks::<2>()
