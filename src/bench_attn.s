@@ -364,41 +364,6 @@ EXP_OFF = 2048
     .a16
     sep #$20
     .a8
-    lda #1
-    sta a:$0020
-    stz a:$0021
-    stz a:$0022
-    stz a:$0023
-    lda a:$0032
-    dec a
-    beq @add
-@bit:
-    .a8
-    pha
-    lda a:$0020
-    asl a
-    sta a:$0020
-    lda a:$0021
-    rol a
-    sta a:$0021
-    pla
-    dec a
-    bne @bit
-@add:
-    .a8
-    clc
-    lda a:$0024
-    adc a:$0020
-    sta a:$0024
-    lda a:$0025
-    adc a:$0021
-    sta a:$0025
-    lda a:$0026
-    adc a:$0022
-    sta a:$0026
-    lda a:$0027
-    adc a:$0023
-    sta a:$0027
     lda a:$0032
     sta a:$0016
 @rsh:
@@ -417,6 +382,19 @@ EXP_OFF = 2048
     sta a:$0024
     dec a:$0016
     bne @rsh
+    ; The final ROR leaves the half bit in carry. STA, DEC and BNE
+    ; preserve it, even when the rounding bit was above bit 15.
+    bcc @done8
+    rep #$20
+    .a16
+    lda a:$0024
+    adc #0
+    sta a:$0024
+    lda a:$0026
+    adc #0
+    sta a:$0026
+    sep #$20
+    .a8
     rts
 @left:
     .a16

@@ -452,6 +452,40 @@ mod tests {
     }
 
     #[test]
+    fn native_attention_rounds_wide_scores_on_both_sides_of_half() {
+        let luts = convert::build_luts();
+        let base = link_bench(&repo_root_from_manifest(), &luts[..2048 + 768 * 2], &["CACHE_REPLAY"]).unwrap();
+        // m_q=128 and m_k=181 give m_sc=64. With q[0]=64, each
+        // nonzero key contributes k[0] * 4096 before the Q6 shift.
+        for (eq, ek, half) in [(15u8, 14u8, 8i8), (15, 15, 16), (15, 16, 32), (15, 17, 64), (23, 23, 64)] {
+            let mut query = [0u8; 66];
+            query[0] = 64;
+            query[64] = 128;
+            query[65] = eq;
+            let keys = [half - 1, half, half + 1, 1 - half, -half, -half - 1];
+            let mut records = vec![0; 68 * keys.len()];
+            for (slot, k) in records.as_chunks_mut::<68>().0.iter_mut().zip(keys) {
+                slot[0] = k as u8;
+                slot[32] = 181;
+                slot[33] = ek;
+                slot[66] = 128;
+                slot[67] = 11;
+            }
+            let rom = replay_image(&base, 0, &query, &records).unwrap();
+            let cpu = Cpu::run(&rom, &RunOptions { fast: false, nmi_at: None, bad_nmi: false }).unwrap();
+            verify_replay(&cpu.wram, &records, &[0; 8]).unwrap();
+            let shift = eq + ek - 13;
+            for (i, k) in keys.into_iter().enumerate() {
+                let expected = if shift == 33 { 0 } else { [0, 1, 1, 0, -1, -1][i] };
+                let score = qk_score_q6(64 * i64::from(k), 128, eq, 181, ek, &mut 0);
+                assert_eq!(score, expected, "reference shift {shift}, k={k}");
+                let actual = word(&cpu.wram, 0x0200 + 2 * i).unwrap() as i16;
+                assert_eq!(actual, expected, "native shift {shift}, k={k}");
+            }
+        }
+    }
+
+    #[test]
     fn replay_reads_last_slot_and_the_selected_head_pair() {
         let luts = convert::build_luts();
         let base = link_bench(&repo_root_from_manifest(), &luts[..2048 + 768 * 2], &["CACHE_REPLAY"]).unwrap();

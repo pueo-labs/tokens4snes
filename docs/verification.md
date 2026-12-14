@@ -5,6 +5,14 @@ project's ca65 and ld65. The executable is under the CLI crate's target
 directory. The [lineage verification guide](https://github.com/pueo-labs/Tokens4NES/blob/main/docs/verification.md)
 is the starting point for the parity tiers.
 
+**Attention revision.** [#194](https://github.com/pueo-labs/tokens4snes/pull/194)
+corrects rounding of wide right shifts in the 65816 attention kernel.
+Earlier hashes and frame counts for ROMs containing that kernel describe
+the original builds, including the [18-run study](https://github.com/pueo-labs/tokens4snes/issues/142).
+Rebuild before comparing timing. Keep token, KV, residual and logit checks
+enabled. The [tool-call replay](https://github.com/pueo-labs/tokens4snes/issues/121)
+exercises a trained checkpoint that exposed the difference.
+
 ```sh
 cargo test --manifest-path tools/tokens4snes-cli/Cargo.toml
 cargo clippy --manifest-path tools/tokens4snes-cli/Cargo.toml --all-targets -- -D warnings
