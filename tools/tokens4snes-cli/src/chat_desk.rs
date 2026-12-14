@@ -428,7 +428,7 @@ pub(crate) fn chat_picture(
     Ok(())
 }
 
-fn compare(x: usize, y: usize, expected: u16, pixel: &[u8; 3]) -> Result<(), String> {
+pub(crate) fn compare(x: usize, y: usize, expected: u16, pixel: &[u8; 3]) -> Result<(), String> {
     for (n, &channel) in pixel.iter().enumerate() {
         if ((((expected >> (n * 5)) & 31) * 255 / 31) as u8).abs_diff(channel) > 8 {
             return Err(format!(

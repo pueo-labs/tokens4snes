@@ -84,6 +84,8 @@ impl Answer {
         Ok(())
     }
     fn picture(&self, frame: &emu::EmuFrame, request: &str) -> Result<(), String> {
+        use crate::chat_desk::{Page, check_pose, color, compare};
+        check_pose(frame, 0)?;
         let image = emu::crop_black(frame);
         if (image.width, image.height) != (256, 224) {
             return Err("bad quick framebuffer".into());
@@ -107,18 +109,15 @@ impl Answer {
                     for dx in 0..8 {
                         let (x, y) = ((1 + i) * 8 + dx, 8 * row + y);
                         let px = image.rgb[y * 256 + x];
-                        let valid = if bits & (0x80 >> dx) == 0 {
-                            emu::is_field(px)
+                        let expected = if bits & (0x80 >> dx) == 0 {
+                            color(Page::Tools, x, y)
                         } else if row == 21 {
-                            emu::is_gold(px)
+                            0x129f
                         } else {
-                            emu::is_cream(px)
+                            0x433d
                         };
-                        if !valid {
-                            return Err(format!(
-                                "quick pixel mismatch for {request:?} at {x},{y} ({px:?})"
-                            ));
-                        }
+                        compare(x, y, expected, &px)
+                            .map_err(|e| format!("quick screen for {request:?}: {e}"))?;
                     }
                 }
             }
@@ -262,6 +261,63 @@ pub(super) fn synthetic(rom: &[u8], core: &Path) -> Result<String, String> {
     ))
 }
 
+// A parity check can pass on an unhelpful result. Score its label separately
+// and only after the full controller replay succeeds.
+fn card_score(
+    raw: &str,
+    deck: &[cards::Card<'_>],
+    mut verify: impl FnMut(&str, &Answer) -> Result<(), String>,
+) -> Result<String, String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut rows = Vec::new();
+    for line in raw.lines() {
+        let (request, target) = line
+            .split_once('\t')
+            .ok_or("expected request and card ID or ?")?;
+        script(request, 40)?;
+        if !seen.insert(request) || request.trim() != request || request.contains("  ") {
+            return Err(format!("duplicate or noncanonical request {request:?}"));
+        }
+        if target != "?" && !deck.iter().any(|c| c.id == target) {
+            return Err(format!("unknown card {target:?}"));
+        }
+        let answer = Answer::resolve(deck, request);
+        if !matches!(answer.kind, 3 | 4) {
+            return Err(format!("calculator request in card probes: {request:?}"));
+        }
+        rows.push((request, target, answer));
+    }
+    if !(1..=256).contains(&rows.len()) {
+        return Err("expected 1 to 256 card probes".into());
+    }
+    let mut known = 0;
+    let mut exact = 0;
+    let mut wrong = 0;
+    let mut unsupported = 0;
+    let mut rejected = 0;
+    for (request, target, answer) in rows {
+        verify(request, &answer)?;
+        if target == "?" {
+            unsupported += 1;
+            rejected += usize::from(answer.kind == 4);
+        } else {
+            known += 1;
+            if answer.kind == 3 {
+                if deck[usize::from(answer.card) - 1].id == target {
+                    exact += 1;
+                } else {
+                    wrong += 1;
+                }
+            }
+        }
+    }
+    Ok(format!(
+        "Supported {known}, exact {exact}, wrong card {wrong}, declined {}. Unsupported {unsupported}, declined {rejected}, false answers {}.",
+        known - exact - wrong,
+        unsupported - rejected
+    ))
+}
+
 pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     let core = flag_path(args, "--core").ok_or("quick-check needs --core")?;
     let request = crate::flag_value(args, "--request").map(|s| s.to_ascii_uppercase());
@@ -294,6 +350,13 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         .unwrap();
         Ok(())
     };
+    if let Some(path) = flag_path(args, "--card-probes") {
+        let data = sfc::read_capped(&path, 64 * 1024)?;
+        let raw = std::str::from_utf8(&data).map_err(|_| "card probes need UTF-8")?;
+        let score = card_score(raw, &deck, verify)?;
+        writeln!(out, "Card probes {}. {score}", sfc::sha256_hex(&data)).unwrap();
+        return Ok(out);
+    }
     if let Some(request) = request {
         verify(&request, &Answer::resolve(&deck, &request))?;
         return Ok(out);
@@ -336,6 +399,40 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn card_labels_measure_coverage_independently_of_parity() {
+        let deck = cards::cards().unwrap();
+        let panel = include_str!("../../../test/assist/quick-questions.tsv");
+        let mut calls = 0;
+        let score = card_score(panel, &deck, |_, _| {
+            calls += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(calls, 64);
+        assert_eq!(
+            score,
+            "Supported 32, exact 6, wrong card 0, declined 26. Unsupported 32, declined 32, false answers 0."
+        );
+        let labels = "MARS\tvenus\nVENUS\t?";
+        assert_eq!(
+            card_score(labels, &deck, |_, _| Ok(())).unwrap(),
+            "Supported 1, exact 0, wrong card 1, declined 0. Unsupported 1, declined 0, false answers 1."
+        );
+        assert!(card_score(labels, &deck, |_, _| Err("bad core".into())).is_err());
+        for bad in [
+            "",
+            "MARS",
+            "MARS\tno",
+            "MARS\t?\nMARS\tmars",
+            "ONE PLUS TWO\t?",
+            "A  B\t?",
+            " HI\t?",
+        ] {
+            assert!(card_score(bad, &deck, |_, _| panic!("invalid panel reached core")).is_err());
+        }
+    }
+
     #[test]
     fn fixtures_pin_every_card_and_keep_unknowns() {
         let deck = cards::cards().unwrap();

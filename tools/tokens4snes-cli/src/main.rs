@@ -174,6 +174,7 @@ fn dispatch() -> Result<(), String> {
         "eval" => finish("eval", json, corpus_eval::run(&repo, &args)),
         "eval-int" => finish("eval-int", json, int_eval::run(&repo, &args)),
         "probe-cart" => finish("probe-cart", json, int_replies::cart::run(&repo, &args)),
+        "quick-study" => finish("quick-study", json, int_replies::quick_study::run(&repo, &args)),
         "probe-int" | "heldout-int" => finish(&args[0], json, int_replies::run(&repo, &args)),
         "tool-rules" => finish("tool-rules", json, int_replies::rules::run(&args)),
         "tool-slots" => finish("tool-slots", json, int_replies::slots::run(&args)),
@@ -701,7 +702,7 @@ VERBS:
   build     --target chat [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 18..256] [--quick] [--slowrom] [--out <file.sfc>]
   chat-check --core <libretro.so> [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 18..256] [--quick [--prefix-miss]] [--request <letters and spaces>] [--slowrom] [--capture <file.png>]
   chat-eval [--probes <chat-pad.tsv>] [--core <libretro.so>] [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 18..256] [--quick] [--slowrom] [--show]
-  quick-check --core <libretro.so> [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 40..256] [--slowrom] [--request <letters and spaces> [--capture <file.png>]]
+  quick-check --core <libretro.so> [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 40..256] [--slowrom] [--card-probes <tsv> | --request <letters and spaces> [--capture <file.png>]]
   build     --target picture --prompt <text> [--prints <training.txt>] [--ordered-features] [--turntable] [--out <file.sfc>] [--force]
   build     --target vanishing-act [--volunteer learned|attentive|distracted] [--out <file.sfc>] [--force]
   build     --target action-desk|good-measure|museum|notice-board|signal-voice|station-sound|voice-workshop [--out <file.sfc>] [--force] [--dry-run]
@@ -848,6 +849,7 @@ VERBS:
   eval-int --corpus <trainer-dir> --model <path> --model-sha256 <hex> [--rounding single|legacy] [--fraction-bits 11,11,11] [--seq 256] [--offset-docs N] [--eval-docs N] [--threads 1] [--loss-on replies] [--json]
             --residual-stats reports overflow by layer. --residual-guard also rescales on overflow down to Q5.
   probe-cart --model <path> --model-sha256 <hex> [--probes <tsv>] [--index 0] [--tokens 4]
+  quick-study --out <dialogs.txt> | --native-prompts <examples.tsv> | --model <path> --model-sha256 <hex> [--show]
             Stock shape, legacy int8, at most 16 prompt IDs. Requires Snes9x and Mesen-S.
   tool-rules --probes <typed.tsv> [--show]  Score closed grammar without a model.
   tool-slots --probes <typed.tsv> [--show]  Compare explicit slot binding with the rules control.

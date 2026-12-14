@@ -45,6 +45,7 @@ Set `$core` to each libretro library in turn. Use a fresh file path for a captur
 
 ```sh
 "$cli" quick-check --core "$core"
+"$cli" quick-check --core "$core" --card-probes test/assist/quick-questions.tsv
 "$cli" quick-check --core "$core" --request "SEVEN DIVIDED BY TWO" --capture division.png
 "$cli" chat-check --quick --core "$core" --request HEY
 "$cli" chat-check --quick --prefix-miss --core "$core" --request HEY
@@ -54,19 +55,25 @@ X and Start have separate scores. The X regression set uses [40 arithmetic examp
 
 **T0 matched on Snes9x and Mesen-S for all 142 X replays per core.** The draft, result, operand receipt, candidate bits and displayed answer agreed with the Rust reference. The harness checked that B cleared stale results. Every response was visible two emulated fields after pressing X, about 33 ms at 60 Hz excluding typing. The arithmetic set returned 24 numeric answers, two zero-divisor notices and 14 refusals. Search returned 64 expected cards and 18 refusals. On the 20 controller prompts, X answered the five arithmetic questions correctly and declined 15. The model alone hit one keyword on that same panel. These are public regression cases, with no blind estimate of general accuracy.
 
+The separate [card adaptation study](chat-grounding.md) compares six fine-tunes with X on more natural questions. X found 6 of 32 supported answers and declined all 32 unsupported requests on both emulators. The two strongest fine-tunes reproduced 10 of 32 supported answers each in host scoring, but both frequently responded with the wrong fact. They remain experiments.
+
 Start saves work by [restoring six shared positions](../math.md#reuse-the-fixed-chat-prefix) after the live tokenizer checks the IDs. The paired control flips one bit of the last stored ID and repairs the ROM checksum in memory. The model, inputs, editor and bus speed stay fixed. The cold reference checks the entire used cache, all generated IDs, final logits, live layer checksums and transcript pixels. No answer is cached.
 
-**T1/T2 matched on Snes9x and Mesen-S.** These are FastROM candidate D results with 64 positions. Counts are emulated fields from reset, including controller entry. Both cores agree on the first decision. The last column gives Snes9x and then Mesen-S when totals differ. Plants is the 30-letter-and-space request below.
+**T1/T2 matched on Snes9x and Mesen-S.** These are FastROM candidate D results on the new display with 64 positions. Counts are emulated fields from reset, including controller entry. Where counts differ the table gives Snes9x first, then Mesen-S. Plants is HOW DO PLANTS GET THEIR ENERGY.
 
 | Request | CRC on both paths | First decision on miss | First decision on hit | Full turn on hit |
 | --- | --- | ---: | ---: | ---: |
-| HEY | 8FB9 | 4,825 | 1,841 | 35,912 |
-| HELLO | 6BDF | 5,672 | 2,688 | 19,156 |
-| Plants | 24B2 | 16,212 | 13,227 | 37,572 / 37,573 |
+| HEY | 8FB9 | 4,825 | 1,841 | 35,937 / 35,939 |
+| HELLO | 6BDF | 5,672 / 5,673 | 2,688 | 19,172 |
+| Plants | 24B2 | 16,212 | 13,227 | 37,589 |
 
-At 60 Hz the HEY first decision falls from 80.4 to 30.7 seconds. The next 36 visible IDs still average 15.22 seconds each, excluding EOS. The same wrong answer to Plants arrives sooner. First decision includes the start of the generated role marker. It measures neither time to a useful answer nor physical hardware speed.
+At 60 Hz the HEY first decision falls from 80.4 to 30.7 seconds. The next 36 visible IDs average 15.24 seconds each, excluding EOS. Three decisions spell `Bot:`. Both cores reach the first letters of the answer (` He`) at field 3,892 for HEY and 4,791 for HELLO, about 65 and 80 seconds respectively. These are decision fields just before drawing each piece. The same wrong answer to Plants arrives sooner. No physical hardware timing is available.
 
-Quick ROM SHA-256 is `e5e28cf5b8978f06686e5ec260fc26a2f96648bc17d27ed6e25fa83fa2e7d60c`. The deliberate miss uses `f992e4df9c83835497ea98b4ae13f97a1783d49beb0c6aacea789fa69950194b`. The default cartridge stays byte-identical.
+| Current candidate D build | FastROM SHA-256 at 64 positions |
+| --- | --- |
+| Quick | `56eb38f7439be06d830afb45cc493ebbd2686903ea40a4f17e1ac2f79a922a4a` |
+| Quick with deliberate miss | `c361b3b57e20a768cfb3f95a11eca4d3bdf32592f4a4c1a8b5e125d52a51fe71` |
+| Default with the new display | `9366b2658c42776cbd82505b1f13d2c5d1289cfbe1e60ae6aea57152f7193c72` |
 
 ## Training and selection
 

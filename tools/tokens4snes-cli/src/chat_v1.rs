@@ -38,6 +38,7 @@ fn options(args: &[String]) -> Result<BTreeMap<&str, &str>, String> {
             "--force" if mode == "build" => "",
             "--show" if mode == "chat-eval" => "",
             "--probes" | "--core" if mode == "chat-eval" => value(&mut args, flag)?,
+            "--card-probes" if mode == "quick-check" => value(&mut args, flag)?,
             "--model" | "--model-sha256" | "--count" | "--repo-root" => value(&mut args, flag)?,
             "--core" | "--capture" | "--request"
                 if matches!(mode, "chat-check" | "quick-check") =>
@@ -59,6 +60,11 @@ fn options(args: &[String]) -> Result<BTreeMap<&str, &str>, String> {
         .is_some_and(|out| Path::new(out).extension().and_then(|s| s.to_str()) != Some("sfc"))
     {
         return Err("chat output must end in .sfc".into());
+    }
+    if opts.contains_key("--card-probes")
+        && (opts.contains_key("--request") || opts.contains_key("--capture"))
+    {
+        return Err("card probes cannot be combined with a single request or capture".into());
     }
     if opts.contains_key("--prefix-miss") && !opts.contains_key("--quick") {
         return Err("--prefix-miss requires chat-check --quick".into());
@@ -243,6 +249,9 @@ mod tests {
             &["build", "--quick", "--count", "39"],
             &["quick-check", "--count", "18"],
             &["quick-check", "--quick"],
+            &["quick-check", "--card-probes", "a", "--request", "HEY"],
+            &["quick-check", "--card-probes", "a", "--capture", "shot.png"],
+            &["chat-eval", "--card-probes", "a"],
             &["chat-eval", "--core"],
             &["chat-eval", "--request", "hey"],
             &["chat-eval", "--probes"],
