@@ -101,6 +101,7 @@ const CARTS: &[Cart] = &[
     Cart { file: "39-last-waltz.sfc", game: "The Last Waltz", edition: "Ferry Post night crossing", verb: Verb::FerryPost(&["--night-crossing"]), model: false, profile: None, guide: "the-last-waltz" },
     build("40-pulse-deck-jam.sfc", "Super Pulse Deck", "six-voice duet", &["pulse-deck", "--jam"], false, None, "super-pulse-deck"),
     build("41-night-bus.sfc", "Night Bus", "three electronic records", &["night-bus"], false, None, "night-bus"),
+    build("42-runes-desk.sfc", "Rune's Desk", "47 positions, FastROM, guided openings", &["terminal", "--count", "47", "--fastrom"], true, None, "super-story-terminal"),
 ];
 
 struct Built {

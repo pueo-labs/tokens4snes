@@ -619,47 +619,27 @@ pub(crate) fn inspected_turn(
 }
 
 /// Independently compose the prompt and decoded result in the period font.
-pub(crate) fn terminal_picture(
+pub(crate) fn chat_picture(
     frame: &EmuFrame,
     prompt: &str,
     continuation: &str,
     used: usize,
     capacity: usize,
-) -> Result<(), String> {
-    terminal_picture_mode(frame,prompt,continuation,used,capacity,false)
-}
-
-pub(crate) fn terminal_picture_mode(
-    frame: &EmuFrame,
-    prompt: &str,
-    continuation: &str,
-    used: usize,
-    capacity: usize,
-    chat: bool,
 ) -> Result<(),String>{
     let active = crop_black(frame);
     if (active.width, active.height) != (256, 224) {
         return Err("missing terminal framebuffer".into());
     }
     let mut ink = vec![false; 256 * 224];
-    let glyphs = crate::padbench::golden_glyphs();
     let full_label = if used == capacity { "FULL" } else { "" };
-    let title=if chat {"T4S CHAT V1"}else{""};
+    let title = "T4S CHAT V1";
     for (base, start, text) in [(1, 1, "B EDIT"), (2,1,title), (3, 1, prompt), (6, 1, continuation), (24, 1, "CONTEXT"), (24, 26, full_label)] {
         let skipped_rows = text.chars().count().div_ceil(30).saturating_sub(16);
         for (i, c) in text.chars().skip(skipped_rows * 30).enumerate() {
             let col = start + i % 30;
             let row = base + i / 30;
             for y in 0..8 {
-                let bits = if chat {
-                    crate::chat_font::rows(crate::chat_font::tile(c)).ok_or("missing chat glyph")?[y]
-                } else {
-                    match c.to_ascii_uppercase() {
-                        ' ' => 0,
-                        letter @ 'A'..='Z' => glyphs[letter as usize - 'A' as usize + 1][y * 2],
-                        other => crate::padbench::display_glyph(other)[y],
-                    }
-                };
+                let bits = crate::chat_font::rows(crate::chat_font::tile(c)).ok_or("missing chat glyph")?[y];
                 for x in 0..8 {
                     ink[(8 * row + y) * 256 + 8 * col + x] = bits & (0x80 >> x) != 0;
                 }
@@ -685,6 +665,141 @@ pub(crate) fn terminal_picture_mode(
                 i % 256,
                 i / 256
             ));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn terminal_picture(
+    frame: &EmuFrame,
+    prompt: &str,
+    continuation: &str,
+    used: usize,
+    capacity: usize,
+) -> Result<(), String> {
+    reading_page(frame, prompt, "", Some(continuation), used, capacity)
+}
+
+pub(crate) fn reading_page(
+    frame: &EmuFrame,
+    prompt: &str,
+    opening: &str,
+    answer: Option<&str>,
+    used: usize,
+    capacity: usize,
+) -> Result<(), String> {
+    let continuation = answer.unwrap_or("");
+    if prompt.len() > 8 || opening.len() > 28 {
+        return Err("terminal heading exceeds row".into());
+    }
+    let active = crop_black(frame);
+    if (active.width, active.height) != (256, 224) {
+        return Err("missing terminal framebuffer".into());
+    }
+    use crate::reading_room::{ACCENT, INK, backdrop, glyph};
+    let mut colors = (0..256 * 224)
+        .map(|i| backdrop(i % 256, i / 256))
+        .collect::<Vec<_>>();
+    let letters = crate::padbench::golden_glyphs();
+    let full_label = if used == capacity { "FULL" } else { "" };
+    let header = if answer.is_some() {
+        "B EDIT"
+    } else {
+        "B STOP AND KEEP DRAFT"
+    };
+    for (base, start, text) in [(1, 1, header), (24, 1, "CONTEXT"), (24, 26, full_label)] {
+        if answer.is_none() && base == 24 {
+            continue;
+        }
+        for (i, c) in text.bytes().enumerate() {
+            if c == b' ' {
+                continue;
+            }
+            for y in 0..8 {
+                for x in 0..8 {
+                    if letters[usize::from(c - b'A' + 1)][y * 2] & (128 >> x) != 0 {
+                        colors[(base * 8 + y) * 256 + 8 * (start + i) + x] = 0x433d;
+                    }
+                }
+            }
+        }
+    }
+    let mut lines = vec![String::new()];
+    for c in continuation.chars() {
+        let line = lines.last_mut().unwrap();
+        if line.chars().count() == 30 {
+            let tail = if c == ' ' {
+                String::new()
+            } else if let Some(at) = line.rfind(' ') {
+                line.split_off(at + 1)
+            } else {
+                String::new()
+            };
+            lines.push(tail);
+        }
+        lines.last_mut().unwrap().push(c);
+    }
+    let mut draw = |row: usize, col: usize, text: &str, color: u16| {
+        for (i, c) in text.chars().enumerate() {
+            for (y, v) in glyph(c).into_iter().enumerate() {
+                for x in 0..8 {
+                    if v & (128 >> x) != 0 {
+                        colors[(8 * row + y) * 256 + (col + i) * 8 + x] = color;
+                    }
+                }
+            }
+        }
+    };
+    draw(3, 6, prompt, 0x235f);
+    draw(
+        3,
+        19,
+        if opening.is_empty() {
+            "Free"
+        } else if opening.starts_with("The ") {
+            "Dialogue"
+        } else {
+            "Night"
+        },
+        0x235f,
+    );
+    draw(5, 1, opening, ACCENT);
+    if answer.is_none() {
+        draw(14, 1, "Reading your prompt...", INK);
+    }
+    for (n, line) in lines[lines.len().saturating_sub(16)..].iter().enumerate() {
+        let spread = lines.len() < 8 || (lines.len() == 8 && lines[7].chars().count() < 30);
+        draw(if spread { 7 + 2 * n } else { 6 + n }, 1, line, INK);
+    }
+    for column in 0..128 {
+        if answer.is_none() {
+            break;
+        }
+        let x = 9 * 8 + column;
+        for (y, lit) in [
+            (1, matches!(column % 8, 0 | 7)),
+            (2, column * 2 < used),
+            (3, column * 2 + 1 < used),
+            (4, matches!(column % 8, 0 | 7)),
+        ] {
+            if lit {
+                colors[(24 * 8 + y) * 256 + x] = 0x433d;
+            }
+        }
+    }
+    for (i, pixel) in active.rgb.iter().enumerate() {
+        let (x, y) = (i % 256, i / 256);
+        let expected = if (232..248).contains(&x) && (16..48).contains(&y) {
+            crate::rune::color(1, x - 24, y + 24).unwrap_or(colors[i])
+        } else {
+            colors[i]
+        };
+        for (n, &channel) in pixel.iter().enumerate() {
+            if ((((expected >> (n * 5)) & 31) * 255 / 31) as u8).abs_diff(channel) > 8 {
+                return Err(format!(
+                    "terminal pixel differs at ({x},{y}): expected {expected:04x}, got {pixel:?}"
+                ));
+            }
         }
     }
     Ok(())

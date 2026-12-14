@@ -453,18 +453,18 @@ The [recording inventory](audio-sha256.txt) covers every published WAV under `do
 
 The README shows three games and one [local transcript](#story-terminal-transcript). Mesen-S supplies the two watch logs and Notice Board at frame 48. Snes9x supplies the remaining CI routes, including the audio-only Glass Echo replay. The CLI removes overscan and writes native 256 by 224 RGB. The cores expand five-bit colors differently, so use the indicated core for byte comparisons. Each stage checks the ROM digest from the replay as well as the published file bytes. The CI routes need no external model. The transcript uses the pinned checkpoint locally.
 
-The terminal gallery ROM uses the source-only fixture to reproduce [the editor](#playable-terminal-decoding-settings) before inference. It checks the FOG starter and all four decoding modes, capturing field 59. The stock-model reply checks still require the pinned files. Voice Workshop also runs in the separate pronunciation and listening checks.
+The terminal gallery ROM uses the source-only fixture to reproduce [the editor](#playable-terminal-decoding-settings) before inference. It checks the FOG starter and all four decoding modes, capturing field 59. A second run captures [Rune](rune.md) at field 120 and checks his poses against prompt progress. Postcard Harbor captures his caption view at field 24. The stock-model reply checks still require the pinned files. Voice Workshop also runs in the separate pronunciation and listening checks.
 
 | Capture | Core | Cartridge SHA256 |
 | --- | --- | --- |
 | [cape-orion](screens/cape-orion.png) | Mesen-S | `57656cdca0da8e8dd64cc3d83de98a2dfcdd5db79ab0b1b22e8d81664e8009df` |
 | [cape-orion-ja](screens/cape-orion-ja.png) | Mesen-S | `0adc85a698c49fbe501242d6a75dcb2265a3d4fa658ee0267c99d999e4b7226c` |
 | [notices](screens/notices.png) | Mesen-S | `0ed17bd38a6063113b6b975004673395c948c5465bf83634cffb62af951a7a88` |
-| [terminal-reply](screens/terminal-reply.png) | Snes9x (local checkpoint) | `037b6917a0cd3d91c7b7b5d9fc1b7bbafb6351d00cfc2d2a983aee182bfa81c8` |
-| [terminal-decoding](screens/terminal-decoding.png) | Snes9x | `44c34a487f67c405e52c679b78e03610f88bd49ba76fade4b53c554698289d82` |
+| [terminal-reply](screens/terminal-reply.png) | Snes9x (local checkpoint) | `ac96375d340f446579ebac4141791a0280a5c5bcaac10c4be8aabfa60e3530e9` |
+| [terminal-decoding](screens/terminal-decoding.png) | Snes9x | `f3aff889e409425d16a05928df4847a813ae2f91a5709bd53653ea66daa3dd8e` |
 | [voice-workshop](screens/voice-workshop.png) | Snes9x | `f7675787956e9c4f0865eaba1655ec38c3f4e07ea5ff17c2e1146c29917f2de7` |
-| [postcard-harbor](screens/postcard-harbor.png) | Snes9x | `a32abe845b70244e5409a97ded0cae14cff008662e830e609e95c1539e076f2c` |
-| [picture-pair](screens/picture-pair.png) | Snes9x | `c9762ac28d916ba3db1eaa1196f08e40dd85e818c9b056bdbca89c75df68e339` |
+| [postcard-harbor](screens/postcard-harbor.png) | Snes9x | `06737087023a992be8d8c059e18f29c6e158b140ae079e2153d7a8d62fa9dbb9` |
+| [picture-pair](screens/picture-pair.png) | Snes9x | `698999285577e64b97dae30703bb86f7e2d4422bdb59a8dee059fa916e42c329` |
 | [vanishing-act](screens/vanishing-act.png) | Snes9x | `70decf20b21471e21c87d545a80e8c39f03cd647566f6611f73794a20bec2c4d` |
 | [intermission-matinee](screens/intermission-matinee.png) | Snes9x | `7e095c6ada518db3a6d98028d94a7bccf0f55b16fb957dfa2ba787200174935d` |
 | [turtle-dive](screens/turtle-dive.png) | Snes9x | `9a38437ea877b970ef480af66299d113a879445a9c342fe4ce55f930b5d6858a` |
@@ -478,10 +478,10 @@ The terminal gallery ROM uses the source-only fixture to reproduce [the editor](
 | [last-waltz](screens/last-waltz.png) | Snes9x | `26e261b4d6d1ecd8c02620b1c02dc5c9b2de3aa92ee8ca0b785a41c852695a88` |
 | [ferry-chest](screens/ferry-chest.png) | Snes9x | `7748db2b12f689a8bf882766b26842c1fa6bcc7d56158f4f3f7ef6fb4b554f17` |
 | [measure-cadence](screens/measure-cadence.png) | Snes9x | `740a92ff6cc0a4267cdc6c0f7c907570ac174cedefed5e6eb7292a3a5336fb0a` |
-| [picture-turntable](screens/picture-turntable.png) | Snes9x | `fe6f0f7529e743257ac1d3d07b7ea6dc1c54f80b91834c7a5c17698c52511a38` |
-| [wharf-lantern](screens/wharf-lantern.png) | Snes9x | `7f4ba7aea14e59a138cfec221de5af53ec906fee22b2247cc7974dd7efeeb9d6` |
-| [signal-flags](screens/signal-flags.png) | Snes9x | `5a4852861a568f1b5fdb6f81f567b8a8ecc1415c6b709ed7fd717abb1bdf006c` |
-| [gatehouse](screens/gatehouse.png) | Snes9x | `a02413ff66e45864fb01115d411bedbc255511146ec90ab5be2f9877eb3e132c` |
+| [picture-turntable](screens/picture-turntable.png) | Snes9x | `4706943a3c19b44de2a526845e68386158a5bda3589c8d2f488976ac9c19ec9b` |
+| [wharf-lantern](screens/wharf-lantern.png) | Snes9x | `04baad3e6521d5941558cbac84d0e87989207a5f0511ae3ab2d08b540283a859` |
+| [signal-flags](screens/signal-flags.png) | Snes9x | `174544075d5a3c11f78aa201651e7f3233287d8a780643eaefc9ef4a34a924ff` |
+| [gatehouse](screens/gatehouse.png) | Snes9x | `19404f34d73ab6a0e086059220921f296540ef90c1beb01424c82da5da2f8173` |
 
 ```sh
 cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
@@ -678,12 +678,12 @@ Run `sequence --starter-pad --mapping fast` with the pinned checkpoint. The cont
 On the six-position stock FastROM, Start was supplied on zero-based input frame 65. Both emulator lineages matched T1/T2. FOG first showed "l" on field 2547, OWL showed "ily" on field 2020 and KEY showed "e" on field 2546. The same replay with `--mapping slow` matched T1/T2 on both cores and showed the first pieces on fields 3039, 2405 and 3038, respectively. These fields include one progress mark per prompt position. Both mappings completed the short continuations "lu", "ily and B" and "ear".
 
 ### Story Terminal transcript
+![Rune and the OWL dialogue with its supplied opening and generated lines](previews/terminal-reply.png)
 
-![FOG WALL and the completed story fragment with the context meter full](previews/terminal-reply.png)
+With the pinned checkpoint and tokenizer, run `sequence --dialogue-pad --mapping fast --count 47 --capture build/desk.png` with both cores. The controller presses R, Y, both shoulders and Start. The editable topic is OWL. The Dialogue opening is `The owl said, "`. The first generated piece is `H`. The stock model writes both sides of the exchange, including the repeated attribution to the owl. This is text completion, with no claim that the model can follow instructions or track two speakers.
 
-With the pinned checkpoint and tokenizer, run `sequence --phrase-pad --mapping fast --count 48` on a machine with both cores. This is the final transcript before opening the inspector. Snes9x and Mesen-S matched the integer reference for the 10 prompt IDs including BOS, 39 continuation IDs, layer receipts, cache and logits (T1/T2). The last ID is a prediction from position 48. It does not occupy a 49th cache slot.
+On [Rune's Desk](rune.md), Mesen-S and Snes9x matched the integer reference for eight input IDs including BOS, 40 predictions, layer receipts, cache and logits (T1/T2). The final prediction does not occupy a 48th cache slot. Both the first piece and final page are checked against the decoded text. The renderer moves a partial word across a line break even if it spans several model pieces. Short replies use alternate rows. Longer replies use all 16 rows and scroll.
 
-The first generated piece is `ily`. The model continues the last L of the prompt as if it were the start of a name. Its story wanders away from the fog. This is the stock story model doing text completion. The planned assistant is a separate project.
 
 CI checks the captured pixels against the recorded text and context meter and compares the enlarged copy to the original. Repeating inference requires the local checkpoint.
 
@@ -853,15 +853,15 @@ The Snes9x FastROM image is field 59 of the editor replay, after Y copies FOG an
 | Top two, temperature 1 | 420, 412, 264, 423, 412, 269, 410 | `randma and ` (trailing space) |
 | Top two, temperature 2 | 420, 412, 264, 423, 412, 269, 311 | `randma and her` |
 
-T1/T2 covers all eleven input positions, 3,740 KV bytes across the five layers, all 512 final Q9 logits, the generated IDs, final sampler and rendered transcript. Seven draws leave the LFSR at $ED89. Greedy consumes zero draws. With temperature two selected, B pressed during generation at field 2,574 on FastROM restored the draft and selection at field 2,579. On SlowROM the corresponding fields were 3,066 and 3,071. The restored editor matches the editor before the first submission pixel for pixel except row 4, which reads STOPPED  DRAFT KEPT. Both cores then resubmitted the same FOG draft, reproduced all seven IDs and matched the entire displayed answer.
+T1/T2 covers all eleven input positions, 3,740 KV bytes across the five layers, all 512 final Q9 logits, the generated IDs, final sampler and rendered transcript. Seven draws leave the LFSR at $ED89. Greedy consumes zero draws. With temperature two selected, B pressed during generation at field 2,567 on Snes9x FastROM restored the draft and selection at field 2,572. On SlowROM the corresponding fields were 3,059 and 3,064. The restored editor matches the editor before the first submission pixel for pixel except row 4, which reads STOPPED  DRAFT KEPT. Both cores then resubmitted the same FOG draft, reproduced all seven IDs and matched the entire displayed answer.
 
-The default eleven-position ROMs are 524,288 bytes: FastROM `9e197c92b98fc59133ce26d4a19845263b5f5d8fb971914e59acb0a2c701124c` and SlowROM `130468a31af7d21f0ac98b49a389236d468eba987150daa69c4bc4ccee51007a`. The FastROM build with `--count 256` passes stock preflight at 524,288 bytes, SHA-256 `1aa3e6c400d37aa49413a128be56c081dac6f543ff583e8e7dac535b2fc97155`. Its 256-position limit remains a separate run from the eleven-position interactive proof. Arbitrary top-k, an independent player-controlled repetition multiplier, and the 512-position SRAM board remain open.
+The default eleven-position ROMs are 524,288 bytes: FastROM `03c6ea3f535038895c3b3b92457c6ed0f841439b814ea00837ed17d9343a9328` and SlowROM `105c628b748cb12eb9520404666b61fedfc99deeb51083a0fa5db52038957a11`. The earlier FastROM build with `--count 256` passed stock preflight at 524,288 bytes, SHA-256 `1aa3e6c400d37aa49413a128be56c081dac6f543ff583e8e7dac535b2fc97155`. Its 256-position limit remains a separate run from the eleven-position interactive proof. Arbitrary top-k, an independent player-controlled repetition multiplier, and the 512-position SRAM board remain open.
 
 ### Terminal and desk legibility
 
-The terminal and Action Desk share one editor font and keyboard. Most letters stay three by five pixels. M and W are five pixels wide and N is four, so START RUN, Y USE and the keyboard no longer show W, M and N as H, or U as V. A gold arrow in the cell left of the selected key marks the cursor as well as its gold color. `all` checks the font, the mark and its cell in the scripted pad screen, and the pad, cursor and Station Shift screenshots above use them.
+The short terminal and Action Desk share an editor font and keyboard. At 32 positions and up the terminal uses five by seven capitals for the keys. Most letters stay three by five pixels. M and W are five pixels wide and N is four, so START RUN, Y USE and the keyboard no longer show W, M and N as H, or U as V. A gold arrow in the cell left of the selected key marks the cursor as well as its gold color. `all` checks the font, the mark and its cell in the scripted pad screen, and the pad, cursor and Station Shift screenshots above use them.
 
-Start replaces the terminal's starter, space and decoding hints with B STOPS AND KEEPS THE DRAFT for the whole wait. Before the first piece, the last layer calls a fixed bank-14 entry after each prompt position. That foreground routine waits for the next VBlank, with NMI still enabled, and writes one tile on row 17. The kernels and the NMI handler are unchanged. The Action Desk calls a matching entry after each prompt position and each scored phrase position. Its mark sweeps 28 cells and then erases them, so a four-minute close call keeps changing. Each mark costs at most one field, which is included in the fields reported in this guide. Commas, periods and apostrophes in generated text have their own tiles, 55 to 57, uploaded with the editor in forced blank. FULL appears at the compiled position count. A B during inference returns to the draft with STOPPED  DRAFT KEPT on row 4. Reset clears the cancel flag first, so a cold boot shows no note.
+On the short editions, Start replaces the terminal's starter, space and decoding hints with B STOPS AND KEEPS THE DRAFT for the whole wait. Before the first piece, the last layer calls a fixed bank-14 entry after each prompt position. That foreground routine waits for the next VBlank, with NMI still enabled, and writes one tile on row 17. The kernels and the NMI handler are unchanged. The Action Desk calls a matching entry after each prompt position and each scored phrase position. Its mark sweeps 28 cells and then erases them, so a four-minute close call keeps changing. Each mark costs at most one field, which is included in the fields reported in this guide. Commas, periods and apostrophes in generated text have their own tiles, 55 to 57, uploaded with the editor in forced blank. FULL appears at the compiled position count. A B during inference returns to the draft with STOPPED  DRAFT KEPT on row 4. Reset clears the cancel flag first, so a cold boot shows no note.
 
 The desk editor shows STATION ACTION DESK and ORDER  TWO OR THREE LETTERS. Start on a shorter draft shows ORDER NEEDS TWO LETTERS and stays in the editor. The proposal names its route CLEAR CHOICE for an accepted first token or CLOSE CALL for full phrase scoring. Replies read REPLY  ON. X replaces both hints with SCORING     B  EDIT until the next proposal. The synthetic CI desk checks the title, goal, refusal, labels and the follow-up wait at field 3090. `action-desk-check` checks the labels and the wait 30 fields after each X on the stock model.
 

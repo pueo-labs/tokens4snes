@@ -40,6 +40,10 @@
     sta a:$68
     bra @token
 @first:
+.ifdef TERMINAL_SETTINGS
+    lda #0
+    sta f:$7e323a
+.endif
     lda #0
     ldx #0
 @clear:
@@ -92,12 +96,23 @@
 .endif
     sec
     sbc #64
+.ifdef TERMINAL_SETTINGS
+    beq :+
+    ora #$1040
+:
+    sta f:$7e28cc,x
+.else
     sta f:$7e28c2,x
+.endif
     iny
     inx
     inx
     bra @prompt
 @answer:
+.ifdef TERMINAL_SETTINGS
+    jsr reading_prompt
+    jsr reading_mode
+.endif
     stz a:$64
     lda a:$1f4e
     dec a
@@ -163,9 +178,15 @@
     inc a:$70
     ldx #1346
 @room:
+.ifdef TERMINAL_SETTINGS
+    jsr reading_wrap
+.endif
     iny
     lda display_pieces,y
     and #255
+.ifdef TERMINAL_SETTINGS
+    ora #$0800
+.endif
     sta f:$7e2800,x
     inx
     inx
@@ -204,6 +225,9 @@
 @size:
     sta a:$6e
     jsr draw_budget
+.ifdef TERMINAL_SETTINGS
+    jsr reading_space
+.endif
     sep #$20
     .a8
 @wait_visible:
@@ -212,6 +236,17 @@
 @wait_blank:
     lda a:$4212
     bpl @wait_blank
+.ifdef TERMINAL_SETTINGS
+    lda a:$1f42
+    bne :+
+    lda #8
+    sta BG2SC
+    ldx #reading_pose
+    jsr rune_show
+    lda #$13
+    sta TM
+:
+.endif
     lda #$80
     sta VMAIN
     lda a:$1f42
@@ -298,6 +333,9 @@
     bne @visible
     rep #$20
     .a16
+.ifdef TERMINAL_SETTINGS
+    jsr reading_compact
+.endif
     inc a:$1f42
     pld
     plb

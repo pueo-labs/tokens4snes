@@ -22,7 +22,7 @@ const SNES9X: &[Scene] = &[
     (
         "terminal-decoding",
         &["terminal-editor"],
-        &[("--capture", "terminal-decoding.png")],
+        &[("--capture", "terminal-decoding.png"), ("--scribe-capture", "rune-terminal.png")],
     ),
     (
         "voice-workshop",
@@ -151,7 +151,7 @@ const SNES9X: &[Scene] = &[
             "--prompt",
             "a little sailboat at dusk",
         ],
-        &[("--capture", "postcard-harbor.png")],
+        &[("--capture", "postcard-harbor.png"), ("--scribe-capture", "rune-postcard.png")],
     ),
     (
         "picture-pair",
@@ -342,6 +342,7 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
                         repo,
                         &core,
                         &crate::flag_path(&argv, "--capture").ok_or("terminal editor capture path")?,
+                        &crate::flag_path(&argv, "--scribe-capture").ok_or("terminal writing capture path")?,
                     ),
                     "voice-pronounce" => crate::voice::pronounce(repo, &argv),
                     "console-bench" => console_bench::run(repo, &argv),

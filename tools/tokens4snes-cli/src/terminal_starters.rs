@@ -145,6 +145,7 @@ pub(super) fn check_phrase(
     core: &Path,
     rom: &[u8],
     published: Option<&Path>,
+    desk: bool,
 ) -> Result<(), String> {
     // Replace the restored eight-cell phrase with a starter at the end of this
     // editor-only route. The separate full turn resubmits the phrase instead.
@@ -169,8 +170,12 @@ pub(super) fn check_phrase(
                 _ => "FOG WALL",
             };
             let image = run.frame.as_ref().ok_or("missing long editor frame")?;
+            if frame == 265 && desk {
+                return emu::reading_page(image, draft, "", None, 0, 0);
+            }
             emu::terminal_text_row(image, 3, draft)?;
             if frame == 265 {
+                crate::rune::check(&emu::crop_black(image), 1)?;
                 emu::terminal_text_row(image, 4, "")?;
                 emu::terminal_text_row(image, 15, emu::TERMINAL_WRITING_FOOTER)?;
                 emu::terminal_text_row(image, 19, "")?;
@@ -206,4 +211,57 @@ pub(super) fn check_phrase(
             Ok(())
         },
     )
+}
+
+/// Exercise both openings with the real keyboard path, including an
+/// interrupted turn, a mode change, and return to literal text.
+pub(super) fn openings(
+    core: &Path,
+    rom: &[u8],
+    tok: &crate::ref_model::Tokenizer,
+) -> Result<(), String> {
+    let buttons = |f| match f {
+        16..=21 => 1 << 11,
+        30..=35 => 1 << 1,
+        44..=49 | 200..=205 | 360..=365 => (1 << 10) | (1 << 11),
+        80..=85 | 230..=235 | 390..=395 => 1 << 3,
+        140..=145 | 300..=305 => 1,
+        _ => 0,
+    };
+    emu::drive_pad_checkpoints(
+        core,
+        rom,
+        buttons,
+        &[120, 185, 270, 345, 430],
+        0x3300,
+        |run| {
+            let frame = run.frame.as_ref().ok_or("missing opening")?;
+            if matches!(run.frames, 185 | 345) {
+                emu::terminal_text_row(frame, 3, "OWL")?;
+                return emu::terminal_text_row(frame, 4, emu::TERMINAL_STOPPED);
+            }
+            let (mode, opening) = match run.frames {
+                120 => (1, "The owl said, \""),
+                270 => (2, "One night, a little owl"),
+                _ => (0, ""),
+            };
+            let ids = tok.encode(if mode == 0 { "OWL" } else { opening }, true, false);
+            let bytes: Vec<_> = ids
+                .iter()
+                .flat_map(|&id| (id as u16).to_le_bytes())
+                .collect();
+            let w = run.wram_prefix(0x3300)?;
+            if w[0x323e] != mode
+                || w[0x1f4e..0x1f50] != (ids.len() as u16).to_le_bytes()
+                || w[0x3240..0x3240 + bytes.len()] != bytes
+            {
+                return Err(format!(
+                    "opening {mode} differs from {ids:?} at field {}",
+                    run.frames
+                ));
+            }
+            emu::reading_page(frame, "OWL", opening, None, 0, 0)
+        },
+    )?;
+    check_phrase(core, rom, None, true)
 }

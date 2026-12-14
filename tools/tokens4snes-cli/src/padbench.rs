@@ -412,8 +412,13 @@ pub(crate) fn composed_picture(
 pub(crate) fn install_display_pieces(
     rom: &mut [u8],
     tok: &crate::ref_model::Tokenizer,
+    reading: bool,
 ) -> Result<(), String> {
-    install_piece_tiles(rom, tok, display_tile)
+    if reading {
+        encode_tiles(rom, tok, crate::reading_room::tile)
+    } else {
+        install_piece_tiles(rom, tok, display_tile)
+    }
 }
 
 /// Terminal tile for a generated character outside the keyboard alphabet.
@@ -426,17 +431,20 @@ pub(crate) fn display_tile(c: char) -> u8 {
     }
 }
 
-/// The eight plane-0 rows the terminal draws for a non-letter character.
-pub(crate) fn display_glyph(c: char) -> [u8; 8] {
-    match display_tile(c) {
-        55 => [0, 0, 0, 0, 0x40, 0x80, 0, 0],
-        56 => [0, 0, 0, 0, 0x40, 0, 0, 0],
-        57 => [0x40, 0x40, 0, 0, 0, 0, 0, 0],
-        _ => [0xe0, 0x20, 0x40, 0, 0x40, 0, 0, 0],
-    }
-}
 
 pub(crate) fn install_piece_tiles(rom: &mut [u8], tok: &crate::ref_model::Tokenizer, punctuation: fn(char) -> u8) -> Result<(), String> {
+    encode_tiles(rom, tok, |c| match c.to_ascii_uppercase() {
+        ' ' => 0,
+        letter @ 'A'..='Z' => letter as u8 - b'A' + 1,
+        other => punctuation(other),
+    })
+}
+
+fn encode_tiles(
+    rom: &mut [u8],
+    tok: &crate::ref_model::Tokenizer,
+    tile: impl Fn(char) -> u8,
+) -> Result<(), String> {
     let marker = b"TOKENS4SNES-DISPLAY\0";
     let start = rom
         .windows(marker.len())
@@ -463,11 +471,7 @@ pub(crate) fn install_piece_tiles(rom: &mut [u8], tok: &crate::ref_model::Tokeni
             .ok_or("display pieces exceed bank reservation")?;
         dst[0] = length;
         for (slot, c) in dst[1..].iter_mut().zip(text.chars()) {
-            *slot = match c.to_ascii_uppercase() {
-                ' ' => 0,
-                letter @ 'A'..='Z' => letter as u8 - b'A' + 1,
-                other => punctuation(other),
-            };
+            *slot = tile(c);
         }
         used = end;
     }
@@ -552,7 +556,13 @@ pub fn linked_rom(repo: &Path) -> Result<Vec<u8>, String> {
 }
 
 pub(crate) fn link_screen(repo: &Path, defines: &[&str]) -> Result<Vec<u8>, String> {
-    crate::rombuild::diagnostic(repo, "bench_pad.s", defines, MARKER)
+    let mut rom = crate::rombuild::diagnostic(repo, "bench_pad.s", defines, MARKER)?;
+    if defines.contains(&"TERMINAL_SETTINGS") {
+        crate::rune::install(&mut rom)?;
+        crate::reading_room::install(&mut rom)?;
+        crate::sfc::fix_lorom_checksum(&mut rom)?;
+    }
+    Ok(rom)
 
 }
 

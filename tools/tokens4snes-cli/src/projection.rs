@@ -875,7 +875,7 @@ fn forward_image(
             defines.push("CHAT_V1");
             defines.push(&chat_limit);
         }
-        if chat || matches!(mode, ForwardMode::Keyboard { .. }) { defines.push("TERMINAL_SETTINGS"); }
+        if matches!(mode, ForwardMode::Keyboard { .. }) { defines.push("TERMINAL_SETTINGS"); }
         if matches!(mode,ForwardMode::ActionDesk { .. }) { defines.push("ACTION_PANEL"); }
         if let ForwardMode::ActionDesk { policy: Some(policy), .. } = mode { defines.extend(["STATION_PLAY", policy.define()]); }
         if positions > 16 {
@@ -891,7 +891,7 @@ fn forward_image(
             crate::padbench::install_piece_tiles(&mut pad,tok,crate::chat_font::tile)?;
             chat_check::install_line_ends(&mut pad,tok)?;
         } else {
-            crate::padbench::install_display_pieces(&mut pad, tok)?;
+            crate::padbench::install_display_pieces(&mut pad, tok, matches!(mode, ForwardMode::Keyboard { .. }))?;
         }
         if matches!(mode, ForwardMode::ActionDesk { .. }) {
             install_observations(&mut pad, tok)?;
@@ -1871,6 +1871,16 @@ mod terminal_starters;
 mod station_play;
 
 pub fn sequence(repo: &Path, args: &[String]) -> Result<String, String> {
+    if args.iter().any(|s|s=="--dialogue-pad") {
+        let buttons=|frame|match frame {
+            16..=21=>1<<11,
+            30..=35=>1<<1,
+            44..=49=>(1<<10)|(1<<11),
+            80..=85=>1<<3,
+            _=>0,
+        };
+        return sequence_case(repo,args,Some(("OWL",buttons,80)));
+    }
     if args.iter().any(|s| s == "--cache-traffic") {
         return packed_attention::run(repo, args);
     }
@@ -1947,6 +1957,7 @@ fn checked_sequence(
     probe: Option<&crate::int_replies::cart::Probe>,
 ) -> Result<String, String> {
     let live = replay.is_some();
+    let dialogue=args.iter().any(|s|s=="--dialogue-pad");
     if live && args.iter().any(|s| s == "--prompt") {
         return Err("--live-pad takes controller input, omit --prompt".into());
     }
@@ -1956,6 +1967,7 @@ fn checked_sequence(
             .and_then(|s| s.parse::<u16>().ok())
             .filter(|v| (2..=256).contains(v))
             .ok_or("--count expects 2 through 256")?,
+        None if dialogue => 47,
         None if args.iter().any(|s| s == "--phrase-pad") => WIDE_DRAFT_POSITIONS,
         None if live => 6,
         None => 4,
@@ -1977,8 +1989,10 @@ fn checked_sequence(
     let receipt = convert::convert_candidate(&model, &tok, dir.path(), &expected)?;
     let pack = layout::from_tables(dir.path())?;
     let tokenizer = crate::ref_model::Tokenizer::load(&dir.path().join("tokenizer.bin"))?;
+    if dialogue && count<32 {return Err("dialogue needs at least 32 positions".into());}
+    let opening="The owl said, \"";
     let prompt = if let Some((text, _, _)) = replay {
-        tokenizer.encode(text, true, false)
+        tokenizer.encode(if dialogue {opening} else {text}, true, false)
     } else if let Some(probe) = probe {
         let encoded = tokenizer.encode(&probe.text, true, false);
         probe.check_prompt(&encoded, count)?;
@@ -2132,7 +2146,7 @@ fn checked_sequence(
                     terminal_starters::preview(path, &rom, true)?;
                 }
                 if args.iter().any(|s| s == "--phrase-pad") {
-                    terminal_starters::check_phrase(path, &rom, None)?;
+                    terminal_starters::check_phrase(path, &rom, None, count >= 32)?;
                 }
                 let run = if let Some((draft, buttons, _)) = replay {
                     emu::inspected_turn(path, &rom, count, draft, buttons)?
@@ -2160,6 +2174,7 @@ fn checked_sequence(
                             return Err(format!("{name} keyboard tokenizer ID {i} differs"));
                         }
                     }
+                    let sent = if dialogue { opening } else { "" };
                     let first_index = prompt.len() - 1;
                     let first_text = tokenizer.decode(prompt[first_index], ids[first_index]);
                     let partial = emu::drive(
@@ -2173,10 +2188,10 @@ fn checked_sequence(
                     if partial.wram.get(0x10) == Some(&1) || partial.frames >= run.frames {
                         return Err(format!("{name} first fragment did not precede completion"));
                     }
-                    emu::terminal_picture(
+                    emu::reading_page(
                         partial.frame.as_ref().ok_or("missing first fragment")?,
-                        text,
-                        &first_text,
+                        text, sent,
+                        Some(&first_text),
                         prompt.len(),
                         usize::from(count),
                     )?;
@@ -2189,13 +2204,16 @@ fn checked_sequence(
                         }
                         previous = id;
                     }
-                    emu::terminal_picture(
+                    emu::reading_page(
                         run.frame.as_ref().ok_or("missing terminal frame")?,
-                        text,
-                        &decoded,
+                        text, sent,
+                        Some(&decoded),
                         usize::from(count),
                         usize::from(count),
                     )?;
+                    if name=="snes9x" && let Some(path)=flag_path(args,"--capture") {
+                        crate::scene_tiles::publish_capture(&emu::crop_black(run.frame.as_ref().ok_or("missing terminal frame")?),&path)?;
+                    }
                     lines.push(format!("{mode} {name}: keyboard {text}, decoded {decoded:?} framebuffer matched, cartridge prefix {prompt:?}, continuation {:?}, ROM {}", &ids[prompt.len()-1..], sfc::sha256_hex(&rom)));
                 } else {
                     lines.push(format!("{mode} {name}: T1/T2 matched after {} frames, {} generated IDs, CRC {crc:04X}, {} KV bytes, ROM {}", run.frames, count as usize + 1 - prompt.len(), cache.len(), sfc::sha256_hex(&rom)));
@@ -2418,12 +2436,20 @@ fn synthetic_terminal_rom(
 
 /// The keyboard and decode selector run before inference. Reuse the source-only
 /// terminal fixture so gallery CI can reproduce the stock editor without weights.
-pub(crate) fn synthetic_editor_capture(repo: &Path, core: &Path, capture: &Path) -> Result<String, String> {
+pub(crate) fn synthetic_editor_capture(
+    repo: &Path,
+    core: &Path,
+    capture: &Path,
+    scribe: &Path,
+) -> Result<String, String> {
     let scratch = Scratch::new("terminal-editor")?;
     let pack = synthetic_pack(scratch.path())?;
     let (rom, _) = synthetic_terminal_rom(repo, scratch.path(), &pack)?;
-    terminal_decode::controls(core, &rom, Some(capture))?;
-    Ok(format!("Terminal editor {} at field 59, FOG and temperature two", sfc::sha256_hex(&rom)))
+    terminal_decode::controls(core, &rom, Some(capture), Some(scribe))?;
+    Ok(format!(
+        "Terminal editor {} at field 59, FOG and temperature two",
+        sfc::sha256_hex(&rom)
+    ))
 }
 
 /// Called after mesen-s-check has verified the selected core's library name.
@@ -2433,9 +2459,12 @@ pub(crate) fn synthetic_phrase_editor(repo: &Path, core: &Path) -> Result<String
     let (rom, tok) = synthetic_terminal_rom(repo, scratch.path(), &pack)?;
     terminal_decode::fixture(core,&rom,&tok,scratch.path())?;
     let chat_receipt=chat_check::synthetic(repo,scratch.path(),&pack,core)?;
+    let desk = forward_image(repo, scratch.path(), &pack, false, &SYNTHETIC_DISPATCH,
+        ForwardMode::Keyboard { dry: false, positions: 32, tokenizer: &tok })?;
+    terminal_starters::openings(core, &desk, &tok)?;
     station_play::synthetic_guide(repo, scratch.path(), &pack, &tok, core)?;
     let published = repo.join("docs/screens/terminal-phrase.png");
-    terminal_starters::check_phrase(core, &rom, Some(&published))?;
+    terminal_starters::check_phrase(core, &rom, Some(&published), false)?;
     Ok(format!("{chat_receipt}\nSynthetic terminal {}: eight-cell controller route passed, cancelled draft matched the published Mesen-S framebuffer at field 338", sfc::sha256_hex(&rom)))
 }
 
@@ -2446,6 +2475,9 @@ pub(crate) fn synthetic_terminal(repo: &Path, core: &Path) -> Result<String, Str
     let chat_receipt=chat_check::synthetic(repo,scratch.path(),&pack,core)?;
     let (rom, tok) = synthetic_terminal_rom(repo, scratch.path(), &pack)?;
     terminal_decode::fixture(core,&rom,&tok,scratch.path())?;
+    let desk = forward_image(repo, scratch.path(), &pack, false, &SYNTHETIC_DISPATCH,
+        ForwardMode::Keyboard { dry: false, positions: 32, tokenizer: &tok })?;
+    terminal_starters::openings(core, &desk, &tok)?;
     station_play::synthetic_guide(repo, scratch.path(), &pack, &tok, core)?;
     let dispatch = SYNTHETIC_DISPATCH;
     let prompt = tok.encode("AS", true, false);
@@ -2462,7 +2494,7 @@ pub(crate) fn synthetic_terminal(repo: &Path, core: &Path) -> Result<String, Str
     sfc::preflight(&desk)?;
     terminal_starters::preview(core, &rom, false)?;
     terminal_starters::check_desk(core, &desk)?;
-    terminal_starters::check_phrase(core, &rom, None)?;
+    terminal_starters::check_phrase(core, &rom, None, false)?;
     let accepted=emu::drive(core,&desk,None,3040,false,Some(accept_as))?;
     let frame=accepted.frame.as_ref().ok_or("missing synthetic action receipt")?;
     for (row,line) in [(4,"AS"),(7,"CLEAR CHOICE"),(10,"SEE"),(13,"REPLY  ON"),(15,"ACCEPTED    B  EDIT"),(17,"X  FOLLOW UP")] { emu::terminal_text_row(frame,row,line)?; }

@@ -116,7 +116,32 @@
     beq @editing
     jmp @submit
 @editing:
-.if .defined(TERMINAL_SETTINGS) .and (.not .defined(CHAT_V1))
+.if .defined(WIDE_DRAFT) .and (.not .defined(CHAT_V1))
+.if ::TERMINAL_CAPACITY >= 32
+    ; Either shoulder edge while both are down changes the opening.
+    bit #$0030
+    beq :+
+    pha
+    lda a:$0540
+    and #$0030
+    cmp #$0030
+    pla
+    bcc :+
+    lda f:OPENING_MODE
+    inc a
+    cmp #3
+    bcc @mode
+    lda #0
+@mode:
+    sta f:OPENING_MODE
+    sep #$20
+    .a8
+    jmp @paint
+:
+    .a16
+.endif
+.endif
+.ifdef TERMINAL_SETTINGS
     bit #$0040
     beq :+
     sep #$20
@@ -387,6 +412,18 @@
     sta f:PROGRESS_COUNT
     sep #$20
     .a8
+.ifdef TERMINAL_SETTINGS
+    rep #$10
+    .i16
+    ldx #rune_read
+    jsr rune_show
+.if ::TERMINAL_CAPACITY >= 32
+    lda #$11
+    sta TM
+.endif
+    sep #$10
+    .i8
+.endif
     rts
 .endproc
 
@@ -461,7 +498,39 @@ PROGRESS_COUNT = $7e3206
     stx VMADD
     tya
     sta VMDATAL
+.ifdef TERMINAL_SETTINGS
+.if ::TERMINAL_CAPACITY >= 32
+    lda #8
+    sta VMDATAL+1
+.else
     stz VMDATAL+1
+.endif
+.else
+    stz VMDATAL+1
+.endif
+.ifdef TERMINAL_SETTINGS
+    ; Change pose only at a real prompt-position boundary.
+    lda f:PROGRESS_COUNT
+    and #1
+    .if ::TERMINAL_CAPACITY >= 32
+    ldx #reading_pose
+    .else
+    ldx #rune_read
+    .endif
+    cmp #0
+    beq :+
+    .if ::TERMINAL_CAPACITY >= 32
+    ldx #writing_pose
+    .else
+    ldx #rune_ink
+    .endif
+:
+    jsr rune_show
+.if ::TERMINAL_CAPACITY >= 32
+    lda #$13
+    sta TM
+.endif
+.endif
     plp
     pld
     plb
@@ -640,7 +709,12 @@ space_hint_end:
     iny
     dex
     bne @letter
-.if .defined(TERMINAL_SETTINGS) .and (.not .defined(CHAT_V1))
+.ifdef TERMINAL_SETTINGS
+.ifdef WIDE_DRAFT
+.if ::TERMINAL_CAPACITY >= 32
+    jsr draw_opening
+.endif
+.endif
     jmp draw_decode_setting
 .else
     rts

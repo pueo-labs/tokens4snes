@@ -79,6 +79,10 @@ INSPECT_LAYER = $0546
 @show:
     sep #$20
     .a8
+.ifdef TERMINAL_SETTINGS
+    lda #1
+    sta TM
+.endif
     lda #4
     sta BG1SC
     bra @poll
@@ -87,6 +91,10 @@ INSPECT_LAYER = $0546
     sep #$20
     .a8
     stz BG1SC
+.ifdef TERMINAL_SETTINGS
+    lda #$13
+    sta TM
+.endif
     bra @poll
 next_hint: .word 25,0,9,14,19,16,5,3,20
 .endproc

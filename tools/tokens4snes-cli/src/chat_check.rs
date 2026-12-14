@@ -243,14 +243,7 @@ fn compare(
     )?;
     let crc = proof(&run.wram, turn, capacity)?;
     let frame = run.frame.as_ref().ok_or("missing chat output frame")?;
-    emu::terminal_picture_mode(
-        frame,
-        &turn.request,
-        &turn.text,
-        turn.ids.len(),
-        capacity,
-        true,
-    )?;
+    emu::chat_picture(frame, &turn.request, &turn.text, turn.ids.len(), capacity)?;
     if let Some(path) = capture {
         crate::rombuild::publish_file(path, &emu::encode_png(&emu::crop_black(frame))?, false)?;
     }
@@ -350,28 +343,43 @@ pub(super) fn synthetic(
     keys.pop();
     keys.extend([1 << 8, 1 << 3]);
     let cancel = 12 * keys.len() as u32 + 48;
-    let restored = emu::drive_pad(core, &wide, None, cancel + 72, |frame| {
+    let input = |frame| {
         if (cancel..cancel + 6).contains(&frame) {
             1
+        } else if (cancel + 84..cancel + 90).contains(&frame) {
+            1 << 3
         } else {
             key_at(&keys, frame)
         }
-    })?;
-    let w = restored.wram_prefix(0x32af)?;
+    };
     let letters: Vec<_> = request
         .bytes()
         .map(|c| if c == b' ' { 0 } else { c - b'A' + 1 })
         .collect();
-    if w[0x24] != 30
-        || w[0x440..0x45e] != letters
-        || w[0x3290..0x32ae] != *request.as_bytes()
-        || w[0x32ae] != 0
-        || w[0x10] != 0
-    {
-        return Err("full chat draft did not survive overflow and cancellation".into());
-    }
+    let fields = [cancel - 1, cancel + 72, cancel + 160];
+    let prompt = tok.encode(&framed(request), true, false);
+    emu::drive_pad_checkpoints(core, &wide, input, &fields, 0x32af, |run| {
+        let w = run.wram_prefix(0x32af)?;
+        if w[0x3290..0x32ae] != *request.as_bytes() || w[0x32ae] != 0 || w[0x10] != 0 {
+            return Err(format!("chat draft lost at field {}", run.frames));
+        }
+        if run.frames == fields[1] {
+            if w[0x3205] == 0 || w[0x24] != 30 || w[0x440..0x45e] != letters {
+                return Err("full chat draft did not survive overflow and cancellation".into());
+            }
+        } else if w[0x3205] != 0
+            || w[0x1f4e] as usize != prompt.len()
+            || prompt
+                .iter()
+                .enumerate()
+                .any(|(i, id)| w[0x3240 + 2 * i..0x3242 + 2 * i] != (*id as u16).to_le_bytes())
+        {
+            return Err(format!("chat submission missing at field {}", run.frames));
+        }
+        Ok(())
+    })?;
     Ok(format!(
-        "{short}\nFull chat draft restored on cancel, ROM {}",
+        "{short}\nFull chat draft restored on cancel and resubmitted, ROM {}",
         sfc::sha256_hex(&wide)
     ))
 }
