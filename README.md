@@ -4,13 +4,25 @@
 [![Mesen-S](https://github.com/pueo-labs/tokens4snes/actions/workflows/mesen-s.yml/badge.svg?branch=main)](https://github.com/pueo-labs/tokens4snes/actions/workflows/mesen-s.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-Machine-learning models running on a stock Super Nintendo, inside games worth playing.
+Games, a text terminal, a voice workshop and a music studio running on a stock Super Nintendo.
 
 Every model runs on the console's own 5A22 CPU in original 65816 assembly, on a plain LoROM cartridge with no added chip, and sound comes from native SPC700 code. The host tools that train, fit, pack and verify the models are Rust. Two independent emulators must match the Rust integer reference byte for byte before any result is claimed.
 
-**Super Midnight Signal**
+**Super Midnight Signal** · Read the watch log and piece together a radio mystery at Cape Orion.
 
 ![Night watch log at Cape Orion with a lighthouse beam and a clue about three pulses](docs/previews/cape-orion.png)
+
+**Text terminal** · Type a short prompt with the controller and watch the stock transformer continue it. Press X to change how it picks the next token. [See sample output](docs/verification.md#playable-terminal-decoding-settings)
+
+![Terminal editor with FOG entered and top-two sampling selected at temperature two](docs/previews/terminal-decoding.png)
+
+**Voice Workshop** · Spell a word and hear the sound chip pronounce it.
+
+![Voice Workshop showing a portrait in headphones, the draft SOUP and the speaking indicator](docs/previews/voice-workshop.png)
+
+**Pulse Deck** · Edit a beat on the step sequencer and listen to a bass reply.
+
+![Pulse Deck showing the Night Ferry pattern, four percussion tracks and a queued answer](docs/previews/pulse-deck.png)
 
 <details>
 <summary>See five more games at 3x size</summary>
@@ -39,7 +51,7 @@ Every model runs on the console's own 5A22 CPU in original 65816 assembly, on a 
 
 [Browse all enlarged screenshots](docs/previews/) · [Native captures and ROM hashes](docs/verification.md#playable-scene-captures)
 
-CI reproduces these six 256 by 224 frames in Snes9x or Mesen-S and checks their bytes. Each picture here shows the same pixels at 3x size.
+These emulator captures show the original 256 by 224 pixels at 3x size. The Rust `previews` check compares every enlarged pixel with the native capture.
 
 ## What is here
 
