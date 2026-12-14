@@ -162,6 +162,9 @@ ARRIVAL=$70
     lda a:HELD
     bit #$1000
     beq @buttons
+    ldx a:LAST_PAD
+    cpx #$1000
+    bne @buttons
     lda a:DRAFT
     beq @buttons
     jsr enter_next
@@ -471,6 +474,12 @@ ARRIVAL=$70
 .endproc
 .proc enter_next
     .a16
+    jsr foreign_battery
+    bcc :+
+    lda #6
+    sta a:STATUS
+    rts
+:
     jsr write_journal
     stz a:DRAFT
     stz a:STATUS
@@ -643,6 +652,11 @@ ARRIVAL=$70
     ldx #thinking_hint
 .endif
 :
+    lda a:STATUS
+    cmp #6
+    bne :+
+    ldx #foreign_hint
+:
     jsr line
     lda #26*32+2
     sta VMADD
@@ -705,6 +719,8 @@ ARRIVAL=$70
 .endif
 .include "dive.inc"
 .include "journal.inc"
+OWNER_TAG=$54
+.include "creative_battery.inc"
 .include "pad_map.inc"
 .include "station_audio.inc"
 spring: .asciiz "SUPER TURTLE   SPRING DAWN"
@@ -714,6 +730,7 @@ explore: .asciiz "A LISTEN   X DIVE AT THE LOG"
 controls: .asciiz "A LISTEN   SELECT JOURNAL"
 directions: .asciiz "LEFT RIGHT  UP REED DOWN LOW"
 save: .asciiz "START KEEP AND REST   B UNDO"
+foreign_hint: .asciiz "OTHER GAME SAVE   B UNDO"
 page: .asciiz "SELECT OLDER    A LISTEN"
 erased: .asciiz "THE UNSAVED LINE FLOATS AWAY"
 nothing_lost: .asciiz "NOTHING UNSAVED TO LET GO"

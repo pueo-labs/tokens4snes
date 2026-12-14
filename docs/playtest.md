@@ -118,13 +118,13 @@ Images 12 and 13. Walk a turtle around a pond, keep a four-page battery journal 
 
 | Screen | Buttons |
 | --- | --- |
-| Bank | Hold D-pad Left or Right to walk. Near either end, hold Up for the reed path or Down for the clover path. A listens and takes a note. B discards the note. With no note, B says nothing was lost. Start keeps the note, rests and changes the season. Select pages the journal. X dives at the east end, after the call ends and with the D-pad released. Elsewhere, or during the call, the bottom row says why. Live: Y asks for a thought. |
+| Bank | Hold D-pad Left or Right to walk. Near either end, hold Up for the reed path or Down for the clover path. A listens and takes a note. B discards the note. With no note, B says nothing was lost. Start alone keeps the note, rests and changes the season. Select pages the journal. X dives at the east end, after the call ends and with the D-pad released. Elsewhere, or during the call, the bottom row says why. Live: Y asks for a thought. |
 | Underwater | B surfaces. A surfaces with an east note. Y opens the close view, where Left and Right drift. |
 | Thought (live) | You can keep walking. B, Start, Select or A interrupt it, and so does walking away from the log. |
 
 **Try this:** walk the reed path to the log, listen, dive and rest. Walk the clover path on the next visit. Page the journal, power off and check that the journal and season are kept. Live: keep one route, note the other at the log, then press Y and wander.
 
-**Battery** 2 KiB. **Waits** not yet published for the live thought. Please time one.
+**Battery** 2 KiB. OTHER GAME SAVE leaves the note unsaved. Use a separate file for [TURTLE](turtle.md). **Waits** not yet published for the live thought. Please time one.
 
 ## Intermission Club
 

@@ -342,7 +342,47 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
     ))
 }
 pub(crate) fn battery(core: &Path, rom: &[u8], trace: &[u8]) -> Result<(), String> {
+    for (tag, offset) in [(0xa7, 0), (0xd5, 1024), (0xd6, 0)] {
+        // Protect even a damaged journal if its committed header survived.
+        let mut foreign = vec![0xff; 2048];
+        foreign[offset..offset + 2].copy_from_slice(&[tag, 1]);
+        let before = foreign.clone();
+        let run = emu::drive_battery(
+            core,
+            rom,
+            65,
+            |f| match f {
+                30 => A,
+                40 | 52 => START,
+                _ => 0,
+            },
+            &mut foreign,
+        )?;
+        let w = run.wram_prefix(0x50)?;
+        if before != foreign || w[0x46] != 1 || w[0x48] != 0 {
+            return Err(format!("TURTLE rested over foreign journal {tag:x}"));
+        }
+        let screen = emu::crop_black(run.frame.as_ref().ok_or("missing pond warning")?);
+        scene_tiles::verify_caption(&screen, 24, "OTHER GAME SAVE   B UNDO")?;
+    }
     let mut save = vec![255; 2048];
+    let chord = emu::drive_battery(
+        core,
+        rom,
+        65,
+        |f| match f {
+            30 => A,
+            39..=42 => RIGHT,
+            43 => RIGHT | START,
+            44..=48 => START,
+            54 => START | B,
+            _ => 0,
+        },
+        &mut save,
+    )?;
+    if save.iter().any(|&b| b != 255) || chord.wram_prefix(0x50)?[0x46] != 0 {
+        return Err("TURTLE saved a chord or ignored undo".into());
+    }
     let mut prior = [0u8; 4];
     for (day, note) in [(1u8, 1u8), (2, 3), (3, 2), (4, 1), (5, 3)] {
         let walk = |f| match f {
@@ -431,7 +471,10 @@ mod tests {
     #[test]
     fn audio_epoch_advances_skip_zero() {
         let source = include_str!("../../../examples/turtle/turtle.s");
-        assert!(!source.contains("inc a:EPOCH"), "a bare increment can wrap EPOCH to zero");
+        assert!(
+            !source.contains("inc a:EPOCH"),
+            "a bare increment can wrap EPOCH to zero"
+        );
         let advance = "    lda a:EPOCH\n    inc a\n    bne :+\n    inc a\n:\n    sta a:EPOCH\n";
         assert_eq!(source.matches(advance).count(), 2);
     }

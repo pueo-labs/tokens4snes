@@ -322,6 +322,13 @@ fn controls(
         if f == 549 { SELECT } else { path(f, false) }
     })?;
     shown(&opened, "FROM THE REEDS TO THE LOG")?;
+    let chord = emu::drive_pad(core, rom, None, 630, |f| {
+        if f == 549 { START | RIGHT } else { path(f, false) }
+    })?;
+    shown(&chord, "THOUGHT LET GO")?;
+    if chord.wram_prefix(0x50)?[0x48] != 1 {
+        return Err("a Start chord kept a thought while interrupting it".into());
+    }
     let departed = emu::drive_pad(core, rom, None, completed + 80, |f| {
         if (completed + 5..completed + 66).contains(&f) {
             LEFT

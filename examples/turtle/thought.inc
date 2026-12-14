@@ -268,6 +268,12 @@ PAD_CONSUMED=$7e369a
     lda a:HELD
     and #$b080              ; B, Start, Select or A interrupts the thought
     beq @place
+    ; Judge the chord on the sampled field, before the thought winds down.
+    ldx a:LAST_PAD
+    cpx #$1000
+    beq :+
+    and #$efff
+:
     ora f:STOP_ACTION
     sta f:STOP_ACTION
     lda #3
