@@ -83,6 +83,7 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
             return Err(format!("{name} loop span {span}"));
         }
         check_cues(&core, &rom, song, pad, &run, &audio, out.as_deref())?;
+        check_fill(&core, &rom, song, pad, &run, &audio, out.as_deref())?;
         if let Some(dir) = &out {
             if song == 0 {
                 scene_tiles::publish_capture(
@@ -176,6 +177,91 @@ fn check_cues(
     Ok(())
 }
 
+fn check_fill(
+    core: &Path,
+    rom: &[u8],
+    song: usize,
+    pad: u16,
+    plain: &emu::EmuRun,
+    baseline: &emu::AudioTrace,
+    out: Option<&Path>,
+) -> Result<(), String> {
+    const RIGHT: u16 = 1 << 7;
+    const UP: u16 = 1 << 4;
+    let bar = u32::from(music::DIVISORS[song]) * 16 * 60 / 1000;
+    let buttons = |f| match f {
+        100..=102 => pad,
+        116 => UP,
+        122..=124 => UP | RIGHT, // rolling into a diagonal leaves the cut alone
+        130.. if f < 116 + bar => RIGHT,
+        _ if f == 130 + bar || f == 146 + bar => RIGHT, // cancel the repeat
+        _ => 0,
+    };
+    let views = [128, 142, 124 + bar, 132 + 2 * bar];
+    let (take, mut audio) = emu::drive_audio_song(core, rom, 112 + 3 * bar, buttons, &views)?;
+    // Check NEXT after the diagonal, then replacement, LIVE, then release.
+    let labels = [
+        (21, "DRUM CUT"),
+        (21, "DRUM FILL"),
+        (20, "FILL    ONE BAR"),
+        (20, "FULL MIX"),
+    ];
+    if audio.views.len() != labels.len() {
+        return Err("missing Night Bus fill views".into());
+    }
+    for ((_, frame), (row, caption)) in audio.views.iter().zip(labels) {
+        let image = emu::crop_black(frame);
+        let expected = art::strip(caption);
+        for y in 0..8 {
+            for x in 0..128 {
+                let color = art::PALETTE[usize::from(expected[y * 256 + x])];
+                let actual = image.rgb[(row * 8 + y) * 256 + 64 + x];
+                for (value, channel) in color.into_iter().zip(actual) {
+                    if ((value * 255 / 31) as u8).abs_diff(channel) > 8 {
+                        return Err(format!("Night Bus {caption} differs at {x},{y}"));
+                    }
+                }
+            }
+        }
+    }
+    // Independent kick, snare and hat lanes, first sixteenth in bit zero.
+    let lanes: [u16; 3] = [
+        [0x0949, 0x7210, 0x4444],
+        [0x4609, 0x10d0, 0x2513],
+        [0x0241, 0x3010, 0x0488],
+    ][song];
+    for i in 0..48 {
+        let row = 0x1000 + 2 * i;
+        let mut mask = plain.wram[row + 1];
+        if (16..32).contains(&i) {
+            mask &= !7;
+            for (v, lane) in lanes.iter().enumerate() {
+                mask |= (((lane >> (i - 16)) & 1) as u8) << v;
+            }
+        }
+        let onset = |r: &emu::EmuRun| u16::from_le_bytes([r.wram[row + 512], r.wram[row + 513]]);
+        if take.wram[row..row + 2] != [i as u8, mask] || onset(&take).abs_diff(onset(plain)) > 1 {
+            return Err(format!(
+                "record {song} fill step {i} expected {mask}, got {}",
+                take.wram[row + 1]
+            ));
+        }
+    }
+    let middle =
+        |a: &emu::AudioTrace| a.ends[(112 + bar) as usize]..a.ends[(92 + 2 * bar) as usize];
+    if audio.samples[middle(&audio)] == baseline.samples[middle(baseline)]
+        || take.wram[0x40..0x44] != [0; 4]
+    {
+        return Err(format!("record {song} fill was silent or stayed queued"));
+    }
+    if let Some(dir) = out.filter(|_| song == 1) {
+        audio.samples.truncate(audio.ends[(100 + 3 * bar) as usize]);
+        audio.samples.drain(..audio.ends[96]);
+        sound::publish_wav(&audio, &dir.join("slipstream-fill.wav"))?;
+    }
+    Ok(())
+}
+
 fn check_override(core: &Path, rom: &[u8]) -> Result<(), String> {
     const L: u16 = 1 << 10;
     const R: u16 = 1 << 11;
@@ -197,7 +283,7 @@ fn check_override(core: &Path, rom: &[u8]) -> Result<(), String> {
         |r| {
             let (hint, pending, active, drums) = match r.frames {
                 175 => (0, 2, 0, None),
-                226 | 325 => (8, 0, 2, Some(0)),
+                226 | 325 => (9, 0, 2, Some(0)),
                 250 | 310 => (1, 0, 2, Some(2)),
                 _ => (3 - u8::from(r.frames == 283), 0, 2, Some(0)),
             };
@@ -216,6 +302,15 @@ fn check_override(core: &Path, rom: &[u8]) -> Result<(), String> {
 }
 
 fn check_controls(core: &Path, rom: &[u8]) -> Result<(), String> {
+    let chord = emu::drive_pad(core, rom, None, 180, |f| match f {
+        100 => 256,
+        130 => 1 << 7,
+        150 => (1 << 9) | 1,
+        _ => 0,
+    })?;
+    if chord.wram[0x34] != 0 || chord.wram[0x40..0x44] != [0; 4] {
+        return Err("stop lost to a simultaneous track change".into());
+    }
     let buttons = |f| match f {
         100..=102 => 256,
         140..=202 => 1 << 10,

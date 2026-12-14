@@ -41,7 +41,7 @@ fn text(pixels: &mut [u8], x: usize, y: usize, s: &str, scale: usize, ink: u8) {
         }
     }
 }
-pub(super) const LABELS: [&str; 13] = [
+pub(super) const LABELS: [&str; 15] = [
     "CHOOSE A RECORD",
     "SALT AIR   HOUSE",
     "SLIPSTREAM   DNB",
@@ -53,8 +53,10 @@ pub(super) const LABELS: [&str; 13] = [
     "NO CUE",
     "SNARE BUILD",
     "DRUM CUT",
+    "DRUM FILL",
     "BUILD   ONE BAR",
     "CUT     ONE BAR",
+    "FILL    ONE BAR",
 ];
 pub(super) fn strip(caption: &str) -> Vec<u8> {
     let mut line = vec![2; 256 * 8];
@@ -157,7 +159,7 @@ pub(super) fn build() -> (Vec<u8>, usize) {
         &mut scene,
         17,
         209,
-        "TAP UP CUT   DOWN BUILD   AGAIN UNDO",
+        "UP CUT  DOWN BUILD  RIGHT FILL  RETAP",
         1,
         9,
     );

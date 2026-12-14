@@ -1179,7 +1179,9 @@ At nominal 32 kHz a 128-sample period at pitch 4096 sounds at 250 Hz. Equal-temp
 
 Timer 0 divides the nominal 8 kHz input by 119, 88 or 150. Eight ticks per sixteenth give 15000 divided by the divisor in quarter notes per minute. Blue Hour alternates nine and seven ticks. This leaves every pair at sixteen ticks. NTSC replay measures the first wrap in video fields independently of the timer.
 
-Night Bus reads $F6 once per step. Bits 4 and 5 select live roll and cut. On steps divisible by 16 it also takes the low pair into $09 (0 score, 1 build, 2 cut). The build replaces only the snare with pitch indices 5 through 8 or a rest, addressed by the low four step bits. The audio CPU publishes $40 plus the latched part on $F7 before the step on $F6. On seeing a new downbeat the console clears a matching pending cue before processing new button edges.
+Night Bus reads $F6 once per step. Bits 4 and 5 select live roll and cut. On steps divisible by 16 it also takes the low pair into $09 (0 score, 1 build, 2 cut, 3 fill). The build replaces only the snare with pitch indices 5 through 8 or a rest, addressed by the low four step bits. The audio CPU publishes $40 plus the latched part on $F7 before the step on $F6. On seeing a new downbeat the console clears a matching pending cue before processing new button edges.
+
+Part 3 replaces the three drum lanes for one bar. The SPC indexes $0460 plus (record number times 16) plus (step modulo 16), spanning $0470 through $049F for records 1 through 3. Bits 0, 1 and 2 are the kick, snare and hat. Intersecting a mask with the current voice bit yields a rest or pitch ID 1, 2 or 4. Internal bit 3 distinguishes a fill rest from normal playback. The five pitched lanes still read the score. A live shoulder overrides the drum mask until released.
 
 ## Moon Post encore
 

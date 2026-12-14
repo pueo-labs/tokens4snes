@@ -130,6 +130,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn story_terminal_shows_the_recorded_prompt_reply_and_meter() {
+        let image = decode(include_bytes!("../../../docs/screens/terminal-reply.png")).unwrap();
+        let frame = crate::emu::EmuFrame {
+            width: image.width,
+            height: image.height,
+            rgb: image.rgb,
+        };
+        crate::emu::terminal_picture(
+            &frame,
+            "FOG WALL",
+            "ily and Fluffy liked to play with her toys. They had a big box of cars and blue cars.",
+            48,
+            48,
+        )
+        .unwrap();
+    }
+
+    #[test]
     fn published_previews_match_every_native_pixel() {
         run(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."), &[]).unwrap();
     }

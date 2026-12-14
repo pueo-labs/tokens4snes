@@ -451,7 +451,7 @@ After updating a capture, run `cargo run --release --manifest-path tools/tokens4
 
 The [recording inventory](audio-sha256.txt) covers every published WAV under `docs/audio/`. Snes9x CI regenerates a chorus from A Good Measure's first song, both bass-edit comparisons, the two pond calls and an English workshop phrase from controller input and compares each complete file. After a reviewed change to the instruments, score or route, regenerate the recordings with the guide commands and run `LC_ALL=C sha256sum docs/audio/*.wav > docs/audio-sha256.txt`. The guides identify the native instrument sources and controls. [Guitar recordings](good-measure.md) · [Pond recording](turtle.md)
 
-The README features nine of the captures below, with four visible on opening. Mesen-S supplies the two watch logs and Notice Board at frame 48. Snes9x supplies the other routes, including the audio-only Glass Echo replay. The CLI removes overscan and writes native 256 by 224 RGB. The cores expand five-bit colors differently, so use the indicated core for byte comparisons. Each stage checks the ROM digest from the replay as well as the published file bytes. No external model is needed.
+The README shows three games and one [local transcript](#story-terminal-transcript). Mesen-S supplies the two watch logs and Notice Board at frame 48. Snes9x supplies the remaining CI routes, including the audio-only Glass Echo replay. The CLI removes overscan and writes native 256 by 224 RGB. The cores expand five-bit colors differently, so use the indicated core for byte comparisons. Each stage checks the ROM digest from the replay as well as the published file bytes. The CI routes need no external model. The transcript uses the pinned checkpoint locally.
 
 The terminal gallery ROM uses the source-only fixture to reproduce [the editor](#playable-terminal-decoding-settings) before inference. It checks the FOG starter and all four decoding modes, capturing field 59. The stock-model reply checks still require the pinned files. Voice Workshop also runs in the separate pronunciation and listening checks.
 
@@ -460,6 +460,7 @@ The terminal gallery ROM uses the source-only fixture to reproduce [the editor](
 | [cape-orion](screens/cape-orion.png) | Mesen-S | `57656cdca0da8e8dd64cc3d83de98a2dfcdd5db79ab0b1b22e8d81664e8009df` |
 | [cape-orion-ja](screens/cape-orion-ja.png) | Mesen-S | `0adc85a698c49fbe501242d6a75dcb2265a3d4fa658ee0267c99d999e4b7226c` |
 | [notices](screens/notices.png) | Mesen-S | `0ed17bd38a6063113b6b975004673395c948c5465bf83634cffb62af951a7a88` |
+| [terminal-reply](screens/terminal-reply.png) | Snes9x (local checkpoint) | `037b6917a0cd3d91c7b7b5d9fc1b7bbafb6351d00cfc2d2a983aee182bfa81c8` |
 | [terminal-decoding](screens/terminal-decoding.png) | Snes9x | `44c34a487f67c405e52c679b78e03610f88bd49ba76fade4b53c554698289d82` |
 | [voice-workshop](screens/voice-workshop.png) | Snes9x | `f7675787956e9c4f0865eaba1655ec38c3f4e07ea5ff17c2e1146c29917f2de7` |
 | [postcard-harbor](screens/postcard-harbor.png) | Snes9x | `5c712666177383160efd2810ef4c6064678a86a81f7bf9a2eb4f99a7f27e4be1` |
@@ -472,7 +473,7 @@ The terminal gallery ROM uses the source-only fixture to reproduce [the editor](
 | [pulse-deck](screens/pulse-deck.png) | Snes9x | `4cb7ba0a8f28bf087e574fbe0cb9390b05bbc729261c307efa27b13fc2e9bbcb` |
 | [pulse-jam](screens/pulse-jam.png) | Snes9x | `e2de1e3475e9df90ab3668764da308cbbcb3eb5dd30dcc7d537345ae9e335751` |
 | [pulse-glass-echo](audio/pulse-glass-echo.wav) | Snes9x | `47bf2fecc6f50afb6fe946171314d8702d91fbc1ce1cca46587e5364ebd9c8f5` |
-| [night-bus](screens/night-bus.png) | Snes9x | `a3be9de198a98c6ff1d4ec9fbfda5501dfadf1694c6b6e3473569f965674bbdc` |
+| [night-bus](screens/night-bus.png) | Snes9x | `60a7814b69a3cea353bd580073763463cabf364636e2158cd396676a4d7b7365` |
 | [afterimage-sessions](screens/afterimage-sessions.png) | Snes9x | `208122ce3854d0262e1a73830374e8363ca48d6925f21a9ef88edd0f5de1e60f` |
 | [last-waltz](screens/last-waltz.png) | Snes9x | `26e261b4d6d1ecd8c02620b1c02dc5c9b2de3aa92ee8ca0b785a41c852695a88` |
 | [ferry-chest](screens/ferry-chest.png) | Snes9x | `7748db2b12f689a8bf882766b26842c1fa6bcc7d56158f4f3f7ef6fb4b554f17` |
@@ -675,6 +676,16 @@ The terminal opens with an empty draft and FOG selected. L and R cycle through F
 Run `sequence --starter-pad --mapping fast` with the pinned checkpoint. The controller replay submits each seed, checks its token IDs and compares all five layers, the cache, 512 logits, first decoded piece and completed transcript with the host integer reference. Separate frame checks hold each shoulder, wrap in both directions, browse OWL while retaining FOG, and edit KEY to KEQ with B and A. The image shows frame 40 of that browsing script on Mesen-S. To reproduce it, point `TOKENS4SNES_SHOT_DIR` at a fresh directory before running the command.
 
 On the six-position stock FastROM, Start was supplied on zero-based input frame 65. Both emulator lineages matched T1/T2. FOG first showed "l" on field 2547, OWL showed "ily" on field 2020 and KEY showed "e" on field 2546. The same replay with `--mapping slow` matched T1/T2 on both cores and showed the first pieces on fields 3039, 2405 and 3038, respectively. These fields include one progress mark per prompt position. Both mappings completed the short continuations "lu", "ily and B" and "ear".
+
+### Story Terminal transcript
+
+![FOG WALL and the completed story fragment with the context meter full](previews/terminal-reply.png)
+
+With the pinned checkpoint and tokenizer, run `sequence --phrase-pad --mapping fast --count 48` on a machine with both cores. This is the final transcript before opening the inspector. Snes9x and Mesen-S matched the integer reference for the 10 prompt IDs including BOS, 39 continuation IDs, layer receipts, cache and logits (T1/T2). The last ID is a prediction from position 48. It does not occupy a 49th cache slot.
+
+The first generated piece is `ily`. The model continues the last L of the prompt as if it were the start of a name. Its story wanders away from the fog. This is the stock story model doing text completion. The planned assistant is a separate project.
+
+CI checks the captured pixels against the recorded text and context meter and compares the enlarged copy to the original. Repeating inference requires the local checkpoint.
 
 ### Eight-cell terminal editor
 

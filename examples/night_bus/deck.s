@@ -105,6 +105,12 @@ LOOP_FRAME=$1400
     inc a:FRAME
     sta a:EDGE
     stz a:DIRTY
+    ; Stop wins over a simultaneous record change.
+    bit #$0040
+    beq :+
+    lda #0
+    bra @send
+:
     bit #$0080
     beq @breaks
     lda #1
@@ -116,13 +122,8 @@ LOOP_FRAME=$1400
     bra @send
 @swing:
     bit #$4000
-    beq @stop
-    lda #3
-    bra @send
-@stop:
-    bit #$0040
     beq @sample
-    lda #0
+    lda #3
 @send:
     sta a:BRIEF
     stz a:QUEUED
@@ -203,12 +204,24 @@ LOOP_FRAME=$1400
     lda a:BRIEF
     beq @live
     lda a:EDGE+1
-    and #$0c
+    and #$0f
     beq @live
-    cmp #$0c
-    beq @live
+    ; Reject diagonals, including a second direction pressed later.
+    lda a:LAST_PAD+1
+    and #$0f
+    cmp #1
+    bne :+
+    lda #3
+    bra @toggle
+:
+    cmp #4
+    beq :+
+    cmp #8
+    bne @live
+:
     lsr
     lsr
+@toggle:
     cmp a:QUEUED
     bne @queue
     lda #0
@@ -225,7 +238,7 @@ LOOP_FRAME=$1400
     lda a:PART
     beq @hint
     clc
-    adc #6
+    adc #7
     bra @compare
 @hint:
     lsr
@@ -337,7 +350,7 @@ rti_stub: rti
 .byte "NIGHT-BUS-ART",0
 palette: .res 32
 backdrop: .res 2048
-labels: .res 13*32
+labels: .res 15*32
 lamp: .res 4
 tiles: .res TILE_BYTES
 .assert tiles + TILE_BYTES <= $ffc0, lderror, "night bus assets cross header"

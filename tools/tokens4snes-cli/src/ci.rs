@@ -115,6 +115,7 @@ const SNES9X: &[Scene] = &[
             ("--out-dir", "salt-air-break.wav"),
             ("--out-dir", "salt-air.wav"),
             ("--out-dir", "slipstream.wav"),
+            ("--out-dir", "slipstream-fill.wav"),
             ("--out-dir", "blue-hour.wav"),
         ],
     ),
@@ -378,7 +379,11 @@ mod tests {
             .unwrap()
             .0;
         let rows: Vec<_> = table.lines().skip(2).collect();
-        assert_eq!(rows.len(), SNES9X.len() + 3);
+        // Three Mesen-S routes plus one real checkpoint transcript. The
+        // transcript also has an offline pixel test in previews.
+        assert_eq!(rows.len(), SNES9X.len() + 3 + 1);
+        assert!(rows.iter().any(|row| row.starts_with(&row_prefix("terminal-reply"))
+            && row.contains("Snes9x (local checkpoint)")));
         for name in ["notices", "cape-orion", "cape-orion-ja"]
             .into_iter()
             .chain(SNES9X.iter().map(|scene| scene.0))
@@ -392,6 +397,7 @@ mod tests {
             .split("](docs/previews/")
             .skip(1)
             .filter(|link| !link.starts_with(')')); // The directory link has no filename.
+        assert_eq!(previews.clone().count(), 4);
         for link in readme.split("](docs/screens/").skip(1).chain(previews) {
             let (file, _) = link.split_once(')').unwrap();
             assert!(
@@ -496,6 +502,7 @@ mod tests {
             "station-shift.png",
             "terminal-inspector.png",
             "terminal-phrase.png",
+            "terminal-reply.png",
             "terminal-starters.png",
             "turtle-return-thought.png",
             "turtle-thought.png",

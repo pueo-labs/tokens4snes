@@ -8,48 +8,23 @@ Machine learning on a stock Super Nintendo, from games and a text terminal to sp
 
 Every model runs on the console's own 5A22 CPU in original 65816 assembly, on a plain LoROM cartridge with no added chip, and sound comes from native SPC700 code. The host tools that train, fit, pack and verify the models are Rust. Two independent emulators must match the Rust integer reference byte for byte before any result is claimed.
 
+**Story Terminal** · Type a prompt with the controller and watch the language model continue it on the SNES. This [recorded turn](docs/verification.md#story-terminal-transcript) starts with `FOG WALL`. Press Y after the turn to inspect all five layers.
+
+![Story Terminal showing the FOG WALL prompt, generated text about Fluffy and a box of cars, and a full context meter](docs/previews/terminal-reply.png)
+
 **Super Midnight Signal** · Read the watch log and piece together a radio mystery at Cape Orion.
 
 ![Night watch log at Cape Orion with a lighthouse beam and a clue about three pulses](docs/previews/cape-orion.png)
 
-**Text terminal** · Type a short prompt with the controller and watch the stock transformer continue it. Press X to change how it picks the next token. [See sample output](docs/verification.md#playable-terminal-decoding-settings)
+**Super TURTLE** · Follow two paths to a willow log. Dive under the roots, then decide which memory to keep for tomorrow.
 
-![Terminal editor with FOG entered and top-two sampling selected at temperature two](docs/previews/terminal-decoding.png)
+![A school of minnows beneath the willow roots in Super TURTLE](docs/previews/turtle-dive.png)
 
-**Voice Workshop** · Type a short phrase like SOUP MOO and hear the sound chip play its sounds.
+**Night Bus** · Take over the drums on the last ride to the sea. Tap Right to play a [one-bar fill on Slipstream](docs/audio/slipstream-fill.wav).
 
-![Voice Workshop showing a portrait in headphones, the draft SOUP and the speaking indicator](docs/previews/voice-workshop.png)
+![Night Bus playing Salt Air with eight voice lights, bar counter and live controls](docs/previews/night-bus.png)
 
-**Pulse Deck** · Edit a beat on the step sequencer and listen to a bass reply.
-
-![Pulse Deck showing the Night Ferry pattern, four percussion tracks and a queued answer](docs/previews/pulse-deck.png)
-
-<details>
-<summary>See five more games at 3x size</summary>
-
-**A Good Measure**
-
-![Matt, a bald red-bearded guitarist in glasses, plays for twelve neighbors under string lights with the chorus line lit gold](docs/previews/measure-yard.png)
-
-**Postcard Harbor**
-
-![A four-ink blue sailboat print drawn on the console from a typed caption](docs/previews/postcard-harbor.png)
-
-**Super Comet Dispatch**
-
-![Mode 7 orbital chart with three comet lanes and a ringed planet](docs/previews/comet-dispatch.png)
-
-**Super TURTLE**
-
-![Under the fallen willow: fish over the pond floor with the model-off authored view](docs/previews/turtle-dive.png)
-
-**Intermission Club**
-
-![The matinee stage at Acorn Hall with the crowd asking for an encore](docs/previews/intermission-matinee.png)
-
-</details>
-
-[Browse all enlarged screenshots](docs/previews/) · [Native captures and ROM hashes](docs/verification.md#playable-scene-captures)
+[Browse all enlarged screenshots](docs/previews/) · [Cartridge catalog](docs/games.md) · [Native captures and ROM hashes](docs/verification.md#playable-scene-captures)
 
 These emulator captures show the original 256 by 224 pixels at 3x size. The Rust `previews` check compares every enlarged pixel with the native capture.
 

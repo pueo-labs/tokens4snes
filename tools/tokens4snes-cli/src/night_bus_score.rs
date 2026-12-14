@@ -176,6 +176,13 @@ pub(super) fn bank() -> Result<Vec<u8>, String> {
     }
     // Quarter notes open into eighths and sixteenths. Leave a breath before the drop.
     bytes[0x260..0x270].copy_from_slice(&[5, 0, 0, 0, 5, 0, 6, 0, 6, 6, 7, 7, 7, 8, 8, 0]);
+    // One bar per record. Bit 0 kick, 1 snare, 2 closed hat.
+    // Salt Air breaks the four on the floor with a pair of pushed kicks.
+    bytes[0x270..0x280].copy_from_slice(&[1, 0, 4, 1, 2, 0, 5, 0, 1, 2, 4, 1, 2, 2, 6, 0]);
+    // Slipstream answers the backbeat with a displaced double snare.
+    bytes[0x280..0x290].copy_from_slice(&[5, 4, 0, 1, 6, 0, 2, 2, 4, 1, 5, 0, 2, 4, 1, 0]);
+    // Blue Hour leaves room around the swung pickup and ends in silence.
+    bytes[0x290..0x2a0].copy_from_slice(&[1, 0, 0, 4, 2, 0, 1, 4, 0, 1, 4, 0, 2, 2, 0, 0]);
     for id in 0..11 {
         let address = (bytes.len() + 512) as u16;
         let p = 0x200 + id * 4;
