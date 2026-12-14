@@ -8,8 +8,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-const USAGE: &str =
-    "usage: queue --dir PATH add -- <trainer verb and args> | list | cancel ID | run";
+mod preflight;
+use preflight::Requirements;
+
+const USAGE: &str = "usage: queue --dir PATH add [preflight flags] -- <trainer verb and args> | list [--requirements] | cancel ID | run\n\
+     preflight flags: --min-ram-mib N --min-commit-mib N --min-vram-mib N --gpu INDEX\n\
+     --require-server LOOPBACK:PORT or --require-idle-server LOOPBACK:PORT";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum State {
@@ -40,6 +44,7 @@ struct Job {
     added: u64,
     cwd: String,
     args: Vec<String>,
+    requirements: Requirements,
     state: State,
     result: String,
 }
@@ -129,9 +134,15 @@ fn replay(jobs: &mut Vec<Job>, row: &str) -> Result<(), String> {
         .ok_or("missing job ID")?
         .parse()
         .map_err(|_| "invalid job ID")?;
-    if *kind == "add" {
+    if matches!(*kind, "add" | "add-v2") {
         let [_, added, cwd, args @ ..] = fields else {
             return Err("invalid add row".into());
+        };
+        let (requirements, args) = if *kind == "add-v2" {
+            let (flags, args) = split_add(args).ok_or("missing preflight flag separator")?;
+            (Requirements::parse(flags.iter().copied())?, args)
+        } else {
+            (Requirements::default(), args)
         };
         let cwd = unescape(cwd);
         if id != jobs.len() + 1 || !Path::new(&cwd).is_absolute() || args.is_empty() {
@@ -142,6 +153,7 @@ fn replay(jobs: &mut Vec<Job>, row: &str) -> Result<(), String> {
             added: added.parse().map_err(|_| "invalid enqueue time")?,
             cwd,
             args: args.iter().map(|arg| unescape(arg)).collect(),
+            requirements,
             state: State::Pending,
             result: String::new(),
         });
@@ -201,17 +213,30 @@ fn approved(args: &[String]) -> bool {
     )
 }
 
-fn add(dir: &Path, cwd: &str, args: &[String]) -> Result<String, String> {
+fn split_add<T: AsRef<str>>(args: &[T]) -> Option<(&[T], &[T])> {
+    let separator = args.iter().position(|arg| arg.as_ref() == "--")?;
+    Some((&args[..separator], &args[separator + 1..]))
+}
+
+fn add(dir: &Path, cwd: &str, flags: &[String], args: &[String]) -> Result<String, String> {
     if !approved(args) {
         return Err("queue accepts registered local trainer jobs".into());
     }
+    Requirements::parse(flags.iter().map(String::as_str))?;
     let mut ledger = Ledger::open(dir)?;
     let id = ledger.jobs.len() + 1;
     let added = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|e| e.to_string())?
         .as_secs();
-    let mut row = format!("add\t{id}\t{added}\t{}", escape(cwd));
+    let kind = if flags.is_empty() { "add" } else { "add-v2" };
+    let mut row = format!("{kind}\t{id}\t{added}\t{}", escape(cwd));
+    if !flags.is_empty() {
+        for flag in flags {
+            write!(row, "\t{flag}").unwrap();
+        }
+        row.push_str("\t--");
+    }
     for arg in args {
         write!(row, "\t{}", escape(arg)).unwrap();
     }
@@ -231,11 +256,15 @@ pub fn run(args: &[String]) -> Result<String, String> {
     fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     let dir = fs::canonicalize(dir).map_err(|e| format!("resolve queue directory: {e}"))?;
     match (verb.as_str(), rest) {
-        ("add", [sep, job_args @ ..]) if sep == "--" => add(
-            &dir,
-            cwd.to_str().ok_or("working directory needs UTF-8")?,
-            job_args,
-        ),
+        ("add", args) => {
+            let (flags, job_args) = split_add(args).ok_or(USAGE)?;
+            add(
+                &dir,
+                cwd.to_str().ok_or("working directory needs UTF-8")?,
+                flags,
+                job_args,
+            )
+        }
         ("list", []) => {
             let ledger = Ledger::open(&dir)?;
             let mut out = String::from("id\tstate\tadded_epoch\tresult\tcwd\targv\n");
@@ -254,6 +283,23 @@ pub fn run(args: &[String]) -> Result<String, String> {
                     write!(out, "\t{}", escape(&arg)).unwrap();
                 }
                 out.push('\n');
+            }
+            Ok(out)
+        }
+        ("list", [flag]) if flag == "--requirements" => {
+            let ledger = Ledger::open(&dir)?;
+            let mut out = String::from(
+                "id\tstate\tmin_ram_mib\tmin_commit_mib\tmin_vram_mib\tgpu\tserver_state\tendpoint\n",
+            );
+            for job in ledger.jobs {
+                writeln!(
+                    out,
+                    "{}\t{}\t{}",
+                    job.id,
+                    job.state.name(),
+                    job.requirements
+                )
+                .unwrap();
             }
             Ok(out)
         }
@@ -324,10 +370,7 @@ fn drain(dir: &Path) -> Result<String, String> {
             State::Done | State::Failed => failed += 1,
             State::Running | State::Cancelled | State::Interrupted => {}
             State::Pending => {
-                return Err(format!(
-                    "job {id} could not claim the worker lock or start; see {}",
-                    path.display()
-                ));
+                return Err(format!("job {id} remains pending; see {}", path.display()));
             }
         }
     }
@@ -361,6 +404,9 @@ pub fn worker(args: &[String]) -> Result<String, String> {
         {
             return Err("worker job is no longer the oldest pending approved job".into());
         }
+        job.requirements
+            .check()
+            .map_err(|e| format!("job {id} preflight blocked: {e}"))?;
         let config = (job.cwd.clone(), job.args.clone());
         ledger.record(&format!("running\t{id}\tpid={}", std::process::id()))?;
         config

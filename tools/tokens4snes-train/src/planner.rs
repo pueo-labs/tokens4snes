@@ -12,6 +12,7 @@
 //!
 //! The sealed owner set (test/painter/held-out-prompts.txt) is never read.
 mod net;
+mod relations;
 mod wordnet;
 
 use net::{Extras, Feat, Head, IntNet, Net, Quant, Sample, TrainCfg, NO_GROUP};
@@ -1076,6 +1077,11 @@ fn concepts(o: &[f64], layout: Layout, kit: u8) -> Vec<u8> {
 
 /// Masked greedy decode: every output is legal by construction.
 pub(crate) fn decode(o: &[f64], layout: Layout) -> Plan {
+    decode_relations(o, layout, false).0
+}
+
+/// Decode matching plans that differ only in the resolution of relation conflicts.
+fn decode_relations(o: &[f64], layout: Layout, compare: bool) -> (Plan, Option<Plan>) {
     let a = layout.attr();
     let kit = argmax(&o[O_KIT..O_KIT + 3], 0b111);
     let mut ents: Vec<Ent> = concepts(o, layout, kit)
@@ -1120,25 +1126,54 @@ pub(crate) fn decode(o: &[f64], layout: Layout) -> Plan {
         best.push((rl[usize::from(r)] - rl[0], s, r, t));
     }
     best.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    for (_, s, r, t) in best {
+    let mut accepted = 0u8;
+    for &(_, s, r, t) in &best {
         let c = ents[s].concept;
         let chained = ents.iter().any(|e| e.rel != 0 && e.target == c) || ents.iter().any(|e| e.concept == t && e.rel != 0);
         if !chained {
             ents[s].rel = r;
             ents[s].target = t;
+            accepted |= 1 << s;
         }
     }
     let mut p = Plan { kit, gallery, time, ents };
-    if kit != ROOM {
-        for s in 0..p.ents.len() {
-            let e = p.ents[s];
-            let base = layout.base(s, e.concept) + a.near;
-            if e.rel == 0 && !sky(e.concept) && !p.is_target(e.concept) {
-                p.ents[s].near = argmax(&o[base..base + 2], 0b11) == 1;
+    let alt = compare.then(|| {
+        // This path receives integer Q24 logits. Widen each operand before
+        // subtracting to keep margin and subset comparisons exact.
+        let margins = best.iter().map(|&(_, s, r, t)| {
+            let logits = layout.base(s, p.ents[s].concept) + a.rel;
+            (o[logits + usize::from(r)] as i128 - o[logits] as i128, s, t)
+        });
+        let selected = relations::select(&p, margins, accepted);
+        let mut alt = p.clone();
+        for e in &mut alt.ents {
+            e.rel = 0;
+            e.target = NO_TARGET;
+        }
+        for &(_, s, r, t) in &best {
+            if selected & (1 << s) != 0 {
+                alt.ents[s].rel = r;
+                alt.ents[s].target = t;
             }
         }
+        set_near(&mut alt, o, layout);
+        alt
+    });
+    set_near(&mut p, o, layout);
+    (p, alt)
+}
+
+fn set_near(p: &mut Plan, o: &[f64], layout: Layout) {
+    if p.kit == ROOM {
+        return;
     }
-    p
+    for s in 0..p.ents.len() {
+        let e = p.ents[s];
+        if e.rel == 0 && !sky(e.concept) && !p.is_target(e.concept) {
+            let base = layout.base(s, e.concept) + layout.attr().near;
+            p.ents[s].near = argmax(&o[base..base + 2], 0b11) == 1;
+        }
+    }
 }
 
 // ------------------------------------------------------------ features
@@ -1498,6 +1533,10 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
         Some(x) => return Err(format!("--heads {x}: expected slots or concepts")),
     };
     let final_test = args.iter().any(|a| a == "--final-test");
+    let relation_study = args.iter().any(|a| a == "--relation-study");
+    if relation_study && final_test {
+        return Err("--relation-study is development-only and cannot run with --final-test".into());
+    }
     if threads > 16 {
         return Err("--threads is capped at 16 on this machine".into());
     }
@@ -1544,6 +1583,10 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
 
     let data = generate(plans, paraphrases, data_seed);
     let train_text: HashSet<&str> = data.train.iter().map(|e| e.text.as_str()).collect();
+    let relation_sets = [("dev", data.dev.as_slice()), ("dev-combo", data.dev_combo.as_slice())];
+    if relation_study {
+        relations::ensure_caption_isolation(&train_text, &relation_sets)?;
+    }
     let leaks = data.dev.iter().chain(&data.test).filter(|e| train_text.contains(e.text.as_str())).count();
     say(
         &mut report,
@@ -1644,6 +1687,12 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
     }
     let table = pl.table(&[("dev", &data.dev), ("dev-combo", &data.dev_combo)]);
     say(&mut report, format!("\nDev results (percent):\n{}\n{table}", Score::HEADER));
+    if relation_study {
+        say(
+            &mut report,
+            relations::study(&pl, &relation_sets),
+        );
+    }
     if final_test {
         let table = pl.table(&[("test", &data.test), ("test-combo", &data.test_combo)]);
         say(&mut report, format!("Test results, run once (percent):\n{}\n{table}", Score::HEADER));

@@ -122,7 +122,7 @@ fn dice(s: &str) -> Option<Call> {
     })
 }
 
-fn route(request: &str) -> Option<Call> {
+pub(super) fn route(request: &str) -> Option<Call> {
     if request.len() > 256 || !request.bytes().all(|x| (32..=126).contains(&x)) {
         return None;
     }

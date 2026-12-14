@@ -173,6 +173,23 @@ For intuition, divide the BOS frame count by 60 and then by four. That gives abo
 
 [All checkpoint digests and fine-tuning receipts](https://github.com/pueo-labs/tokens4snes/issues/142) · [Development tools and controls](https://github.com/pueo-labs/tokens4snes/issues/138) · [Reproduction commands](training-playbook.md)
 
+### Retaining chat during tool training
+
+On December 14, 2026, eight local CUDA runs started from the same 260,032-parameter stock chat checkpoint (seed 1, prompt weight 0.1). Each pair below varies only the fine-tuning seed, 138 then 139. Each run used 800 updates, 32 windows per batch, length 96, peak learning rate 0.001 and prompt weight 0.1. The primary set contains tool traces and no-call contrasts. The replay set draws ordinary training conversations from the corrected chat corpus. Both runs with zero replay reproduced the previous tool-only endpoints byte for byte.
+
+The table reports host integer results at the final update with legacy rounding and 11 fraction bits in each activation group. Chat reply loss uses 639 development conversations, 86,679 bytes and 55,644 targets. The parent scored 1.78925 bits per byte. Lower is better. The unfamiliar wording set has 30 calls and 30 no-call requests. Exact requires ordered arguments and the correct effect. The familiar wording check reuses 30 calls in two template forms and has no negatives. All are development checks.
+
+| Replay windows / 32 | Tool windows over 800 updates | Chat reply BPB | Exact calls / 30 | False calls / 30 | Familiar calls / 60 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 25,600 | 7.01736 / 7.00847 | 1 / 1 | 12 / 5 | 58 / 58 |
+| 8 | 19,200 | 1.92672 / 1.92762 | 2 / 1 | 3 / 4 | 58 / 58 |
+| 16 | 12,800 | 1.86795 / 1.86269 | 0 / 0 | 3 / 1 | 54 / 56 |
+| 24 | 6,400 | 1.83531 / 1.82805 | 0 / 0 | 3 / 0 | 1 / 0 |
+
+Eight replay windows retained the familiar calls and reduced the damage to chat loss. Increasing replay to 24 brought chat loss closest to the parent while losing almost all familiar calls. The best unfamiliar score was still 2 of 30. Keep the chat parent and use these mixtures as controls. A low loss alone does not demonstrate a useful answer. The same update count gives different amounts of tool practice and different target weights. Compare exposure-matched runs and a [number-copying control](tool-slots.md) before changing the assistant route. No sealed set was used.
+
+[Training recipe](training-playbook.md#retention-during-tool-training) · [Run evidence](https://github.com/pueo-labs/tokens4snes/issues/138)
+
 ### Earlier runs
 
 As of December 12, 2026. Bits per byte is the float dev score from `score` and lower is better. The chat runs below used the default all-token loss and a corpus from the first version of the export (document-hash split, the earlier English and Markdown rules). Corpora built after the export fixes will differ, so new runs do not compare with these rows to the last digit.
