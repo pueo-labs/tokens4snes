@@ -205,7 +205,7 @@ Image 24. A plays Early Return. B holds the kick for two more bars. Y plays [Gla
 
 Image 25. A guitarist writes a song in his notebook, then plays it for the neighbors in the backyard with the words on screen. Image 26 is the earlier cadence cartridge with a learned bass answer.
 
-**Controls:** image 25 plays by itself. X opens the idea card: Left and Right choose a word, A hands it over, B closes it, and Y switches to humming. When humming, Down, Left, Up and Right hum four notes, up to eight, and A hands the lick over. In the notebook, Select opens the songbook: Select steps through the last four songs and A plays one again. Start rests or wakes. Image 26, after a take with the notebook open: Y chooses FITTED, CONTOUR RULE or AUTHORED, Left leaves space and Right answers.
+**Controls:** image 25 plays by itself. X opens the idea card: Left and Right choose a word, A hands it over, B closes it, and Y switches to humming. When humming, Down, Left, Up and Right hum four notes, up to eight, and A hands the lick over. In the notebook, Select opens the songbook: Select steps through the last four songs, A plays one outside and X plays a studio tape. Press B to stop the tape or close the book. Start rests or wakes outside the tape deck. Image 26, after a take with the notebook open: Y chooses FITTED, CONTOUR RULE or AUTHORED, Left leaves space and Right answers.
 
 **Try this:** image 25: watch one whole song without touching the pad. Then hand him the word STARS, and later hum a lick that climbs. Does each song sound like a guitar song? Do the words fit the tune? Image 26: audition all three bass choices.
 

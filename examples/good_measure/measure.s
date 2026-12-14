@@ -104,6 +104,9 @@ MOUTH      = $a8           ; 1 while Matt sings a note
 SHOWN_MOUTH = $aa
 MOUTH_TIMER = $ac
 LAST_ONSETS = $ae
+TAPE_WAIT  = $b0
+TAPE_PHASE = $b2           ; 0 leader, 1 music, 2 tail
+TAPE_CARD  = 4
 COUNT_ALIAS = COUNT_IPL
 
 ; Work areas in low WRAM.
@@ -116,6 +119,7 @@ IDEA_DEG   = $0380
 IDEA_STEP  = $0388
 STAGE_LOG  = $0390         ; frame each page opened, 16 words
 BOOK       = $0400         ; four recipes
+DRAFT      = $04c0         ; notebook recipe while the deck borrows RECIPE
 SONG       = $0500
 PANEL      = $0800         ; map rows 19 to 27
 OAM        = $0a40
@@ -425,6 +429,12 @@ MOUTH_FRAMES = 9
 .proc room_index
     .a8
     .i16
+    lda z:CARD
+    cmp #TAPE_CARD
+    bne :+
+    ldx #12
+    rts
+:
     lda z:ROOM
     asl a
     clc
@@ -509,6 +519,11 @@ MOUTH_FRAMES = 9
 .proc logic
     .a8
     .i16
+    lda z:CARD
+    cmp #TAPE_CARD
+    bne :+
+    jmp tape_tick
+:
     rep #$20
     .a16
     lda z:PAD
@@ -1059,12 +1074,28 @@ MOUTH_FRAMES = 9
     rts
 :
     .a16
+    bit #$0040
+    beq :+
+    sep #$20
+    .a8
+    jmp tape_start
+:
+    .a16
     bit #$0080
     sep #$20
     .a8
     beq @wait
     stz z:CARD
     jsr band_stop
+    jsr recall_song
+    jmp take_outside
+@wait:
+    rts
+.endproc
+
+.proc recall_song
+    .a8
+    .i16
     jsr book_pick
     jsr book_slot
     ldy #0
@@ -1075,8 +1106,6 @@ MOUTH_FRAMES = 9
     iny
     cpy #RECIPE_BYTES
     bne @copy
-    jmp take_outside
-@wait:
     rts
 .endproc
 
@@ -1121,6 +1150,11 @@ MOUTH_FRAMES = 9
 
 .proc hand_pose
     .a8
+    lda z:CARD
+    cmp #TAPE_CARD
+    bne :+
+    rts
+:
     jsr mouth_pose
     lda z:HAND_TIMER
     beq :+
@@ -1437,6 +1471,7 @@ MOUTH_FRAMES = 9
 .include "band.inc"
 .include "writer.inc"
 .include "panel.inc"
+.include "tape.inc"
 
 rti_stub: rti
 .byte "TOKENS4SNES-MEASURE-SONGS",0

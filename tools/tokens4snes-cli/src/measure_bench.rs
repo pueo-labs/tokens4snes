@@ -19,6 +19,9 @@ const A: u16 = 1 << 8;
 const X: u16 = 1 << 9;
 const R: u16 = 1 << 11;
 
+#[path = "measure_tape.rs"]
+mod tape;
+
 const FIRST_SEED: u16 = 0xace1;
 /// Fields between observations of a route.
 const STRIDE: u32 = 6;
@@ -610,6 +613,7 @@ pub(super) fn run(repo: &Path, args: &[String], rom: &[u8], core: &Path) -> Resu
     let bench = Bench { core, rom, pages: pages.clone() };
     let songs = flag_path(args, "--songs");
     let first = song::write(FIRST_SEED, &Idea::Own);
+    report.push(tape::check(&bench, &first, &songs, flag_path(args, "--tape-capture"))?);
 
     // 1. Nobody touches the pad: he writes a song, plays it in the yard,
     // takes his applause and opens the notebook on the next one.

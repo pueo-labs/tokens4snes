@@ -203,6 +203,7 @@ const SNES9X: &[Scene] = &[
             ("--capture", "measure-studio.png"),
             ("--yard-capture", "measure-yard.png"),
             ("--rest-capture", "measure-rest.png"),
+            ("--tape-capture", "measure-tape.png"),
             ("--word-capture", "measure-idea-word.png"),
             ("--lick-capture", "measure-idea-lick.png"),
             ("--wav", "measure-session.wav"),

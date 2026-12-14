@@ -63,16 +63,23 @@ solo.
 
 | When | Controller action |
 | --- | --- |
-| Any time | Start rests or wakes him. Resting stops the band and dims the room. Waking starts a new song. |
-| Awake | R switches cozy mode. The panel says COZY ON  HE PLAYS WHEN READY or COZY OFF  HE ASKS FIRST for a few seconds. |
+| Outside the tape deck | Start rests or wakes him. Resting stops the band and dims the room. Waking starts a new song. |
+| Awake outside the tape deck | R switches cozy mode. The panel says COZY ON  HE PLAYS WHEN READY or COZY OFF  HE ASKS FIRST for a few seconds. |
 | Last notebook page | A takes the song outside. With cozy mode off the page waits for it. |
 | Writing or playing | X opens the idea card. Left and Right choose a topic word, A hands it over and B closes the card. Y switches to humming. |
 | Humming | Down, Left, Up and Right hum four notes of the scale, one per eighth note, up to eight. A hands it over. Y switches back to a word. |
-| In the notebook | Select opens the songbook. Select steps back through the last four songs, A plays one again outside and B closes it. |
+| In the notebook | Select opens the songbook. Select steps back through the last four songs, A plays one outside, X plays a studio tape and B closes the book. |
+| Studio tape | B stops and returns to the same songbook entry. Other buttons stay quiet until the take ends. |
 
 An idea handed over in the studio starts a new song at once. During a
 performance the band finishes first, the footer reads NEXT SONG   YOUR IDEA,
 and the next notebook starts from it.
+
+**Record a take**
+
+![Porch Light On cassette with the running bar counter](previews/measure-tape.png)
+
+Connect a recorder to the audio output, press Select in the notebook and choose a song. Start recording before pressing X. The cassette gives you 120 fields of lead-in, about two seconds at 60 Hz. The full concert score plays through the close studio mix. The bar number follows the SPC700. The picture stays still and there are no crowd or menu sounds. After the final chord the score includes two rest bars. The deck holds another 180 quiet fields before returning to the book. Your notebook draft stays put.
 
 **Your word**
 
@@ -193,6 +200,7 @@ Use the repository CLI and the path to a staged SNES libretro core.
 "$CLI" build --target good-measure --out build/good-measure.sfc
 "$CLI" console-bench --suite measure --core "$CORE" \
   --capture build/measure-studio.png --yard-capture build/measure-yard.png \
+  --tape-capture build/measure-tape.png \
   --rest-capture build/measure-rest.png --wav build/measure-session.wav \
   --word-capture build/measure-idea-word.png \
   --lick-capture build/measure-idea-lick.png \
@@ -202,10 +210,10 @@ Use the repository CLI and the path to a staged SNES libretro core.
 Choose fresh paths for captures and recordings. An existing file stops the export and keeps its previous contents.
 
 `--pages` writes every notebook page, both idea cards, a chorus and the
-applause for each route. `--songs` writes the three performances in full.
+applause for each route, plus the studio tape screen. `--songs` writes the three outdoor performances and `studio-tape.wav`, a dry take of PORCH LIGHT ON with its lead-in and three seconds after the last sample above 32 in either channel.
 
 The cartridge is a 256 KiB (2 Mbit) SlowROM LoROM with no SRAM:
-`c8512c0534f26f8cc68d6448e1c9db6de7d538a1c6a9b18f3bbefd7295367e08`.
+`de32a45ee69d74a8e1b882d10bb4470dfe5f812f90024428f8a1c5e1dc3feb29`.
 Code and text are in bank 0, the two halves of the sound bank in banks 1
 and 2, the songwriter's tables and words in bank 3, the 676 background tiles
 in bank 4, and the maps, palettes and the 160 crowd sprite tiles in bank 5.
@@ -233,18 +241,21 @@ The bench plays the real cartridge in the core. It checks:
   same listener must fail.
 - **Rest, wake and the songbook.** Rest must go quiet and dim. Wake must
   write the next song. The songbook must replay the first song.
+- **Studio tape.** Both the encore and tape must match the same 578-byte score. The bench checks the leader, bar counter, final chord, silence, peak, melody and still cassette artwork. It interrupts a second take with B and checks for quiet output and an intact draft.
 - **Cozy mode.** R must show COZY OFF  HE ASKS FIRST. The last page must
   then hold READY FOR THE CONCERT? for 700 fields without going outside,
   and A must take him to the yard holding the song's guitar.
 
 | Route | Song | Feel | Length | Pages | Melody heard | Peak |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
-| His idea | PORCH LIGHT ON | Steel string | 169.4 s (2:49) | 10 | 84% of 43 | 24664 |
+| His idea | PORCH LIGHT ON | Steel string | 169.4 s (2:49) | 10 | 84% of 43 | 24430 |
 | Word STARS | BIG DIPPER BLUES | Driven electric | 143.4 s (2:23) | 9 | 97% of 101 | 28801 |
-| Hummed lick | PUDDLE LIGHT | Clean electric | 149.4 s (2:29) | 9 | 91% of 47 | 25442 |
+| Hummed lick | PUDDLE LIGHT | Clean electric | 149.4 s (2:29) | 9 | 91% of 47 | 25438 |
+
+The studio tape of PORCH LIGHT ON had a 2.050 s lead-in and a peak of 24101 on Snes9x. The listener found 86% of 43 passing notes. Both playback routes used score SHA-256 `233d6f06fd6b13c612d29ec901fbc1ea137d2f660ed5d2951460c5ad8419df12`.
 
 The semitone-sharp control was heard on 7% of 43 of the same notes.
-Snes9x 1.63 passed every route on this revision. Mesen-S passed the same routes on the previous revision and has not been rerun on this one. The pictures and the
+The table reports Snes9x 1.63 results. The pictures and the
 recording come from Snes9x. The checks show that the notes, words and pages
 are the ones the rules wrote. Whether the songs are good is for a listener
 to decide; no listening study has been run yet (#41).
