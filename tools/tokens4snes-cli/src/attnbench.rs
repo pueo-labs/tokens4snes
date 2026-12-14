@@ -464,7 +464,7 @@ mod tests {
             query[65] = eq;
             let keys = [half - 1, half, half + 1, 1 - half, -half, -half - 1];
             let mut records = vec![0; 68 * keys.len()];
-            for (slot, k) in records.chunks_exact_mut(68).zip(keys) {
+            for (slot, k) in records.as_chunks_mut::<68>().0.iter_mut().zip(keys) {
                 slot[0] = k as u8;
                 slot[32] = 181;
                 slot[33] = ek;
