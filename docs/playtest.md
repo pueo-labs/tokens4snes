@@ -148,7 +148,7 @@ Images 14 to 16. You are the emcee in two rooms. Land the callback that this aud
 
 Images 17 to 19 have three volunteers: learned, attentive and distracted. Cue the volunteer, then swap the prop while they look away.
 
-**Controls:** D-pad Left and Right move your hand. A raises a silk on your side. Y rings the bell. B swaps the prop. Press a direction and an action together to move first and act on the new side. Select starts a new show. The opening line gives the rule: cue one side, then swap on the other while the volunteer looks away. The curtain call shows this show's result and the saved best show. Press A to revisit the trick with the most catches. Ties go to the later trick. A steps through the three reveals, B returns to the scores and Select starts over.
+**Controls:** D-pad Left and Right move your hand. A raises a silk on your side. Y rings the bell. B swaps the prop. Press a direction and an action together to move first and act on the new side. Select starts a new show. The opening line gives the rule: cue one side, then swap on the other while the volunteer looks away. The curtain call shows this show's result and the saved best show. Press A to revisit the trick with the most catches. Ties go to the later trick. On a trick with a catch, tap X to compare the last missed swap with the reveal. Watch the eyes and read which side you tried. Tap X again to go back. A steps through the three reveals, B returns to the scores and Select starts over.
 
 **Try this:** press B with no cue. Cue the side you are swapping and get caught. Cue the other side, then swap. Finish three acts, then compare the same cues on the other two volunteers without knowing which is which.
 

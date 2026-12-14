@@ -30,6 +30,8 @@ HIGHLIGHT = $6e
 FALLS = $70                   ; three words, indexed by twice the act
 SCENES = $76
 CUES = $7c
+CAUGHT_CUES = $82
+SHOW_CATCH = $88
 SAVE = $700000
 SAVE_STRIDE = 8
 SAVE_COMPLEMENT = 4
@@ -145,7 +147,7 @@ MAP = $0800
     bra @change
 @review:
     bit #$0080
-    beq @idle
+    beq @compare
     lda a:REPLAY
     bne @next
     lda a:HIGHLIGHT
@@ -158,6 +160,19 @@ MAP = $0800
     lda #2
 @change:
     sta a:REPLAY
+    stz a:SHOW_CATCH
+    bra @redraw
+@compare:
+    bit #$0040
+    beq @idle
+    ldx a:REPLAY
+    beq @idle
+    lda a:FALLS-2,x
+    beq @idle
+    lda a:SHOW_CATCH
+    eor #1
+    sta a:SHOW_CATCH
+@redraw:
     ; A replay replaces scenery and captions, but leaves ACT at curtain.
     lda #$ffff
     sta a:PAINTED_ACT
@@ -259,13 +274,17 @@ MAP = $0800
     lda a:WING
     cmp a:GAZE
     bne @reveal
+    lda a:ACT
+    asl
+    tax
+    lda a:TRICK
+    and #5
+    asl
+    sta a:CAUGHT_CUES,x
     lda a:MISSES
     cmp #$fffe
     beq :+
     inc a:MISSES
-    lda a:ACT
-    asl
-    tax
     inc a:FALLS,x
 :
     lda #2
@@ -313,6 +332,7 @@ MAP = $0800
 .proc fresh
     .a16
     stz a:REPLAY
+    stz a:SHOW_CATCH
     stz a:FALLS
     stz a:FALLS+2
     stz a:FALLS+4
@@ -442,6 +462,9 @@ MAP = $0800
     ldx a:REPLAY
     beq @current
     lda a:SCENES-2,x
+    ; A legal catch looks at the prop. A reveal looks away from it.
+    ; The frozen act is identical and only the low gaze bit changes.
+    eor a:SHOW_CATCH
     bra @pose
 @current:
     lda a:ACT
@@ -469,6 +492,18 @@ MAP = $0800
     cpx #2048
     bne @clear
     ldx #title
+    lda a:REPLAY
+    beq @title
+    tax
+    lda a:FALLS-2,x
+    ldx #title
+    cmp #0
+    beq @title
+    ldx #compare_hint
+    lda a:SHOW_CATCH
+    beq @title
+    ldx #return_hint
+@title:
     ldy #16*64+4
     jsr line
     lda a:REPLAY
@@ -567,6 +602,27 @@ MAP = $0800
     ldy #18*64+4
     jsr line
     ldx a:REPLAY
+    lda a:SHOW_CATCH
+    beq @success
+    lda a:CAUGHT_CUES-2,x
+    tax
+    lda cues,x
+    tax
+    ldy #20*64+4
+    jsr line
+    ldx a:REPLAY
+    lda a:SCENES-2,x
+    and #1
+    ldx #caught_right
+    cmp #0
+    beq :+
+    ldx #caught_left
+:
+    ldy #22*64+4
+    jsr line
+    ldx #caught_hand
+    bra @ending
+@success:
     lda a:CUES-2,x
     tax
     lda cues,x
@@ -587,6 +643,7 @@ MAP = $0800
     ldx a:REPLAY
     lda endings-2,x
     tax
+@ending:
     ldy #24*64+4
     jsr line
     ldx #review_hint
@@ -700,6 +757,11 @@ flubs: .word bird_flub,glove_flub,chair_flub
 endings: .word bird_end,glove_end,chair_end
 replay_hint: .asciiz "A REPLAY THE TRICKS"
 review_hint: .asciiz "A NEXT   B BACK   SELECT NEW"
+compare_hint: .asciiz "X SEE THE LAST CATCH"
+return_hint: .asciiz "X BACK TO THE REVEAL"
+caught_left: .asciiz "EYES LEFT   SWAP LEFT"
+caught_right: .asciiz "EYES RIGHT   SWAP RIGHT"
+caught_hand: .asciiz "THEY SAW YOUR HAND"
 silk_l: .asciiz "YOUR CUE   SILK ON THE LEFT"
 silk_r: .asciiz "YOUR CUE   SILK ON THE RIGHT"
 bell_l: .asciiz "YOUR CUE   BELL ON THE LEFT"

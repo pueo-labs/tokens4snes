@@ -412,6 +412,8 @@ The Vanishing Act also keeps the stage map resident. Replaying the same wing upl
 
 The stage also keeps the 2048-byte tilemap in WRAM between controller fields. Changing wings rewrites five tile words. A message change writes the new text and clears the rest of its 30-word caption area, so shorter messages erase their predecessors. Either edit previously rebuilt the entire shadow map and all its labels. A diagnostic seeds two untouched tile words after boot. Both survive the message and hand edits, then the next gaze change replaces them. The VRAM transfer sizes above are unchanged. Before and after this change, the curtain-call PNG matched byte for byte on each core and the eight interrupted-save checks passed.
 
+X alternates between the last caught swap and the successful reveal on the same trick. The cartridge keeps the cue for each catch in three temporary words. A catch looks at the prop and a reveal looks away, so the two poses differ in one gaze bit. The replay checks both wings, a held X, a clean act, advancing from a catch and the unchanged best record.
+
 At curtain call the stage suite now holds A to open the trick with the most catches, cycles through every successful cue and pose, checks that B restores the scores and resets from inside the replay. A spotless run opens on the finale and leaves the same clean battery record as a show without a replay. Each snapshot uses the gaze and cue saved at the successful swap, so replay never asks the volunteer to decide again.
 
 A second rehearsal sends one-field Right, bell, Left, reveal and encore inputs at boundaries 12, 24, 36, 48 and 60. The test reads all three caption rows on every completed field through five fields after each edge, and captures stereo PCM on the same run. Both cores first showed each complete change two fields after its input boundary (maximum and nearest-rank p95 both two across these five moves). Every sampled screen matched the old or new captions in full. The bell was active on both channels through the reveal and encore. These counts describe the emulator input and framebuffer callbacks on this route. Controller polling, television output and other games have separate timing.
@@ -458,7 +460,7 @@ The README features six of the captures below. Mesen-S supplies the two watch lo
 | [notices](screens/notices.png) | Mesen-S | `0ed17bd38a6063113b6b975004673395c948c5465bf83634cffb62af951a7a88` |
 | [postcard-harbor](screens/postcard-harbor.png) | Snes9x | `5c712666177383160efd2810ef4c6064678a86a81f7bf9a2eb4f99a7f27e4be1` |
 | [picture-pair](screens/picture-pair.png) | Snes9x | `058ca6ca6568063c8c2873819272758456554d75a8d4616f9548ea898514cc4a` |
-| [vanishing-act](screens/vanishing-act.png) | Snes9x | `f8bfcbdb300e0155722680d7cc93b9a00e4abb7843e0d8a6b108a9599db531e4` |
+| [vanishing-act](screens/vanishing-act.png) | Snes9x | `70decf20b21471e21c87d545a80e8c39f03cd647566f6611f73794a20bec2c4d` |
 | [intermission-matinee](screens/intermission-matinee.png) | Snes9x | `7e095c6ada518db3a6d98028d94a7bccf0f55b16fb957dfa2ba787200174935d` |
 | [turtle-dive](screens/turtle-dive.png) | Snes9x | `e888a480f6a4f2a264247ba88d65dc1d4030fa7b593cdf66b968635ec5d3d9fb` |
 | [comet-dispatch](screens/comet-dispatch.png) | Snes9x | `0b1ab728d3bb3e0597416d94e98a2a5010d8cf27cfaed30f1172927a97000647` |

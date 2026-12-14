@@ -626,19 +626,21 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
     let review = |f| match f {
         172..=186 | 192 | 204 | 216 | 240 => 1 << 8,
         228 => 1,
-        252 => 1 << 2,
+        250..=261 | 268 | 280 | 304 => 1 << 9,
+        292 => 1 << 8,
+        316 => 1 << 2,
         _ => play(f),
     };
     emu::drive_pad_checkpoints(
         &core,
         &rom,
         review,
-        &[188, 198, 210, 222, 234, 246, 258],
+        &[188, 198, 210, 222, 234, 246, 264, 274, 286, 298, 310, 322],
         0x82,
         |run| {
             let view = emu::crop_black(run.frame.as_ref().ok_or("missing replay frame")?);
             let (act, page) = (run.wram[0x40], run.wram[0x6c]);
-            if run.frames == 258 {
+            if run.frames == 322 {
                 if act != 0 || page != 0 || run.wram[0x70..0x76] != [0; 6] {
                     return Err("encore kept earlier catches".into());
                 }
@@ -647,8 +649,15 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
             if act != 3 || run.wram[0x4c] != 1 {
                 return Err("replay changed the score".into());
             }
+            let caught = matches!(run.frames, 264 | 286);
             let (index, cue, setup, payoff) = match run.frames {
-                198 => (
+                264 | 286 => (
+                    0,
+                    "YOUR CUE   SILK ON THE LEFT",
+                    "EYES LEFT   SWAP LEFT",
+                    "THEY SAW YOUR HAND",
+                ),
+                198 | 298 | 310 => (
                     1,
                     "YOUR CUE   SILK ON THE LEFT",
                     "A GLOVE FLEW TO THE BALCONY",
@@ -671,6 +680,13 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
             if usize::from(page) != 2 * (index + 1) {
                 return Err(format!("wrong replay at field {}", run.frames));
             }
+            scene_tiles::verify_caption(&view, 16, if caught {
+                "X BACK TO THE REVEAL"
+            } else if index == 0 {
+                "X SEE THE LAST CATCH"
+            } else {
+                "THE VANISHING ACT"
+            })?;
             for (row, line) in [
                 (20, cue),
                 (22, setup),
@@ -681,7 +697,8 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
             }
             for y in 0..128 {
                 for x in 0..256 {
-                    let ink = COLORS[pixel(x, y, index, 1 - index % 2) as usize];
+                    let gaze = if caught { index % 2 } else { 1 - index % 2 };
+                    let ink = COLORS[pixel(x, y, index, gaze) as usize];
                     for (plane, &channel) in view.rgb[y * 256 + x].iter().enumerate() {
                         let expected = (((ink >> (plane * 5)) & 31) * 255 / 31) as u8;
                         if expected.abs_diff(channel) > 8 {
@@ -717,6 +734,25 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
     if replay_save != expected {return Err("replay changed the clean battery record".into());}
     if save != expected {
         return Err("clean show failed to preserve previous record".into());
+    }
+    // Miss the glove on the right, then recover with a left silk. Tied
+    // catches should open on this later act. Compare without filing again.
+    let glove = emu::drive_battery(&core, &rom, 220, |f| match f {
+        0..=95 => play(f),
+        96 => (1 << 7) | (1 << 1),
+        108 => 1,
+        120 => (1 << 6) | (1 << 8),
+        132..=188 => play(f - 24),
+        196 => 1 << 8,
+        208 => 1 << 9,
+        _ => 0,
+    }, &mut save)?;
+    let caught = emu::crop_black(glove.frame.as_ref().ok_or("missing glove catch")?);
+    scene_tiles::verify_caption(&caught, 18, "THE LOST GLOVE   RIGHT TABLE")?;
+    scene_tiles::verify_caption(&caught, 20, "YOUR CUE   BELL ON THE RIGHT")?;
+    scene_tiles::verify_caption(&caught, 22, "EYES RIGHT   SWAP RIGHT")?;
+    if save != expected || glove.wram_prefix(0x50)?[0x4c] != 2 {
+        return Err("comparing the glove changed the score or best record".into());
     }
     let worse = emu::drive_battery(&core, &rom, 162, play, &mut save)?;
     if save != expected {
