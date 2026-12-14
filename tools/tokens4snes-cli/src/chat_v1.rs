@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 const CHECKPOINTS: &[&str] = &[
     "08b258323fdadbf72b13541a520121ff2fd6c785b5b42d1d60c6237bec6a2b5d",
     "1d304ace27c31a5d134dbde1baefa26cbb502c7b9197072fe0444a0c3ede41ae",
+    "c0466529e8d37fe09770116aa816cc68726df8537861782a82497ccfdb998d38",
 ];
 const DEFAULT_CHECKPOINT: &str = CHECKPOINTS[1];
 const DEFAULT_POSITIONS: u16 = 64;
@@ -153,6 +154,28 @@ mod tests {
             assert_eq!(expected_digest(Some(sha)).unwrap(), sha);
         }
         assert_eq!(expected_digest(None).unwrap(), DEFAULT_CHECKPOINT);
+    }
+
+    #[test]
+    fn missing_or_substituted_chat_model_never_falls_back_or_writes_a_rom() {
+        let scratch = Scratch::new("chat-reject").unwrap();
+        let repo = scratch.path();
+        std::fs::create_dir(repo.join("models")).unwrap();
+        std::fs::write(repo.join("models/stories260K.bin"), b"unrelated").unwrap();
+        std::fs::write(repo.join("models/tok512.bin"), b"tokenizer").unwrap();
+        let cmd = args(&["build", "--target", "chat"]);
+        let err = build(repo, &cmd).unwrap_err();
+        assert!(err.contains("chat-v1.bin"), "{err}");
+        assert!(!repo.join(DEFAULT_ROM).exists());
+        let wrong = b"wrong checkpoint";
+        std::fs::write(repo.join(DEFAULT_MODEL), wrong).unwrap();
+        let err = build(repo, &cmd).unwrap_err();
+        assert!(err.contains("model SHA-256 mismatch"), "{err}");
+        let mut with_digest = cmd;
+        with_digest.extend(["--model-sha256".to_owned(), sfc::sha256_hex(wrong)]);
+        let err = build(repo, &with_digest).unwrap_err();
+        assert!(err.contains("pinned scratch checkpoint"), "{err}");
+        assert!(!repo.join(DEFAULT_ROM).exists());
     }
 
     #[test]

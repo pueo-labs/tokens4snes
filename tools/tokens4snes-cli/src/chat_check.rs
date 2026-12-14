@@ -229,6 +229,48 @@ fn proof(w: &[u8], turn: &Turn, capacity: usize) -> Result<u16, String> {
     )
 }
 
+// first_position.inc increments SEQ_POS after the token and CRC stores,
+// before displaying the piece. Sample the counter at completed fields.
+// Boot WRAM can be uninitialized until the controller submits the draft.
+#[derive(Default)]
+struct Timeline {
+    initialized: bool,
+    positions: Vec<u32>,
+}
+
+impl Timeline {
+    fn observe(&mut self, frame: u32, ram: &[u8]) -> Result<(), String> {
+        let bytes = ram
+            .get(0x1f46..0x1f48)
+            .ok_or("missing chat position counter")?;
+        let pos = usize::from(u16::from_le_bytes([bytes[0], bytes[1]]));
+        if !self.initialized {
+            self.initialized = pos == 0;
+            return Ok(());
+        }
+        if pos == self.positions.len() {
+            return Ok(());
+        }
+        if pos != self.positions.len() + 1
+            || pos > 256
+            || self.positions.last().is_some_and(|&prev| frame <= prev)
+        {
+            return Err(format!(
+                "nonsequential chat position {pos} at field {frame}"
+            ));
+        }
+        self.positions.push(frame);
+        Ok(())
+    }
+
+    fn decisions(&self, prompt: usize, total: usize) -> Result<&[u32], String> {
+        if prompt == 0 || prompt > total || self.positions.len() != total {
+            return Err("incomplete chat position timeline".into());
+        }
+        Ok(&self.positions[prompt - 1..])
+    }
+}
+
 fn compare(
     core: &Path,
     rom: &[u8],
@@ -237,21 +279,30 @@ fn compare(
     capture: Option<&Path>,
 ) -> Result<String, String> {
     let keys = script(&turn.request, capacity as u16)?;
-    let run = emu::drive_pad(
+    let mut trace = Timeline::default();
+    let submit = 12 * keys.len() as u32;
+    let run = emu::drive_observed_until(
         core,
         rom,
-        Some((0x10, 1)),
+        (0x10, 1),
         3000 * capacity as u32 + 180 + keys.len() as u32 * 12,
         |f| key_at(&keys, f),
+        &mut |frame, ram| {
+            if frame > submit {
+                trace.observe(frame, ram)?;
+            }
+            Ok(())
+        },
     )?;
     let crc = proof(&run.wram, turn, capacity)?;
     let frame = run.frame.as_ref().ok_or("missing chat output frame")?;
     emu::chat_picture(frame, &turn.request, &turn.text, turn.ids.len(), capacity)?;
+    let fields = trace.decisions(turn.prompt.len(), turn.ids.len())?;
     if let Some(path) = capture {
         crate::rombuild::publish_file(path, &emu::encode_png(&emu::crop_black(frame))?, false)?;
     }
     Ok(format!(
-        "T1/T2 chat parity on {}. ROM {}. {}/{} positions, {} frames from reset. Prompt IDs {:?}, decisions {:?}, stop {}, CRC {crc:04X}. {} KV bytes, all 512 final logits, {} layer CRCs and transcript pixels matched. Text {:?}.",
+        "T1/T2 chat parity on {}. ROM {}. {}/{} positions, {} frames from reset. Prompt IDs {:?}, decisions {:?}, stop {}, CRC {crc:04X}. {} KV bytes, all 512 final logits, {} layer CRCs and transcript pixels matched. Decision fields from reset {fields:?}. Text {:?}.",
         core.display(),
         sfc::sha256_hex(rom),
         turn.ids.len(),
@@ -424,6 +475,31 @@ mod tests {
         ] {
             assert_eq!(key_at(&starter, t), value);
         }
+    }
+
+    #[test]
+    fn timeline_excludes_prefill_and_rejects_missing_or_nonmonotonic_samples() {
+        let mut trace = Timeline::default();
+        let mut w = vec![0xff; 0x1f48];
+        assert!(trace.observe(1, &[]).is_err());
+        trace.observe(2, &w).unwrap();
+        let mut observe = |frame, pos: u16| {
+            w[0x1f46..].copy_from_slice(&pos.to_le_bytes());
+            trace.observe(frame, &w)
+        };
+        observe(3, 0).unwrap();
+        observe(100, 1).unwrap();
+        observe(101, 1).unwrap();
+        assert!(observe(105, 3).is_err());
+        observe(150, 2).unwrap();
+        assert!(observe(150, 3).is_err());
+        assert!(observe(155, 0).is_err());
+        observe(210, 3).unwrap();
+        assert_eq!(trace.decisions(2, 3).unwrap(), &[150, 210]);
+        assert_eq!(trace.decisions(3, 3).unwrap(), &[210]);
+        assert!(trace.decisions(0, 3).is_err());
+        assert!(trace.decisions(4, 3).is_err());
+        assert!(trace.decisions(1, 4).is_err());
     }
 
     #[test]

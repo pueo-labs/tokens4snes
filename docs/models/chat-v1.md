@@ -43,6 +43,7 @@ The selection rule was fixed before training. Use only the final step. Minimize 
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | A | 0.3 | 1 | 100,872,081 | 1.64094 | 1.65664 | 1 | 11 | 1 | 9 |
 | B | 0.3 | 2 | 100,863,548 | 1.61176 | 1.62425 | 3 | 10 | 1 | 10 |
+| C | 0.1 | 1 | 100,872,081 | 1.63174 | 1.65062 | 1 | 11 | 1 | 9 |
 
 The [older 260K fine-tunes](assistant.md#prompt-weight-experiment) reached 1.77988 at best on this integer metric. The recipes and training budgets differ. Better average next-token prediction alone says little about following instructions. The 26-case screen uses 256 positions and up to 120 generated IDs. The separate [controller panel](../../test/assist/chat-pad.tsv) uses 64 positions for the entire turn. It has five questions each on facts, words, arithmetic and social exchanges. A complete response starts with `Bot: `, has printable nonblank content and reaches LF or EOS. A hit also needs one listed whole word in the body. A wrong answer can still contain that word.
 
@@ -52,6 +53,7 @@ The [older 260K fine-tunes](assistant.md#prompt-weight-experiment) reached 1.779
 | --- | --- | --- |
 | A | `08b258323fdadbf72b13541a520121ff2fd6c785b5b42d1d60c6237bec6a2b5d` | `96538ddf58cc5c2e81cc9ab339a7322a7fa8ebc9aeff5a5a1965e46571ae365b` |
 | B | `1d304ace27c31a5d134dbde1baefa26cbb502c7b9197072fe0444a0c3ede41ae` | `46a4e6f02d2cd4d80532d863383fbc239e5c68d48ca6602c7fce9cf5779c787f` |
+| C | `c0466529e8d37fe09770116aa816cc68726df8537861782a82497ccfdb998d38` | `f58bee1715b5273000f0c7f8cd75222b536774d43707d2ae9e12ca29ad6441d6` |
 
 For a specific replay set `$model` to its local `step0002270.bin` and `$sha` to the matching checkpoint digest. The three chat commands accept only listed digests and verify the bytes. Set `$core` to the Snes9x libretro library and repeat with Mesen-S. Use a fresh path for each optional capture.
 
@@ -77,5 +79,24 @@ T1/T2 parity passed on Snes9x and Mesen-S for these FastROM turns. Counts are em
 | A | Plants | 46 | LF | F0AB | 39,013 | 39,013 |
 | B | HEY | 58 | EOS | 886A | 53,442 | 53,442 |
 | B | Plants | 64 | Limit | 7FC2 | 60,834 | 60,837 |
+| C | HEY | 46 | EOS | 8E1C | 38,181 | 38,182 |
+| C | Plants | 64 | Limit | 2C10 | 60,075 | 60,078 |
 
-The [README capture](../screens/chat-v1.png) uses A, Snes9x and `--request HEY`. T1/T2 matched on both cores. Its nine prompt IDs produced 21 decisions including EOS. At approximately 60 frames per second, 21,033 frames amount to about 5 minutes 51 seconds for the whole greeting. This is a turn time, including prefill. Candidate B had lower development loss and a worse greeting, ending with "Anything I'm an AI, so I can't help you with?"
+### Where the wait goes
+
+The [README capture](../screens/chat-v1.png) uses A, Snes9x and `--request HEY`. With T1/T2 parity on both cores, its nine prompt IDs produced 21 decisions including EOS. The harness samples the completed position counter at $7e1f46 after each emulated field. The 65816 increments it after storing the ID and CRC, before drawing the piece. The last prompt position produces the first decision. Subtracting successive decision fields measures the next decode step, including the display work between them.
+
+| A, HEY, FastROM, T1/T2 matched on both cores | Emulated fields | Approximate time at 60 Hz |
+| --- | ---: | ---: |
+| Reset through first decision, including controller entry | 4,830 | 80.5 s |
+| Next 19 visible IDs, excluding EOS | 20,058 minus 4,830 | 13.36 s per ID on average |
+| Shortest and longest of those gaps | 670 to 938 | 11.17 to 15.63 s |
+| Whole turn through the final screen | 21,033 | 5 min 51 s |
+
+One intermediate decision differed by a field across the cores. Their first and last visible decision fields agreed. The average is specific to this prompt and length. Candidate B had lower development loss and a worse greeting, ending with "Anything I'm an AI, so I can't help you with?"
+
+### Does a longer turn help?
+
+With `chat-eval --count 128` on the host integer reference, A completed 20 of 20 replies, up from 11 at 64 positions. Its only keyword hit at either budget was the greeting. For example, WHAT PLANET DO WE LIVE ON ran to the limit at 64. The 128-position cartridge reached LF at position 66, after adding punctuation to an unrelated question about temperature.
+
+That extended turn matched T1/T2 on Snes9x and Mesen-S with CRC `2B85`. The FastROM image SHA-256 was `c4bb977726f53cd4a50583fb296800c5c970199b3bfb79df22b89d5248bf535d`. Reproduce it with candidate A and `chat-check --count 128 --request "WHAT PLANET DO WE LIVE ON"` plus the checkpoint and core arguments above. Longer output alone did not solve the task.
