@@ -1,0 +1,53 @@
+# What happens when the controller is down?
+
+`watch-check` boots one of two existing cartridges and holds every button released for an exact number of libretro fields. The Rust harness reads work RAM and stereo output. Neither cartridge receives an extra instruction or depends on the host for game logic. Both are **model-off controls** for [the playtest plan](delivery-plan.md#what-counts-as-progress). The songwriter uses authored rules. A player can already walk, dive and call in the pond. This test deliberately leaves those controls alone.
+
+## Reproduce
+
+Build the CLI from the repository root with the usual assembler on the path. Use the [same cores as the other replays](verification.md). Each command starts from a fresh emulator session without importing a save. For A Good Measure the cartridge selects its usual cozy mode and starting seed `$ace1`. The default power-on setting is `zero`. To test noisy memory, put `--power-on random:1` before the verb.
+
+```sh
+cargo build --locked --release --manifest-path tools/tokens4snes-cli/Cargo.toml
+cli="${CARGO_TARGET_DIR:-tools/tokens4snes-cli/target}/release/tokens4snes-cli"
+for core in /usr/lib/libretro/snes9x_libretro.so /usr/lib/libretro/mesen-s_libretro.so
+do
+    "$cli" watch-check --target turtle --fields 900 --core "$core"
+    "$cli" watch-check --target good-measure --fields 16000 --core "$core"
+done
+```
+
+Those are the two CI lengths. For continuous local runs use 72,200 fields for the pond and 433,000 for the songwriter. Choose 600 through 20,000,000 fields. Emulated duration is fields divided by the reported core rate. At 60.098812 Hz a 72-hour trial needs at least 15,577,613 fields. Round up from the actual rate and check the printed duration. The separate host timer covers emulator execution including setup and observation. It excludes assembling the ROM. Neither duration measures inference speed.
+
+## First observations
+
+[Revision f1f1424](https://github.com/pueo-labs/tokens4snes/commit/f1f1424), fresh boot, header country byte 1, 60.098812 fields per second, stereo at 32,040 Hz. These are continuous emulator observations. See [the playtest issue](https://github.com/pueo-labs/tokens4snes/issues/19) for follow-up runs. Physical hardware, listening judgments and learned variants remain open.
+
+| Cart and core | Fields | Emulated seconds | Game ticks after warmup | Wraps | Changes | Longest quiet interval |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TURTLE, Snes9x | 72,200 | 1,201.355 | 71,900 | 1 | 0 | 1,201.352 s |
+| TURTLE, Mesen-S | 72,200 | 1,201.355 | 71,900 | 1 | 0 | 1,201.353 s |
+| A Good Measure, Snes9x and Mesen-S | 16,000 | 266.228 | 15,688 | 0 | 88 | 19.171 s |
+| A Good Measure, Snes9x | 433,000 | 7,204.801 | 432,480 | 6 | 2,624 | 20.033 s |
+
+The pond stayed at its opening location and produced zero-valued PCM throughout. Both cores produced the same event digest. This gives [the pond encounter](https://github.com/pueo-labs/tokens4snes/issues/207) a concrete baseline. Keep a route where the player can simply rest, but test whether a returning player can spot a change and follow its cause.
+
+On the shorter run both cores returned to the notebook after the first concert and started the second. Over two emulated hours on Snes9x the songwriter started **37** performances, entered applause **36** times and returned to the notebook **36** times. The final performance was still underway. No compiled score was identical to a previous one in this run. The longest gap between tracked changes was 492 fields. Listen to the longest quiet passage before deciding whether it is a welcome rest. Lyrics, phrasing and the listener's impression can repeat even when the compiled bytes differ.
+
+| Item | SHA-256 |
+| --- | --- |
+| TURTLE ROM | `9a38437ea877b970ef480af66299d113a879445a9c342fe4ce55f930b5d6858a` |
+| A Good Measure ROM | `de32a45ee69d74a8e1b882d10bb4470dfe5f812f90024428f8a1c5e1dc3feb29` |
+| Snes9x core | `29d3df5ab3f5d26b4ac1feff67e5b8b5b2cd0ec3b8bb8cf38c34ba65b99daec7` |
+| Mesen-S core | `8083168bc455a689bee89f0a329e8d91d82e6649583791a6c69de282b19fb397` |
+| Pond event sequence, both runs | `cbb032642036ec7043fa4529f06c9c9d8b12fa70ea6799a19ca8321a808d86fa` |
+| Songwriter event sequence, 16,000 fields, both cores | `1e50fdbf8f68462879c945fa110136666b38b18d169698f8b0322d286e45e616` |
+| Songwriter event sequence, 433,000 fields, Snes9x | `c4fd1bc19b3fd2ecec4d507219806edf83697962aca83ffb326a705210b1dcc0` |
+
+## Reading the checks
+
+- **Time.** Collect audio from the first field. Begin observing game state at field 300 after boot. Sum wrapping 16-bit clock differences in a 64-bit counter. Reject jumps over two ticks per field, 120 consecutive fields without a tick and total drift above 5 percent after warmup. These are regression limits for these two ROMs.
+- **Pond.** Hash the opening position, shore, day and dive status and each subsequent change. No change or sound is required in this edition. A running clock alone cannot increment the event count.
+- **Concert.** Track notebook pages, yard bars and applause. Require the band and cozy mode, page progress and audible output after warmup. Reject over 1,200 fields without a mode, page or bar change. Each completed yard performance needs at least 8,000 stereo pairs above the quiet threshold. At 16,000 fields or longer also require a complete notebook, yard, applause and notebook cycle.
+- **Recurrence.** The SHA-256 stream takes four little-endian 16-bit values per state, including the initial state. The concert uses mode, page or bar (zero for applause), zero, zero. On yard entry append the SHA-256 of the compiled song image. Compare that key with the previous 64 performances. Sequence equality omits timing, pixel output and PCM. The longest gap includes the final stretch.
+- **Audio.** Drain the sample buffer every field, reject missing or capped audio and require total PCM duration within 1 percent plus 0.1 seconds of the emulated duration. Quiet means both absolute channel values are at most 32. Count pairs at or above 32,767 on either channel as near rail. Quiet or near-rail counts flag passages for review. Neither establishes a mixing defect.
+- **Limits.** Keep a fixed history and counters. Skip host framebuffer copies on this path. Use the existing `console-bench` routes for synchronized pictures, controller input, full song comparison and audio excerpts. This first check has no timed visitor, injected power cut or automatic judgment of musical similarity.

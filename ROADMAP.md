@@ -4,6 +4,10 @@ Tokens4SNES runs machine-learning models on a stock Super Nintendo: original 658
 
 The evidence and decision history for Waves 1 to 11 is in [docs/roadmap-history.md](docs/roadmap-history.md). Each `Tokens4NES` feature and its SNES counterpart is in [docs/feature-parity.md](docs/feature-parity.md). Model roster and order: [docs/models/README.md](docs/models/README.md). The plan for every model type at both cartridge sizes: [docs/models/model-program.md](docs/models/model-program.md).
 
+## What to work on next
+
+The [issue-by-issue delivery plan](docs/delivery-plan.md) maps the 121 open issues reviewed on 2026-12-14 to Waves 12 through 20. Start with one return visit in TURTLE, one strategic rematch in Comet Dispatch and one complete two-thread task in T4S Chat. Use the [released-pad checks](docs/watch-check.md) on the pond and A Good Measure as controls. In parallel, protect the training inputs and queue, then measure one complete native recurrent token before settling the model sizes.
+
 ## Where things stand
 
 | Area | State | Evidence |
@@ -80,7 +84,7 @@ These increments fit inside Waves 12 to 20. They let the kit, instruments and ga
 | --- | --- | --- |
 | 12A. Reproducible gallery (#100, #98) | Run the [twenty-two capture routes](docs/verification.md#playable-scene-captures) locally and in CI. The shared kernel jobs now check their coverage table. Extend the same checks to the remaining receipts and checkpoint provenance. | A changed ROM with an unchanged PNG fails. A changed file reports the first differing byte. Keep model-dependent replays local. |
 | 12B. Controller and boot baseline (#101, #102, #103) | Find the first committed ID in the terminal on each core. Replay B one field earlier, on that field and one later. Repeat in both live story carts, Action Desk and Ferry Post. Record reset to first visible and first controllable fields separately. | Draft, transcript and saved IDs agree at each boundary. Hold through transitions and reverse chord order. Corrupt a bank before considering a faster boot check. |
-| 13A. Compute and memory (#87, #45, #94, #96) | Start with a three-weight lookup row, then measure the four-weight row at the same dimensions. Include table setup, tail, signed bounds and low WRAM use, with the stock path as a control. Test recurrent updates separately. | T0 on both cores and an independent bus accounting. Use both lookup receipts for the storage decision (#133) before committing to a model shape. Keep rounding changes separate with T1, T2 and T3 receipts. |
+| 13A. Compute and memory (#87, #45, #94, #96) | Extend the [measured rows and table builds](docs/verification.md#native-ternary-projections) to slow-bank reads and a complete recurrent token. Include setup, tails, live WRAM, display, audio and cancellation. Compare to the stock control. | T0 on both cores and an independent bus accounting. Use both lookup receipts and the expert proxy for the storage decision (#133) before committing to a model shape. Keep rounding changes separate with T1, T2 and T3 receipts. |
 | 13B. Loader and boards (#104, #105, #16) | Agree on package fields with the trainer. Exercise synthetic packages first. Check offsets, lengths, bank crossings, hashes, SRAM and map mode before building. | Reject truncated, oversized and wrong-family fixtures. Replay a legal one per family on both cores. Check ExHiROM up to 6 MiB and retain the 4 MiB HiROM fallback under [D24](docs/decisions.md#d24-exhirom-up-to-6-mib-is-a-period-board). |
 | 14 to 16. Creative tools (#44, #82, #99, #43) | Start with a Postcard Harbor recipe that a PC reader can reconstruct. Then cover speech timing and a kept song arrangement with the same save discipline where applicable. | Interrupt every store. Recover the old or new complete recipe. Compare rebuilt pixels or note events. Keep recorded audio comparisons separate from blind listening. |
 | 17 to 19. Games and maker (#55, #19, #20, #97, #26) | Give the maker one reusable cancel and resume route. Port it to an edited village and a second genre. [Rune](docs/rune.md) follows prompt positions and postcard edits. Measure his cost and test a layer indicator in the terminal. | An edited scene survives cancellation and reload. Check opponent legality, clue truth and player control with inference off. Compare IDs, NMI peak and controller response with the indicator on and off. |
@@ -106,7 +110,7 @@ After each increment, check both GitHub workflows on the resulting main commit. 
 
 ## Waves
 
-Waves run in order. A later wave can start its host-only parts early, but nothing lands on the cartridge before its prerequisites.
+Waves describe release gates. Run host experiments and playtest existing cartridges early. Land new cartridge capabilities once their prerequisites pass.
 
 ### Wave 12: release 0.2 and a trustworthy baseline (now)
 - A Good Measure playtest pass: Matt, the guitar rack and cozy mode (#106), then a listening pass (#41, #42).
