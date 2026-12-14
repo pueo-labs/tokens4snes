@@ -112,6 +112,14 @@ The shared R follows the residual through this token's remaining layers. Subsequ
 
 See the [assistant calibration](models/assistant.md#integer-calibration) for measured development examples. The legacy control on the stock checkpoint checks each logit and each new KV byte against the stock Rust reference for eight steps. The stock T3 and 300-story fixture remain separate checks.
 
+### Text-only escape study
+
+The [tokenizer study](models/tokenizer-study.md#reversible-fallback-study) compares two possible interpretations of fallback IDs 3 through 258 **after** pinned BPE. Keep 0 through 2 and 259 through 511 unchanged. In the direct layout set b to the original fallback byte. In the swap layout exchange the 29 bytes 00 through 1F except 09, 0A and 0D with E0 through FC in ascending order, leaving all other bytes unchanged. This permutation is an involution.
+
+For b below 192 emit `3+b`. Otherwise emit 195 followed by `131+(b-192)`. Direct fallback codes are 3 through 194 and payloads are 131 through 194. No one-ID code starts with 195. A pending escape accepts only those 64 payloads. Undo the permutation after decoding. All 256 bytes have distinct prefix-free codewords and the 63 IDs from 196 through 258 remain outside text. Reject standalone controls, missing payloads and invalid IDs in the text decoder.
+
+The length of an N-ID document increases by exactly the number of fallback bytes whose permuted value is 192 or greater. The worst case is 2N, or 510 IDs for a 256-ID window with unchanged BOS and EOS. Report how many complete documents cross the 256-ID boundary. Never cut an escape pair. This experiment leaves on-cartridge IDs, masks and model weights unchanged.
+
 ## 3. RAM budget
 
 Per position the KV cache holds K and V for every layer, 32 bytes each (4 KV heads x head size 8), int8: 2 x 32 x 5 = 320 bytes ([derived]). `Tokens4NES` budgets 340 bytes per position ([source] [Tokens4NES ROADMAP](https://github.com/pueo-labs/Tokens4NES/blob/main/ROADMAP.md)); this repo plans with 340 until its own layout fixes the number. The two figures bracket the answer, so both are shown.
