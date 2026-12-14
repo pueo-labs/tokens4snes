@@ -1138,7 +1138,13 @@ fn decode_relations(o: &[f64], layout: Layout, compare: bool) -> (Plan, Option<P
     }
     let mut p = Plan { kit, gallery, time, ents };
     let alt = compare.then(|| {
-        let selected = relations::select(&p, &best, accepted);
+        // This path receives integer Q24 logits. Widen each operand before
+        // subtracting to keep margin and subset comparisons exact.
+        let margins = best.iter().map(|&(_, s, r, t)| {
+            let logits = layout.base(s, p.ents[s].concept) + a.rel;
+            (o[logits + usize::from(r)] as i128 - o[logits] as i128, s, t)
+        });
+        let selected = relations::select(&p, margins, accepted);
         let mut alt = p.clone();
         for e in &mut alt.ents {
             e.rel = 0;
@@ -1577,6 +1583,10 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
 
     let data = generate(plans, paraphrases, data_seed);
     let train_text: HashSet<&str> = data.train.iter().map(|e| e.text.as_str()).collect();
+    let relation_sets = [("dev", data.dev.as_slice()), ("dev-combo", data.dev_combo.as_slice())];
+    if relation_study {
+        relations::ensure_caption_isolation(&train_text, &relation_sets)?;
+    }
     let leaks = data.dev.iter().chain(&data.test).filter(|e| train_text.contains(e.text.as_str())).count();
     say(
         &mut report,
@@ -1680,7 +1690,7 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
     if relation_study {
         say(
             &mut report,
-            relations::study(&pl, &[("dev", &data.dev), ("dev-combo", &data.dev_combo)]),
+            relations::study(&pl, &relation_sets),
         );
     }
     if final_test {

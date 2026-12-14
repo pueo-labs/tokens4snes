@@ -1,6 +1,7 @@
 //! Development-only scoring and an exact search over predicted relation conflicts.
 
 use super::{Example, Plan, Planners, Style, canonical, decode_relations, keyword_parse, legal};
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 type Edge = (u8, u8, u8);
@@ -8,23 +9,26 @@ type Edge = (u8, u8, u8);
 /// Keep each source's existing preferred edge. In any legal subset, the
 /// concepts used as targets cannot also emit edges. For a fixed target set,
 /// keep all positive-margin edges from outside the set into it.
-pub(super) fn select(plan: &Plan, edges: &[(f64, usize, u8, u8)], baseline: u8) -> u8 {
+pub(super) fn select(
+    plan: &Plan,
+    edges: impl Iterator<Item = (i128, usize, u8)>,
+    baseline: u8,
+) -> u8 {
     let edges: Vec<_> = edges
-        .iter()
-        .map(|&(margin, source, _, target)| {
+        .map(|(margin, source, target)| {
             let destination = plan.ents.iter().position(|e| e.concept == target).unwrap();
             (margin, 1u8 << source, 1u8 << destination)
         })
         .collect();
     let mut best = baseline;
-    let mut best_score: f64 = edges
+    let mut best_score: i128 = edges
         .iter()
         .filter(|&&(_, from, _)| baseline & from != 0)
         .map(|&(margin, _, _)| margin)
         .sum();
     for targets in 0..(1u8 << plan.ents.len()) {
         let mut chosen = 0;
-        let mut score = 0.0;
+        let mut score = 0;
         for &(margin, from, to) in &edges {
             if targets & from == 0 && targets & to != 0 {
                 chosen |= from;
@@ -37,6 +41,30 @@ pub(super) fn select(plan: &Plan, edges: &[(f64, usize, u8, u8)], baseline: u8) 
         }
     }
     best
+}
+
+pub(super) fn ensure_caption_isolation(
+    train_text: &HashSet<&str>,
+    sets: &[(&str, &[Example])],
+) -> Result<(), String> {
+    let mut overlap = Vec::new();
+    for (name, examples) in sets {
+        let count = examples
+            .iter()
+            .filter(|example| train_text.contains(example.text.as_str()))
+            .count();
+        if count != 0 {
+            overlap.push(format!("{name}: {count}"));
+        }
+    }
+    if overlap.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "relation study found captions also in training ({})",
+            overlap.join(", ")
+        ))
+    }
 }
 
 fn edges(plan: &Plan) -> Vec<Edge> {
@@ -218,14 +246,54 @@ mod tests {
             (K_BIRD, 0, NO_TARGET),
             (K_WILLOW, 0, NO_TARGET),
         ]);
-        let mut edges = [
-            (5.0, 1, R_BY, K_WILLOW),
-            (3.0, 0, R_ON, K_LOG),
-            (3.0, 2, R_ON, K_LOG),
-        ];
-        assert_eq!(select(&p, &edges, 0b010), 0b101);
-        edges[2].0 = 2.0;
-        assert_eq!(select(&p, &edges, 0b010), 0b010);
+        let mut edges = [(5, 1, K_WILLOW), (3, 0, K_LOG), (3, 2, K_LOG)];
+        assert_eq!(select(&p, edges.into_iter(), 0b010), 0b101);
+        edges[2].0 = 2;
+        assert_eq!(select(&p, edges.into_iter(), 0b010), 0b010);
+    }
+
+    #[test]
+    fn duplicate_captions_in_either_development_split_block_the_study() {
+        let train = HashSet::from(["A TURTLE ON A LOG", "A BIRD IN THE DAY"]);
+        let make = |text: &str| Example {
+            text: text.into(),
+            plan: plan(&[(K_LOG, 0, NO_TARGET)]),
+            style: Style::Canonical,
+        };
+        let dev = [make("A LOG IN THE DAY")];
+        let dev_combo = [make("A TURTLE ON A LOG")];
+        assert!(ensure_caption_isolation(&train, &[("dev", &dev), ("dev-combo", &[])]).is_ok());
+        let blocked = ensure_caption_isolation(&train, &[("dev", &dev), ("dev-combo", &dev_combo)])
+            .unwrap_err();
+        assert!(blocked.contains("dev-combo: 1"), "{blocked}");
+        let blocked = ensure_caption_isolation(&train, &[("dev", &dev_combo), ("dev-combo", &[])])
+            .unwrap_err();
+        assert!(blocked.contains("dev: 1"), "{blocked}");
+    }
+
+    #[test]
+    fn paired_decode_resolves_margins_that_round_to_the_same_float() {
+        use crate::planner::{Layout, O_KIT};
+        let layout = Layout::Concepts;
+        let a = layout.attr();
+        let mut logits = vec![0.0; layout.outputs()];
+        logits[O_KIT + 1] = 1.0;
+        for (concept, rel, target, none) in [
+            (K_TURTLE, R_ON, K_LOG, -1.0),
+            (K_LOG, R_BY, K_WILLOW, -2.0),
+            (K_WILLOW, 0, NO_TARGET, 0.0),
+        ] {
+            let base = layout.base(0, concept);
+            logits[base + 1] = 1.0;
+            logits[base + a.rel] = none;
+            if rel != 0 {
+                logits[base + a.rel + usize::from(rel)] = ((1u64 << 53) - 1) as f64;
+                logits[base + a.tgt + usize::from(target)] = 1.0;
+            }
+        }
+        let (greedy, constrained) = decode_relations(&logits, layout, true);
+        assert_eq!(edges(&greedy), [(K_TURTLE, R_ON, K_LOG)]);
+        assert_eq!(edges(&constrained.unwrap()), [(K_LOG, R_BY, K_WILLOW)]);
     }
 
     #[test]
