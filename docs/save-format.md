@@ -1,6 +1,6 @@
 # Cartridge saves on a computer
 
-For a melody, see [Pulse Deck Jam](#pulse-deck-jam).
+For music, see [Pulse Deck Jam](#pulse-deck-jam) or [Afterimage Sessions](#afterimage-sessions).
 
 ## Picture Letters on a computer
 
@@ -61,7 +61,7 @@ cmp 40-pulse-deck-jam.srm restored.srm
 - **reply.srm** contains only that melody at generation one on an otherwise zeroed battery. Open it alongside a separate copy of Jam under the same base name and press L.
 - **reply.t4s** is private. It holds the ASCII string `T4SNES-REPLY-1` and LF, the 32-byte SHA-256 digest and all 2,048 battery bytes including the older reply and unused space. Import checks the header, length, digest and journal before restoring the exact bytes.
 
-The [65816 journal](../examples/pulse_deck/keep.inc) uses the same page offsets, generation rule and CRC polynomial as Picture Letters. Its tag and payload identify this edition separately. Neither reader treats the other cartridge as a supported older version.
+The [65816 journal](../src/song_journal.inc) uses the same page offsets, generation rule and CRC polynomial as Picture Letters. Its tag and payload identify this edition separately. Neither reader treats the other cartridge as a supported older version.
 
 | Page offset | Bytes | Meaning |
 | --- | ---: | --- |
@@ -74,6 +74,33 @@ The [65816 journal](../examples/pulse_deck/keep.inc) uses the same page offsets,
 | 26 | 998 | Unused |
 
 A silent or out-of-range record is invalid. The writer clears the inactive tag, writes offsets 1 through 25, then commits the tag. The replay reconstructs each of the 26 intermediate states and cold-boots the cartridge on each. It checks the old melody, the newly committed one, the exported melody, recall after the eight-bar wrap, and cancellation during transfer. These are emulator tests.
+
+## Afterimage Sessions
+
+Use a copy of the 2,048-byte battery after closing the emulator. Keep the backup private. It contains both pages, including the previous mix and unused bytes. The output directory and restored file must be new.
+
+```sh
+cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
+"$cli" save export 24-afterimage-sessions.srm river
+"$cli" save import river/mix.t4s restored.srm
+```
+
+Share `river/mix.srm` to replay the performance with Down on another copy of image 24. This file contains one generation and zero padding. Share `river/mix.mid` to listen with MIDI instruments. It preserves the 100 BPM tempo, swing, attacks and solo choices, with separate pianos, bass and percussion. Timbres and note lengths are approximations. The original samples and envelopes play on the cartridge.
+
+The [song journal](../src/song_journal.inc) and [mix recorder](../examples/afterimage_sessions/mix.inc) store one finished take. Each 1,024-byte page has the following fields.
+
+| Offset | Bytes | Meaning |
+| --- | --- | --- |
+| 0 | 1 | Commit marker `$D6` |
+| 1 | 1 | Format version 1 |
+| 2 | 2 | Little-endian generation modulo 65,536 |
+| 4 | 4 | Item 2, generator 2, model 0, length 65 |
+| 8 | 1 | 1 early, 2 late, 3 Glass Ferry |
+| 9 | 64 | 256 two-bit choices in step order, earliest in bits 0 and 1. 0 full, 1 rhythm, 2 piano, 3 bass |
+| 73 | 2 | Little-endian CRC-16/CCITT over bytes 1 through 72, initial `$FFFF` |
+| 75 | 949 | Unused |
+
+The inactive page loses its marker before the body is written and regains it last. Page two wins if it is the only valid page or its generation is exactly one ahead of page one, including a wrap to zero. The private archive begins with `T4SNES-MIX-1` and a line feed, then a 32-byte SHA-256 digest of the entire battery followed by the battery itself. Unknown versions and mixed valid journal types fail export.
 
 ## East Pier souvenirs
 

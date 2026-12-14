@@ -39,6 +39,8 @@ ONSETS=$1200
     dex
     dex
     bpl @clear
+    jsr restore
+    dec a:STATUS
     ; A button held through power-on is not a press until it is released.
     lda #$ffff
     sta a:LAST_PAD
@@ -96,6 +98,11 @@ ONSETS=$1200
     sta a:$420b
     jsr draw
     jsr draw_mix
+    rep #$20
+    .a16
+    jsr draw_status
+    sep #$20
+    .a8
     lda #$0f
     sta INIDISP
     lda #1
@@ -105,11 +112,16 @@ ONSETS=$1200
     .a16
     inc a:FRAME
     pha
-    lda a:LAST_PAD
-    and #$0030
-    sep #$20
+    jsr draw_status
+    jsr mix_input
     .a8
-    sta a:$2142
+    ldx a:REPLAY
+    beq @indicator
+    ldx a:COUNT
+    beq @indicator
+    lda a:$2143
+    and #$30
+@indicator:
     cmp a:MIX
     beq @unchanged
     sta a:MIX
@@ -189,6 +201,25 @@ ONSETS=$1200
     jmp @frame
 @listen:
     .a16
+    ldx a:QUIZ
+    bne @transport
+    bit #$0400
+    beq @up
+    ldx a:STORED
+    beq @transport
+    lda a:KEPT
+    and #$ff
+    sta a:BRIEF
+    lda #1
+    sta a:REPLAY
+    lda a:BRIEF
+    bra @command
+@up:
+    bit #$0800
+    beq @transport
+    jsr keep_mix
+    jmp @frame
+@transport:
     bit #$1000
     beq @choose
     lda a:BRIEF
@@ -216,6 +247,7 @@ ONSETS=$1200
     beq @sample
     lda #3
 @send:
+    stz a:REPLAY
     sta a:BRIEF
     lda a:QUIZ
     cmp #1
@@ -229,8 +261,16 @@ ONSETS=$1200
     clc
     adc #3
 @command:
+    ldx a:BRIEF
+    stx a:PLAYED
+    stz a:CONFIRM
     stz a:COUNT
     stz a:HINT
+    pha
+    jsr mix_input
+    rep #$20
+    .a16
+    pla
     sep #$20
     .a8
     sta a:$2141
@@ -284,6 +324,7 @@ ONSETS=$1200
     .a16
     lda a:FRAME
     sta a:ONSETS,x
+    jsr listen
     inc a:COUNT
 @paint:
     sep #$20
@@ -533,20 +574,21 @@ ONSETS=$1200
 .endproc
 bits: .word 1,2,4,8,16
 chapters: .byte 1,1,2,2,2,2,3,3,4,4,4,4,5,5,5,5
+.include "mix.inc"
 .include "pad_map.inc"
 .include "station_audio.inc"
 rti_stub: rti
 .byte "AFTERIMAGE-ART",0
 palette: .res 32
 backdrop: .res 2048
-labels: .res 22*32
+labels: .res 29*32
 lamp: .res 6
 river: .res 32*42
 tiles: .res TILE_BYTES
 .assert tiles + TILE_BYTES <= $ffc0, lderror, "afterimage assets cross header"
 .segment "HEADER"
 .byte "AFTERIMAGE SESSIONS  "
-.byte $20,0,5,0,1,0,0
+.byte $20,2,5,1,1,0,0
 .word 0,0
 .segment "VECTORS"
 .word 0,0,rti_stub,rti_stub,rti_stub,rti_stub,0,rti_stub

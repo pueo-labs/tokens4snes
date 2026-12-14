@@ -24,9 +24,17 @@ The room hides the take name and replaces the trigger lamps with three score lig
 
 ![Three lights after correctly recognizing a late return](screens/afterimage-quiz.png)
 
+## Keep your performance
+
+Play a complete A, B or Y take. Try starting Glass Ferry with L held, adding R for the second bass phrase, then letting go of both for the return. Wait for UP KEEP THIS TAKE and tap Up. If a mix already exists, release and tap Up again within 180 fields to replace it. Wait for KEPT before switching off.
+
+Tap Down to play the saved performance, including after a restart. During saved playback the shoulder buttons leave the original choices intact. Start opens the same song for a fresh live performance. X stops without erasing the save. The listening quiz never writes to the battery.
+
+The [save guide](save-format.md#afterimage-sessions) explains how to share one performance and a MIDI transcription.
+
 ## Build and replay
 
-Image 24 is a 32 KiB LoROM with no battery or model. The 65816 uploads 6,000 bytes. The SPC700 plays the 100 BPM swing clock and arranges Glass Ferry from the same four original samples. It reuses the electric piano on a fifth voice, copying the pitch from three sixteenths earlier when the lead leaves space. The [memory map and timing bounds](math.md) describe the tables.
+Image 24 is a 32 KiB LoROM with 2 KiB of battery SRAM and no model. The 65816 uploads 6,000 bytes. The SPC700 plays the 100 BPM swing clock and arranges Glass Ferry from the same four original samples. It reuses the electric piano on a fifth voice, copying the pitch from three sixteenths earlier when the lead leaves space. The [memory map and timing bounds](math.md) describe the tables.
 
 ```sh
 cargo build --release --manifest-path tools/tokens4snes-cli/Cargo.toml
@@ -38,4 +46,4 @@ cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
 
 Use fresh output paths for `--capture room.png --wav early.wav --late-wav late.wav --glass-capture glass.png --glass-wav glass.wav --quiz-capture win.png`. The [original room view](screens/afterimage-sessions.png) shows the early take.
 
-Both cores replay ROM SHA-256 `55d6ab13556a82f38ee4a63f3ba4ee4622e575270bf1c9422e5e488d86e40ce5`. The check compares all three 256-step attack logs, swing timing, stereo placement, endings, both shoulder orders, ferry position and the quiz display. The two control scores differ by eight kick hits. A scripted player checks the actual drum attacks before guessing. Human recognition and listening preference remain open in [issue #52](https://github.com/pueo-labs/tokens4snes/issues/52).
+Both cores replay ROM SHA-256 `5ea70a2133f9ebd1c4d7f70676ee145ccd1c80c01e35b7cc01051dd472863844`. The check compares all three 256-step attack logs, swing timing, stereo placement, endings, both shoulder orders, ferry position and the quiz display. The two control scores differ by eight kick hits. A scripted player checks the actual drum attacks before guessing. Human recognition and listening preference remain open in [issue #52](https://github.com/pueo-labs/tokens4snes/issues/52).

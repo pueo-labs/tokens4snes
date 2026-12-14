@@ -16,6 +16,7 @@ mov $09,a
 ; L isolates keys, R isolates the rhythm section, both leave the bass.
 mov a,$f6
 and a,#$30
+mov $f7,a
 beq full
 cmp a,#$30
 beq bass

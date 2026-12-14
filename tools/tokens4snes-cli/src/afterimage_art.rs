@@ -66,6 +66,16 @@ pub(super) const QUIZ: [&str; 6] = [
     "THREE IN A ROW",
 ];
 
+pub(super) const STATUS: [&str; 7] = [
+    "UP KEEP AT END",
+    "DOWN PLAY SAVED",
+    "UP KEEP THIS TAKE",
+    "UP AGAIN TO REPLACE",
+    "SAVED MIX",
+    "KEPT  DOWN PLAY",
+    "THREE TO WIN",
+];
+
 pub(super) fn strip(caption: &str) -> Vec<u8> {
     let mut line = vec![2; 256 * 8];
     text(&mut line, 1, 1, caption, 1, 9);
@@ -199,7 +209,13 @@ pub(super) fn build() -> (Vec<u8>, usize) {
         payload.extend((r | g << 5 | b << 10).to_le_bytes());
     }
     payload.extend(map);
-    for caption in CAPTIONS.iter().chain(&TAKES).chain(&MIX).chain(&QUIZ) {
+    for caption in CAPTIONS
+        .iter()
+        .chain(&TAKES)
+        .chain(&MIX)
+        .chain(&QUIZ)
+        .chain(&STATUS)
+    {
         let line = strip(caption);
         for x in 0..16 {
             payload.extend(

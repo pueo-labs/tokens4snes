@@ -96,7 +96,10 @@ pub(super) fn import(archive: &[u8], out: &Path) -> Result<String, String> {
         return Err("invalid reply archive length".into());
     }
     let (digest, bytes) = archive[MAGIC.len()..].split_at(32);
-    if digest != sfc::sha256_bytes(bytes) || read(bytes).is_none() || super::gallery(bytes).is_ok()
+    if digest != sfc::sha256_bytes(bytes)
+        || read(bytes).is_none()
+        || super::gallery(bytes).is_ok()
+        || super::mix::read(bytes).is_some()
     {
         return Err("invalid reply archive".into());
     }

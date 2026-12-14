@@ -193,7 +193,9 @@ Image 24. A plays Early Return. B holds the kick for two more bars. Y plays [Gla
 
 **Try this** Press Select to start at the break with the take hidden. Listen for the kick under the high melody. When the question appears, choose A for early or B for late. Start repeats the question. Select after the reveal gives you another round. Light three lamps in a row to win. [Listening guide](afterimage-sessions.md)
 
-**Battery** none. **Waits** none. The cartridge is silent until the first press.
+**Battery** 2 KiB. Tap Up after the entire take has played. Tap Up again to confirm replacement if prompted. Down plays the saved mix with your solo choices. Start returns to playing live. [Export a mix or MIDI](save-format.md#afterimage-sessions).
+
+**Waits** none. The cartridge is silent until the first press.
 
 ## A Good Measure
 

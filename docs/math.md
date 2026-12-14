@@ -1075,6 +1075,15 @@ reads the 65816 observation times at WRAM `$1200..$13FF`. Each step must
 stay within one field of its predicted phase. Both pinned cores report
 2,297 fields between the first and last steps.
 
+For each step the SPC700 echoes bits 4 and 5 of the solo request on $F7.
+The console shifts each sampled pair into bits 6 and 7 after shifting the
+previous byte right twice. Four steps overwrite the whole byte. After
+256 steps the 64 bytes and one take ID form the performance. Playback
+stages the first pair before the command and each following pair between
+steps. The [MIDI export](save-format.md#afterimage-sessions) maps a timer
+tick to one tick at 32 PPQN. The full set takes 2,048 ticks. A six-tick
+note leaves one or three ticks before the next grid point.
+
 ### The Last Waltz
 
 The pier uses the club player and its 1,424-byte sound bank. The opening

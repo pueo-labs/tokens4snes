@@ -3,11 +3,13 @@ use crate::{emu, flag_path, pulse, rombuild, scene_tiles, sfc, sound};
 use std::path::Path;
 #[path = "afterimage_art.rs"]
 mod art;
+#[path = "afterimage_battery.rs"]
+mod battery;
 const MARK: &[u8] = b"AFTERIMAGE-ART\0";
 
 // The River Room starts with an exposed question, then leaves bar seven
 // to the keys. Each pattern is a list of sixteenth-note onsets.
-fn score(step: usize, held: bool) -> (u8, u16, u16) {
+pub(crate) fn score(step: usize, held: bool) -> (u8, u16, u16) {
     let bar = step / 16;
     let tick = step % 16;
     let kick = match bar {
@@ -209,7 +211,7 @@ fn caption_at(view: &emu::RgbImage, row: usize, col: usize, caption: &str) -> bo
 }
 
 // Independent transcription of the three Glass Ferry rhythm cells.
-fn glass(step: usize) -> u8 {
+pub(crate) fn glass(step: usize) -> u8 {
     let mut notes = score(step, false).0;
     let bar = step / 16;
     let t = step % 16;
@@ -506,6 +508,7 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
         return Ok(format!("Afterimage Sessions, 32 KiB, {hash}"));
     }
     let core = flag_path(args, "--core").ok_or("afterimage-check needs --core")?;
+    battery::check(&core, &rom)?;
     check_transport(&core, &rom)?;
     check_desk(&core, &rom)?;
     check_quiz(&core, &rom, flag_path(args, "--quiz-capture").as_deref())?;

@@ -3,6 +3,8 @@
 use crate::{emu, picture::INKS, ref_model::crc16_ccitt, rombuild, sfc};
 use std::{fs, path::Path};
 
+#[path = "save_mix.rs"]
+pub(crate) mod mix;
 #[path = "save_reply.rs"]
 pub(crate) mod reply;
 const PAGE: usize = 1024;
@@ -72,6 +74,12 @@ fn print(card: &[u8; CARD]) -> emu::RgbImage {
 }
 
 fn export(bytes: &[u8], dir: &Path) -> Result<String, String> {
+    if let Some((generation, take)) = mix::read(bytes) {
+        if gallery(bytes).is_ok() || reply::read(bytes).is_some() {
+            return Err("ambiguous mixed battery formats".into());
+        }
+        return mix::export(bytes, dir, generation, &take);
+    }
     if let Some((generation, notes)) = reply::read(bytes) {
         if gallery(bytes).is_ok() {
             return Err("ambiguous mixed battery formats".into());
@@ -97,6 +105,9 @@ fn export(bytes: &[u8], dir: &Path) -> Result<String, String> {
 }
 
 fn import(archive: &[u8], out: &Path) -> Result<String, String> {
+    if archive.starts_with(mix::MAGIC) {
+        return mix::import(archive, out);
+    }
     if archive.starts_with(reply::MAGIC) {
         return reply::import(archive, out);
     }
@@ -108,6 +119,9 @@ fn import(archive: &[u8], out: &Path) -> Result<String, String> {
         return Err("archive SHA-256 mismatch".into());
     }
     let (generation, _) = gallery(bytes)?;
+    if reply::read(bytes).is_some() || mix::read(bytes).is_some() {
+        return Err("ambiguous mixed battery formats".into());
+    }
     rombuild::publish_file(out, bytes, false)?;
     Ok(format!(
         "restored generation {generation}, battery SHA-256 {}",
