@@ -21,8 +21,8 @@ pub(super) const STUDIO_RGB: [[u16; 3]; 16] = [
     [21, 10, 6],
     [10, 13, 11],
 ];
-/// The yard keeps the guitarist's indices (denim 2 and 3, browns 6 to 11,
-/// flannel 13) and adds a night sky, teal shade, bulb glow and lawn green.
+/// The yard keeps browns 6 to 11 and rust 14 on the guitarist.
+/// Lawn green, teal shade and the night sky belong to the yard.
 pub(super) const YARD_RGB: [[u16; 3]; 16] = [
     [4, 4, 11],
     [5, 6, 13],
@@ -468,24 +468,17 @@ impl Canvas {
         }
     }
     fn guitarist(&mut self, pluck: bool, guitar: Guitar, sing: bool) {
-        // Bent denim legs and a stool.
+        // Brown trousers and a stool.
         self.rect(118, 110, 4, 19, 6);
         self.rect(144, 110, 4, 19, 6);
         self.rect(114, 107, 36, 4, 9);
-        self.oval(129, 104, 14, 6, 2);
-        self.rect(118, 106, 7, 17, 3);
-        self.rect(137, 106, 7, 16, 3);
+        self.oval(129, 104, 14, 6, 7);
+        self.rect(118, 106, 7, 17, 8);
+        self.rect(137, 106, 7, 16, 8);
         self.rect(115, 122, 11, 4, 6);
         self.rect(138, 120, 12, 4, 6);
-        // Green flannel with a dark plaid.
-        self.oval(131, 85, 15, 18, 15);
-        for y in [75, 82, 89, 96] {
-            self.rect(117, y, 28, 1, 1);
-        }
-        for x in [124, 135] {
-            self.rect(x, 70, 1, 28, 1);
-        }
-        self.rect(129, 72, 2, 22, 7);
+        // Plain rust shirt, with the same color on the picking arm.
+        self.oval(131, 85, 15, 18, 14);
         // Matt: a bald round head with a little shade on the far side, a
         // short sandy fringe low around the ears, dark rectangular frames,
         // a wide smile and a full ginger beard that goes pale at the chin.
@@ -535,8 +528,8 @@ impl Canvas {
         // The fretting hand and the picking arm.
         self.rect(141, 81, 5, 4, 11);
         self.rect(142, 81, 1, 4, 10);
-        self.line(117, 83, 122, 89, 15);
-        self.line(118, 83, 123, 89, 15);
+        self.line(117, 83, 122, 89, 14);
+        self.line(118, 83, 123, 89, 14);
         let hand_y = if pluck { 94 } else { 90 };
         self.line(122, 89, 126, hand_y, 11);
         self.rect(125, hand_y, 3, 2, 11);

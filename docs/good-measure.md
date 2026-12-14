@@ -1,7 +1,7 @@
 # A Good Measure
 
 Put the controller down and watch Matt, a bald, red-bearded guitarist in
-wire glasses and a green flannel, write a song. He opens his
+wire glasses, a plain rust shirt and brown pants, write a song. He opens his
 notebook in the home studio and works through it one page at a time: a
 topic, a title, a key and a feel, the chords, a hook lick and a melody, the
 words, and a read-back where he fixes what does not rhyme. Then he takes the
@@ -199,13 +199,15 @@ Use the repository CLI and the path to a staged SNES libretro core.
   --pages build/measure-pages --songs build/measure-songs
 ```
 
+Choose fresh paths for captures and recordings. An existing file stops the export and keeps its previous contents.
+
 `--pages` writes every notebook page, both idea cards, a chorus and the
 applause for each route. `--songs` writes the three performances in full.
 
 The cartridge is a 256 KiB (2 Mbit) SlowROM LoROM with no SRAM:
-`5954d031f8c45568e03898323cdd0714a701eef6516b9ffa5bdbf8abab33e765`.
+`c8512c0534f26f8cc68d6448e1c9db6de7d538a1c6a9b18f3bbefd7295367e08`.
 Code and text are in bank 0, the two halves of the sound bank in banks 1
-and 2, the songwriter's tables and words in bank 3, the 679 background tiles
+and 2, the songwriter's tables and words in bank 3, the 676 background tiles
 in bank 4, and the maps, palettes and the 160 crowd sprite tiles in bank 5.
 Banks 6 and 7 are fill.
 

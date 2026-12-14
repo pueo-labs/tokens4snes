@@ -289,6 +289,7 @@ pub(super) fn check(
                 };
                 scene_tiles::verify_caption(&screen, 22, label)?;
                 if take == 0 && policy == 0 && answer {
+                    super::super::bench::check_outfit(&screen, &super::art::RGB)?;
                     frame = Some(screen);
                 }
                 if answer || policy == 0 {

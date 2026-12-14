@@ -158,6 +158,21 @@ fn close(a: [u8; 3], b: [u8; 3]) -> bool {
     a.iter().zip(b).all(|(&x, y)| x.abs_diff(y) <= 10)
 }
 
+// These points stay clear of the guitar and both hand poses.
+pub(super) fn check_outfit(frame: &emu::RgbImage, palette: &[[u16; 3]; 16]) -> Result<(), String> {
+    if (frame.width, frame.height) != (256, 224) {
+        return Err("unexpected concert screen dimensions".into());
+    }
+    for (x, y, ink) in [(129, 77, 14), (121, 115, 8), (140, 115, 8), (119, 124, 6)] {
+        let expected = rgb8(palette[ink]);
+        let actual = frame.rgb[y * 256 + x];
+        if !close(actual, expected) {
+            return Err(format!("guitarist at {x},{y}: expected {expected:?}, got {actual:?}"));
+        }
+    }
+    Ok(())
+}
+
 /// Read one panel row from the picture: glyph pixels in the row's ink (the
 /// first `gold` characters in gold), everything else the panel color.
 fn check_row(frame: &emu::RgbImage, panel: [u16; 3], want: &Row, gold: usize) -> Result<(), String> {
@@ -259,6 +274,7 @@ fn check_notebook(seen: &Observed, played: u16, want: &song::Song, report: &mut 
             at(*f).is_some_and(open) && at(f - STRIDE).is_some_and(open)
         });
         let Some((f, picture)) = picture else { continue };
+        check_outfit(picture, &art::STUDIO_RGB)?;
         // The chord and lick pages audition a short image of their own.
         let code = want.stages[page].code()[0];
         if code == 3 || code == 4 {
@@ -319,6 +335,7 @@ fn check_yard(seen: &Observed, song_index: u16, want: &song::Song, report: &mut 
         if w[ram::MODE] != ram::YARD_MODE || before[ram::MODE] != ram::YARD_MODE || word(w, ram::SONGS) != song_index {
             continue;
         }
+        check_outfit(picture, &art::YARD_RGB)?;
         check_row(picture, art::YARD_RGB[0], &row(20, title(r), Ink::Cream), 0)?;
         let bar = |w: &[u8]| usize::from(w[ram::BAND_BAR]);
         if w[ram::STARTED] == 0 || before[ram::STARTED] == 0 || bar(w) != bar(before) || bar(w) >= usize::from(image[1]) {
@@ -485,11 +502,14 @@ fn songs_in(seen: &Observed) -> u16 {
     seen.states.last().map_or(0, |(_, w)| word(w, ram::SONGS))
 }
 
+fn publish_song(dir: &Path, name: &str, audio: &emu::AudioTrace) -> Result<(), String> {
+    crate::sound::publish_wav(audio, &dir.join(name))
+}
+
 fn publish(dir: &Option<PathBuf>, name: &str, picture: &emu::RgbImage) -> Result<(), String> {
     if let Some(dir) = dir {
         std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
         let path = dir.join(name);
-        let _ = std::fs::remove_file(&path);
         scene_tiles::publish_capture(picture, &path)?;
     }
     Ok(())
@@ -603,10 +623,7 @@ pub(super) fn run(repo: &Path, args: &[String], rom: &[u8], core: &Path) -> Resu
     check_notebook(&seen, 1, &second, &mut report)?;
     report.push("the next notebook opens on its own".into());
     if let Some(dir) = &songs {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        let path = dir.join("own-idea.wav");
-        let _ = std::fs::remove_file(&path);
-        crate::sound::publish_wav(&audio, &path)?;
+        publish_song(dir, "own-idea.wav", &audio)?;
     }
     // The documented excerpt: the first chorus, four bars.
     let bar_s = f64::from(image[0]) * 0.032;
@@ -653,7 +670,6 @@ pub(super) fn run(repo: &Path, args: &[String], rom: &[u8], core: &Path) -> Resu
             check_row(picture, art::STUDIO_RGB[0], want, 0).map_err(|e| format!("{name}: {e}"))?;
         }
         if let Some(path) = flag_path(args, flag) {
-            let _ = std::fs::remove_file(&path);
             scene_tiles::publish_capture(picture, &path)?;
         }
         publish(&pages, name, picture)
@@ -673,9 +689,7 @@ pub(super) fn run(repo: &Path, args: &[String], rom: &[u8], core: &Path) -> Resu
     )?;
     let (_, _, audio) = whole_song(&bench, word_pad, &given, 1, "topic-word", &mut report)?;
     if let Some(dir) = &songs {
-        let path = dir.join("topic-word.wav");
-        let _ = std::fs::remove_file(&path);
-        crate::sound::publish_wav(&audio, &path)?;
+        publish_song(dir, "topic-word.wav", &audio)?;
     }
 
     // 3. A hummed lick: Up, Right, Up, Left, Down, then A.
@@ -707,9 +721,7 @@ pub(super) fn run(repo: &Path, args: &[String], rom: &[u8], core: &Path) -> Resu
     report.push("both idea cards".into());
     let (_, _, audio) = whole_song(&bench, lick_pad, &lick, 1, "hummed-lick", &mut report)?;
     if let Some(dir) = &songs {
-        let path = dir.join("hummed-lick.wav");
-        let _ = std::fs::remove_file(&path);
-        crate::sound::publish_wav(&audio, &path)?;
+        publish_song(dir, "hummed-lick.wav", &audio)?;
     }
 
     // 4. Rest and wake, then an encore of the first song from the songbook.
@@ -786,7 +798,6 @@ pub(super) fn run(repo: &Path, args: &[String], rom: &[u8], core: &Path) -> Resu
 
     // Documented pictures: the chords page, a chorus in the yard, rest.
     if let Some(path) = flag_path(args, "--rest-capture") {
-        let _ = std::fs::remove_file(&path);
         scene_tiles::publish_capture(&resting, &path)?;
     }
     if flag_path(args, "--capture").is_some() || flag_path(args, "--yard-capture").is_some() {
@@ -800,10 +811,38 @@ pub(super) fn run(repo: &Path, args: &[String], rom: &[u8], core: &Path) -> Resu
         for (flag, picture) in [("--capture", chords), ("--yard-capture", yard)] {
             if let Some(path) = flag_path(args, flag) {
                 let (_, picture) = picture.ok_or(format!("no picture for {flag}"))?;
-                let _ = std::fs::remove_file(&path);
                 scene_tiles::publish_capture(picture, &path)?;
             }
         }
     }
     Ok(report.join("; "))
+}
+
+#[test]
+fn notebook_exports_preserve_existing_pages_and_performances() -> Result<(), String> {
+    let scratch = crate::scratch::Scratch::new("notebook-export")?;
+    let dir = scratch.path().join("session");
+    let page = emu::RgbImage {
+        width: 256,
+        height: 224,
+        rgb: vec![[0; 3]; 256 * 224],
+    };
+    let audio = emu::AudioTrace {
+        sample_rate: 32000.0,
+        samples: vec![[0, 0]],
+        ends: Vec::new(),
+        views: Vec::new(),
+    };
+    let pages = Some(dir.clone());
+    publish(&pages, "page.png", &page)?;
+    publish_song(&dir, "own-idea.wav", &audio)?;
+    for name in ["page.png", "own-idea.wav"] {
+        std::fs::write(dir.join(name), b"previous take").unwrap();
+    }
+    assert!(publish(&pages, "page.png", &page).is_err());
+    assert!(publish_song(&dir, "own-idea.wav", &audio).is_err());
+    for name in ["page.png", "own-idea.wav"] {
+        assert_eq!(std::fs::read(dir.join(name)).unwrap(), b"previous take");
+    }
+    Ok(())
 }

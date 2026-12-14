@@ -209,22 +209,16 @@ impl Canvas {
         }
     }
     fn guitarist(&mut self, pluck: bool) {
-        // Bent denim legs, chair, rolled flannel sleeves, dark glasses and beard.
+        // Brown trousers, chair, plain rust shirt, dark glasses and beard.
         self.rect(118, 110, 4, 19, 6);
         self.rect(144, 110, 4, 19, 6);
         self.rect(114, 107, 36, 4, 9);
-        self.oval(129, 104, 14, 6, 2);
-        self.rect(118, 106, 7, 17, 3);
-        self.rect(137, 106, 7, 16, 3);
+        self.oval(129, 104, 14, 6, 7);
+        self.rect(118, 106, 7, 17, 8);
+        self.rect(137, 106, 7, 16, 8);
         self.rect(115, 122, 11, 4, 6);
         self.rect(138, 120, 12, 4, 6);
-        self.oval(131, 85, 15, 18, 13);
-        for y in [75, 82, 89, 96] {
-            self.rect(120, y, 22, 2, 8);
-        }
-        for x in [125, 136] {
-            self.rect(x, 73, 2, 23, 7);
-        }
+        self.oval(131, 85, 15, 18, 14);
         self.rect(127, 68, 7, 6, 9);
         self.oval(129, 61, 9, 11, 10);
         self.oval(127, 57, 6, 6, 11);
@@ -241,7 +235,7 @@ impl Canvas {
         self.rect(152, 76, 6, 4, 9);
         self.rect(123, 94, 4, 2, 6);
         self.rect(141, 81, 5, 4, 10);
-        self.line(117, 83, 122, 89, 10);
+        self.line(117, 83, 122, 89, 14);
         let hand_y = if pluck { 94 } else { 90 };
         self.line(122, 89, 126, hand_y, 11);
         self.rect(125, hand_y, 3, 2, 11);
