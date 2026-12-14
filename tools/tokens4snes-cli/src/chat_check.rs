@@ -4,6 +4,8 @@ use crate::ref_model::Tokenizer;
 
 #[path = "chat_panel.rs"]
 pub(crate) mod panel;
+#[path = "quick_chat.rs"]
+pub(crate) mod quick;
 
 const LF_MARKER: &[u8] = b"TOKENS4SNES-CHAT-LF\0";
 const STARTER: &str = "HEY";
@@ -371,6 +373,7 @@ pub(super) fn synthetic(
         &SYNTHETIC_DISPATCH,
         ForwardMode::Chat {
             positions: 18,
+            quick: false,
             tokenizer: &tok,
         },
     )?;
@@ -389,6 +392,7 @@ pub(super) fn synthetic(
         &SYNTHETIC_DISPATCH,
         ForwardMode::Chat {
             positions: 40,
+            quick: false,
             tokenizer: &tok,
         },
     )?;
@@ -432,8 +436,21 @@ pub(super) fn synthetic(
         }
         Ok(())
     })?;
+    let tools = forward_image(
+        repo,
+        tables,
+        pack,
+        true,
+        &SYNTHETIC_DISPATCH,
+        ForwardMode::Chat {
+            positions: 64,
+            tokenizer: &tok,
+            quick: true,
+        },
+    )?;
+    let quick_report = quick::synthetic(&tools, core)?;
     Ok(format!(
-        "{short}\nFull chat draft restored on cancel and resubmitted, ROM {}",
+        "{short}\nFull chat draft restored on cancel and resubmitted, ROM {}\n{quick_report}",
         sfc::sha256_hex(&wide)
     ))
 }

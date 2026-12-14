@@ -1344,6 +1344,10 @@ pad_fault:
 chat_font_letters: .res 27*8,0
 chat_font_symbols: .res 15*8,0
 .endif
+.ifdef CHAT_QUICK
+.include "quick_math.inc"
+.include "quick_search.inc"
+.endif
 
 ; The marker and each table are one data line. The auditor judges the first
 ; instruction on a data line and does not read a later instruction in those

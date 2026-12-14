@@ -83,6 +83,9 @@
 .ifndef ACTION_PANEL
     jsr draw_starter_panel
 .endif
+.ifdef CHAT_QUICK
+    jsr quick_reset
+.endif
     jsr program_ppu
     lda #1
     sta NMITIMEN
@@ -116,6 +119,16 @@
     beq @editing
     jmp @submit
 @editing:
+.ifdef CHAT_QUICK
+    bit #$0040
+    beq :+
+    sep #$20
+    .a8
+    jsr quick_run
+    jmp @upload
+:
+    .a16
+.endif
 .if .defined(WIDE_DRAFT) .and (.not .defined(CHAT_V1))
 .if ::TERMINAL_CAPACITY >= 32
     ; Either shoulder edge while both are down changes the opening.
@@ -295,6 +308,9 @@
     jsr draw_keys
 .ifndef ACTION_PANEL
     jsr draw_starter_name
+.endif
+.ifdef CHAT_QUICK
+    jsr quick_reset
 .endif
     ; The composer has finished. Transfer its stable 2 KiB map at VBlank.
 @upload:
@@ -559,6 +575,10 @@ writing_footer:
     .word 0,2,0,19,20,15,16,19,0,1,14,4,0,11,5,5,16,19,0,20,8,5,0,4,18,1,6,20
     .res 2*(32-28),0
     .res 2*32*4,0
+.ifdef CHAT_QUICK
+    ; Clear the quick pane through row 25 before starting the neural turn.
+    .res 2*32*6,0
+.endif
 writing_footer_end:
 .endif
 .if .defined(ACTION_PANEL) .and (.not .defined(STATION_PLAY))

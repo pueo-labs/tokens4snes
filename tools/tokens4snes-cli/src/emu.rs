@@ -844,17 +844,17 @@ pub(crate) fn projection_backdrop(frame: &EmuFrame) -> Result<(), String> {
     Ok(())
 }
 
-fn is_field(px: [u8; 3]) -> bool {
+pub(crate) fn is_field(px: [u8; 3]) -> bool {
     let (r, g, b) = (px[0], px[1], px[2]);
     b > 80 && b > r.saturating_add(40) && b > g.saturating_add(20) && r < 40 && g < 80
 }
 
-fn is_cream(px: [u8; 3]) -> bool {
+pub(crate) fn is_cream(px: [u8; 3]) -> bool {
     let (r, g, b) = (px[0], px[1], px[2]);
     r > 180 && g > 150 && b > 90 && b < 180 && r > b && g > b
 }
 
-fn is_gold(px: [u8; 3]) -> bool {
+pub(crate) fn is_gold(px: [u8; 3]) -> bool {
     let (r, g, b) = (px[0], px[1], px[2]);
     r > 200 && (120..210).contains(&g) && b < 60 && r > g
 }
