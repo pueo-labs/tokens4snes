@@ -4,6 +4,9 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write as _;
 
+#[path = "assistant_typed.rs"]
+pub(crate) mod typed;
+
 pub(crate) const VERSION: &str = "heldout-cases-v1";
 pub(crate) const HEADER: &str = "scorer\tmodel_sha256\tconversations_sha256\ttokenizer_sha256\tbackend\ttokens\tpositions\teffective_positions\ttotal_cases\tindex\tkind\tcase_sha256\tfamily_sha256\tgood_form\tlexical_call_prefix\tlexical_reference_tool_prefix\tword_f1";
 

@@ -1,86 +1,10 @@
 //! Independent labels for supported calls and no-call controls.
 //! A lexical prefix alone never counts as a correct dispatch.
 use super::{Options, trace};
-use crate::assistant_cases::norm_turn;
+use crate::assistant_cases::typed::parse;
 use crate::assistant_decode::{Reply, StopReason};
-use crate::assistant_tools::{Call, Outcome};
+use crate::assistant_tools::Call;
 use std::{collections::HashSet, fmt::Write};
-
-struct Case<'a> {
-    id: &'a str,
-    family: &'a str,
-    request: &'a str,
-    call: Option<Call>,
-    start: u16,
-    expected: Option<Outcome>,
-}
-
-fn parse(raw: &str) -> Result<Vec<Case<'_>>, String> {
-    let mut ids = HashSet::new();
-    let mut prompts = HashSet::new();
-    let mut cases = Vec::new();
-    for (index, line) in raw.lines().enumerate() {
-        let row = index + 1;
-        let fields = line.split('\t').collect::<Vec<_>>();
-        let [id, family, request, call, start, value, end] = fields.as_slice() else {
-            return Err(format!("typed row {row} requires seven columns"));
-        };
-        let label = |s: &str| {
-            (1..=80).contains(&s.len())
-                && s.bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
-        };
-        let normalized = norm_turn(request);
-        if !label(id)
-            || !label(family)
-            || !ids.insert(*id)
-            || request.len() > 16384 - 7
-            || !request.bytes().all(|b| (32..=126).contains(&b))
-            || request.trim() != *request
-            || normalized.is_empty()
-            || !prompts.insert(normalized)
-        {
-            return Err(format!(
-                "invalid or repeated id or prompt in typed row {row}"
-            ));
-        }
-        let number = |s: &str| {
-            s.parse::<u16>()
-                .ok()
-                .filter(|v| v.to_string() == s)
-                .ok_or_else(|| format!("expected decimal u16 in typed row {row}"))
-        };
-        let start = number(start)?;
-        let end = number(end)?;
-        let (call, expected) = if *call == "-" {
-            if *value != "-" || start != end {
-                return Err(format!("no-call row {row} must preserve state"));
-            }
-            (None, None)
-        } else {
-            let call = call
-                .parse::<Call>()
-                .map_err(|e| format!("typed row {row}: {e}"))?;
-            let expected = Outcome {
-                value: number(value)?,
-                rng: end,
-            };
-            if call.execute(start)? != expected {
-                return Err(format!("reference disagrees with typed row {row}"));
-            }
-            (Some(call), Some(expected))
-        };
-        cases.push(Case {
-            id,
-            family,
-            request,
-            call,
-            start,
-            expected,
-        });
-    }
-    Ok(cases)
-}
 
 pub(super) fn probe(
     out: &mut String,
