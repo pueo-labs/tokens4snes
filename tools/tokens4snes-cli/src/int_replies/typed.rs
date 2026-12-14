@@ -6,6 +6,12 @@ use crate::assistant_decode::{Reply, StopReason};
 use crate::assistant_tools::Call;
 use std::{collections::HashSet, fmt::Write};
 
+pub(crate) mod slots;
+
+fn observed(call: Option<Call>, start: u16) -> Option<crate::assistant_tools::Outcome> {
+    call.and_then(|call| call.execute(start).ok())
+}
+
 pub(super) fn probe(
     out: &mut String,
     raw: &str,
@@ -36,11 +42,7 @@ pub(super) fn probe(
             None
         };
         let attempted = text.lines().any(|s| s.trim_start().starts_with("Call:"));
-        let actual = predicted
-            .map(|call| call.execute(case.start))
-            .transpose()
-            .ok()
-            .flatten();
+        let actual = observed(predicted, case.start);
         let outcome = if let Some(target) = case.call {
             supported += 1;
             let same_tool = predicted.is_some_and(|call| {

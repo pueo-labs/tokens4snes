@@ -171,6 +171,7 @@ fn dispatch() -> Result<(), String> {
         "probe-cart" => finish("probe-cart", json, int_replies::cart::run(&repo, &args)),
         "probe-int" | "heldout-int" => finish(&args[0], json, int_replies::run(&repo, &args)),
         "tool-rules" => finish("tool-rules", json, int_replies::rules::run(&args)),
+        "tool-slots" => finish("tool-slots", json, int_replies::slots::run(&args)),
         "voice-pronounce" => finish("voice-pronounce", json, voice::pronounce(&repo, &args)),
         "voice-compose" => finish("voice-compose",json,voice::compose(&repo, &args)),
         "afterimage-check" => finish("afterimage-check",json,afterimage::run(&repo,&args,true)),
@@ -835,6 +836,7 @@ VERBS:
   probe-cart --model <path> --model-sha256 <hex> [--probes <tsv>] [--index 0] [--tokens 4]
             Stock shape, legacy int8, at most 16 prompt IDs. Requires Snes9x and Mesen-S.
   tool-rules --probes <typed.tsv> [--show]  Score closed grammar without a model.
+  tool-slots --probes <typed.tsv> [--show]  Compare explicit slot binding with the rules control.
   probe-int [--probes <tsv>] --model <path> --model-sha256 <hex> [--show]
             With --typed-tools, supply a seven-column development file via --probes.
   heldout-int --conversations <eligible-export> --model <path> --model-sha256 <hex> [--case-tsv | --show]
