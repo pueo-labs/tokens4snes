@@ -16,9 +16,70 @@ pub(crate) struct Format {
     pub(crate) rounding: Rounding,
     /// Residual stream, SwiGLU output, V/attention/FFN input projections.
     pub(crate) fractions: [i32; 3],
+    pub(crate) residual_guard: bool,
 }
 
 type Block = (Vec<i8>, u8, u8);
+
+const RESIDUAL_FLOOR: i32 = 5;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct ResidualSite {
+    peak_q11: u32,
+    overflowing_lanes: usize,
+    clamps: usize,
+    rescaled_vectors: usize,
+    min_fraction_bits: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ResidualStats {
+    embedding_clamps: usize,
+    layers: Vec<[ResidualSite; 2]>,
+}
+
+impl ResidualStats {
+    pub(crate) fn merge(&mut self, other: &Self) {
+        if self.layers.is_empty() {
+            self.layers.clone_from(&other.layers);
+        } else if !other.layers.is_empty() {
+            assert_eq!(self.layers.len(), other.layers.len());
+            for (sites, rhs) in self.layers.iter_mut().zip(&other.layers) {
+                for (site, rhs) in sites.iter_mut().zip(rhs) {
+                    site.peak_q11 = site.peak_q11.max(rhs.peak_q11);
+                    site.overflowing_lanes += rhs.overflowing_lanes;
+                    site.clamps += rhs.clamps;
+                    site.rescaled_vectors += rhs.rescaled_vectors;
+                    if let Some(bits) = rhs.min_fraction_bits {
+                        site.min_fraction_bits =
+                            Some(site.min_fraction_bits.map_or(bits, |old| old.min(bits)));
+                    }
+                }
+            }
+        }
+        self.embedding_clamps += other.embedding_clamps;
+    }
+}
+
+impl std::fmt::Display for ResidualStats {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "residual embedding clamps {}", self.embedding_clamps)?;
+        for (layer, sites) in self.layers.iter().enumerate() {
+            for (name, s) in ["attention", "FFN"].into_iter().zip(sites) {
+                write!(
+                    f,
+                    "\nresidual layer {layer} {name}: peak Q11 {}, overflowing lanes {}, clamps {}, rescaled vectors {}, minimum fraction bits ",
+                    s.peak_q11, s.overflowing_lanes, s.clamps, s.rescaled_vectors
+                )?;
+                match s.min_fraction_bits {
+                    Some(bits) => write!(f, "{bits}")?,
+                    None => f.write_str("n/a")?,
+                }
+            }
+        }
+        Ok(())
+    }
+}
 
 /// Tokens4NES single-round rule at the *stored* block scale. The normalized
 /// magnitude is at most 65535 but adding the half-unit can exceed 16 bits.
@@ -161,10 +222,41 @@ impl Kernel {
         out
     }
 
-    fn residual(&mut self, x: &mut [i16], update: &[i16]) {
-        for (a, &b) in x.iter_mut().zip(update) {
-            *a = clamp_i16(i64::from(*a) + i64::from(b), &mut self.tables.residual_sat);
+    fn residual(
+        &mut self,
+        x: &mut [i16],
+        update: &[i16],
+        bits: i32,
+        guard: bool,
+        stats: &mut ResidualSite,
+    ) -> i32 {
+        debug_assert_eq!(x.len(), update.len());
+        let sum = |a: i16, b: i16| i32::from(a) + i32::from(b);
+        let mut overflowing = 0;
+        for (&a, &b) in x.iter().zip(update) {
+            let total = sum(a, b);
+            stats.peak_q11 = stats.peak_q11.max(total.unsigned_abs() << (Q_RES - bits));
+            overflowing += usize::from(i16::try_from(total).is_err());
         }
+        stats.overflowing_lanes += overflowing;
+        let rescale = guard && bits > RESIDUAL_FLOOR && overflowing != 0;
+        stats.rescaled_vectors += usize::from(rescale);
+        let old_clamps = self.tables.residual_sat;
+        for (a, &b) in x.iter_mut().zip(update) {
+            let total = i64::from(sum(*a, b));
+            *a = clamp_i16(
+                if rescale {
+                    rshift_round_signed(total, 1)
+                } else {
+                    total
+                },
+                &mut self.tables.residual_sat,
+            );
+        }
+        stats.clamps += self.tables.residual_sat - old_clamps;
+        let bits = bits - i32::from(rescale);
+        stats.min_fraction_bits = Some(stats.min_fraction_bits.map_or(bits, |old| old.min(bits)));
+        bits
     }
 }
 
@@ -225,6 +317,7 @@ pub(crate) struct Candidate {
     emb: QMatrix,
     final_gain: Vec<i16>,
     pub(crate) row_bounds: Vec<u32>,
+    residual_stats: ResidualStats,
 }
 
 impl Candidate {
@@ -284,6 +377,10 @@ impl Candidate {
             emb,
             final_gain: convert::quantize_norm_gain(&model.rms_final)?,
             row_bounds,
+            residual_stats: ResidualStats {
+                layers: vec![[ResidualSite::default(), ResidualSite::default()]; s.layers],
+                ..ResidualStats::default()
+            },
         })
     }
 
@@ -335,6 +432,10 @@ impl Candidate {
         [t.residual_sat, t.norm_sat, t.other_sat - t.norm_sat]
     }
 
+    pub(crate) fn residual_stats(&self) -> &ResidualStats {
+        &self.residual_stats
+    }
+
     pub(crate) fn reset_window(&mut self) {
         for layer in &mut self.layers {
             layer.cache.clear();
@@ -349,11 +450,16 @@ impl Candidate {
             ));
         }
         let t = &mut self.kernel;
-        let [res, gated_bits, inner] = self.format.fractions;
+        let [mut res, gated_bits, inner] = self.format.fractions;
+        let guard = self.format.residual_guard;
+        let old_clamps = t.tables.residual_sat;
         let mut x = self
             .emb
             .embedding_fixed(token, res, &mut t.tables.residual_sat);
-        for layer in &mut self.layers {
+        self.residual_stats.embedding_clamps += t.tables.residual_sat - old_clamps;
+        for (layer, [attention_site, ffn_site]) in
+            self.layers.iter_mut().zip(&mut self.residual_stats.layers)
+        {
             let input = t.norm(&x, &layer.att);
             let mut q = t.project(&layer.q, &input, Q_QK);
             let mut k = t.project(&layer.k, &input, Q_QK);
@@ -367,14 +473,14 @@ impl Candidate {
                 self.shape.heads / self.shape.kv_heads,
             );
             let out = t.project(&layer.o, &t.block(&mix, inner), res);
-            t.residual(&mut x, &out);
+            res = t.residual(&mut x, &out, res, guard, attention_site);
 
             let input = t.norm(&x, &layer.ffn);
             let gate = t.project(&layer.gate, &input, inner);
             let up = t.project(&layer.up, &input, inner);
             let gated = t.tables.swiglu_fixed(&gate, &up, inner, gated_bits);
             let out = t.project(&layer.down, &t.block(&gated, gated_bits), res);
-            t.residual(&mut x, &out);
+            res = t.residual(&mut x, &out, res, guard, ffn_site);
         }
         let xf = t.norm(&x, &self.final_gain);
         Ok(t.project(&self.emb, &xf, Q_QK))
@@ -389,6 +495,7 @@ mod tests {
         Format {
             rounding,
             fractions: [11; 3],
+            residual_guard: false,
         }
     }
 
@@ -404,6 +511,106 @@ mod tests {
         weights.extend([0.; 4]);
         raw.extend(weights.into_iter().flat_map(f32::to_le_bytes));
         FloatTransformer::decode_trainer_candidate(&raw).unwrap()
+    }
+
+    #[test]
+    fn residual_guard_rounds_the_whole_vector_and_stops_at_the_floor() {
+        let mut kernel = Kernel::new(fixture().shape, Rounding::Legacy).unwrap();
+        let sums = [32767, -32768, 3, -3];
+        let delta = [32767, -32768, 0, 0];
+        let mut guarded = sums;
+        let mut stats = ResidualSite::default();
+        let bits = kernel.residual(&mut guarded, &delta, 6, true, &mut stats);
+        assert_eq!(bits, 5);
+        assert_eq!(guarded, [32767, -32768, 2, -2]);
+        assert_eq!(
+            stats,
+            ResidualSite {
+                peak_q11: 65536 << 5,
+                overflowing_lanes: 2,
+                clamps: 0,
+                rescaled_vectors: 1,
+                min_fraction_bits: Some(5),
+            }
+        );
+        let bits = kernel.residual(&mut guarded, &delta, bits, true, &mut stats);
+        assert_eq!(bits, 5);
+        assert_eq!(guarded, [32767, -32768, 2, -2]);
+        assert_eq!(stats.peak_q11, 65536 << 6);
+        assert_eq!(stats.overflowing_lanes, 4);
+        assert_eq!(stats.rescaled_vectors, 1);
+        assert_eq!(stats.clamps, 2);
+        assert_eq!(kernel.tables.residual_sat, 2);
+
+        let mut unguarded = sums;
+        let mut stats = ResidualSite::default();
+        let bits = kernel.residual(&mut unguarded, &delta, 11, false, &mut stats);
+        assert_eq!(bits, 11);
+        assert_eq!(unguarded, sums);
+        assert_eq!(stats.clamps, 2);
+        assert_eq!(stats.rescaled_vectors, 0);
+        assert_eq!(stats.min_fraction_bits, Some(11));
+    }
+
+    #[test]
+    fn residual_diagnostics_merge_counts_peaks_and_observed_minima() {
+        let mut a = ResidualStats {
+            embedding_clamps: 2,
+            layers: vec![[ResidualSite::default(), ResidualSite::default()]],
+        };
+        a.layers[0][0] = ResidualSite {
+            peak_q11: 60000,
+            overflowing_lanes: 2,
+            clamps: 1,
+            rescaled_vectors: 1,
+            min_fraction_bits: Some(9),
+        };
+        let mut b = a.clone();
+        b.layers[0][0].peak_q11 = 50000;
+        b.layers[0][0].min_fraction_bits = Some(8);
+        let mut merged = ResidualStats::default();
+        merged.merge(&a);
+        merged.merge(&b);
+        assert_eq!(merged.embedding_clamps, 4);
+        assert_eq!(
+            merged.layers[0][0],
+            ResidualSite {
+                peak_q11: 60000,
+                overflowing_lanes: 4,
+                clamps: 2,
+                rescaled_vectors: 2,
+                min_fraction_bits: Some(8),
+            }
+        );
+        assert!(merged.to_string().contains("layer 0 FFN"));
+        assert!(!merged.to_string().ends_with('\n'));
+    }
+
+    #[test]
+    fn guarded_forward_carries_bits_to_ffn_and_restarts_for_each_token() {
+        let mut model = fixture();
+        model.emb[4] = 15.0;
+        model.rms_att[0] = 1.0;
+        model.wv[0] = 2.0;
+        model.wo[0] = 1.0;
+        let format = Format {
+            residual_guard: true,
+            ..standard(Rounding::Legacy)
+        };
+        let mut net = Candidate::build(&model, format).unwrap();
+        for expected_rescales in 1..=2 {
+            net.reset_window();
+            net.forward(1).unwrap();
+            let stats = net.residual_stats();
+            let [attention, ffn] = &stats.layers[0];
+            assert_eq!(attention.rescaled_vectors, expected_rescales);
+            assert_eq!(attention.min_fraction_bits, Some(10));
+            assert_eq!(ffn.min_fraction_bits, Some(10));
+            assert_eq!(
+                stats.embedding_clamps + attention.clamps + ffn.clamps,
+                net.clamps()[0]
+            );
+        }
     }
 
     #[test]
@@ -514,6 +721,7 @@ mod tests {
                 Format {
                     rounding: Rounding::Single,
                     fractions,
+                    residual_guard: false,
                 },
             )
         };

@@ -123,7 +123,20 @@ The seed 1 reply-only students were sensitive to the range of the fixed-point wo
 | 3.5M | 8,11,11 | 1.79789 | 1.93823 | 79.82% | 0.17504 | 1,062 / 0 / 9,342 |
 | 3.5M | 6,6,9 | 1.79789 | 1.81895 | 89.24% | 0.04738 | 0 / 0 / 0 |
 
-The 3.5M residual-only change isolates one large source of error. The others vary multiple scales together. The search tried five settings for 1.1M and eleven for 3.5M. These rows show selected examples. One alternative, 6,6,8, gave lower 3.5M BPB (1.80330) but had 32 residual clamps and weaker agreement (88.26%). Keep 8,8,9 and 6,6,9 as candidates for a separate check starting at dev index 16. Compare against 11,11,11 and include reply-only results. Repeat on seed 2 before choosing a format. Both calibration agreement rates fall below the stock T3 target of 92%. Neither shape is ready to promote.
+The 3.5M residual-only change isolates one large source of error. The others vary multiple scales together. The search tried five settings for 1.1M and eleven for 3.5M. These rows show selected examples. One alternative, 6,6,8, gave lower 3.5M BPB (1.80330) but had 32 residual clamps and weaker agreement (88.26%). Carry 8,8,9 and 6,6,9 into the second development screen below. Neither shape has native parity.
+
+#### Repeat across seeds
+
+[The full receipts and checkpoint hashes](https://github.com/pueo-labs/tokens4snes/issues/121) cover 623 more development conversations (indices 16 through 638), with 54,831 reply targets across 85,417 reply bytes. These earlier reply-only models use the original pretraining mix. The following host results use single rounding and 256-position windows. Agreement measures the fraction of teacher-forced reply targets for which the integer and float models chose the same top token. Clamps cover the whole pass. The final column uses a separate 26-case greedy development probe with a 120-token generation limit.
+
+| Size and seed | R,G,A | Float reply BPB | Integer reply BPB | Agreement | Residual clamps | Lexical passes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1.1M seed 1 | 8,8,9 | 1.24416 | 1.25697 | 94.36% | 0 | 3/26 |
+| 1.1M seed 2 | 8,8,9 | 1.24289 | 1.25469 | 94.42% | 0 | 4/26 |
+| 3.5M seed 1 | 6,6,9 | 1.02799 | 1.04709 | 93.36% | 0 | 8/26 |
+| 3.5M seed 2 | 6,6,9 | 1.02598 | 1.04810 | 92.97% | 1,246 | 6/26 |
+
+All four scored zero of six on tool calls. The second 3.5M seed also clipped 52 residual lanes during free generation. The first seed serves as a zero-clamp control for the [host residual guard](../math.md#candidate-int8-study-v1). Keep model quality, arithmetic agreement and native parity as separate gates. Development probes have already influenced the experiment design.
 
 The 1.1M checkpoint SHA-256 is `9495292f1b2e64ed09dd6e2565db873f8182e51d15611495d959dfb4dfecb070`. The 3.5M digest is `cb0a8d18360cef3e6cdebe30da019916a9d5aab6de693269bc8870d6e227a948`. Use the manifest above and the [playbook](training-playbook.md) with `--eval-docs 16 --offset-docs 0` to repeat the calibration. This short CPU diagnostic ran during a separate CUDA pilot. It provides no throughput evidence.
 

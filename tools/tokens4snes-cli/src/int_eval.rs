@@ -3,7 +3,7 @@
 use crate::corpus_reader::{CorpusSplit, read_verified_split};
 use crate::ref_model::{
     FloatTransformer, Tokenizer,
-    candidate::{Candidate, Format, Rounding},
+    candidate::{Candidate, Format, ResidualStats, Rounding},
 };
 use crate::sfc::{EXPECTED_TOK_SHA256, read_capped, sha256_hex};
 use std::{fmt::Write, path::Path};
@@ -111,6 +111,7 @@ struct Study {
     docs: Vec<Totals>,
     replies: Vec<Totals>,
     clamps: [usize; 3],
+    residuals: ResidualStats,
     bounds: Vec<u32>,
     kv: usize,
 }
@@ -161,6 +162,7 @@ fn evaluate(
         docs,
         replies,
         clamps: integer.clamps(),
+        residuals: integer.residual_stats().clone(),
         kv: integer.kv_bytes(),
         bounds: integer.row_bounds,
     })
@@ -210,6 +212,7 @@ fn study(
             let part = result?;
             total.docs.extend(part.docs);
             total.replies.extend(part.replies);
+            total.residuals.merge(&part.residuals);
             for (n, delta) in total.clamps.iter_mut().zip(part.clamps) {
                 *n += delta;
             }
@@ -218,7 +221,7 @@ fn study(
     })
 }
 
-fn report(result: Study, replies: bool) -> Result<String, String> {
+fn report(result: Study, replies: bool, residual_stats: bool) -> Result<String, String> {
     let mut out = format!(
         "KV payload {} B/position, {} B for 256 positions\nRow partial-sum bounds (classifier then layers) {:?}\ni16 clamps [residual, norm, other] {:?}",
         result.kv,
@@ -226,6 +229,9 @@ fn report(result: Study, replies: bool) -> Result<String, String> {
         result.bounds,
         result.clamps
     );
+    if residual_stats {
+        write!(out, "\n{}", result.residuals).unwrap();
+    }
     write!(out, "\nAll targets\n{}", metrics(&result.docs)?).unwrap();
     if replies {
         write!(out, "\nReply targets\n{}", metrics(&result.replies)?).unwrap();
@@ -322,6 +328,7 @@ pub(crate) fn load_inputs(repo: &Path, args: &[String]) -> Result<Inputs, String
         format: Format {
             rounding,
             fractions,
+            residual_guard: args.iter().any(|a| a == "--residual-guard"),
         },
     })
 }
@@ -334,7 +341,7 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
             return Err(format!("duplicate {arg}"));
         }
         match arg.as_str() {
-            "--json" => continue,
+            "--json" | "--residual-guard" | "--residual-stats" => continue,
             "--repo-root" | "--tokenizer" | "--corpus" | "--model" | "--model-sha256"
             | "--loss-on" | "--eval-docs" | "--offset-docs" | "--seq" | "--rounding"
             | "--fraction-bits" | "--threads" => {
@@ -366,11 +373,13 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         net,
         tokenizer,
         digest,
-        format: Format {
-            rounding,
-            fractions,
-        },
+        format,
     } = load_inputs(repo, args)?;
+    let Format {
+        rounding,
+        fractions,
+        residual_guard,
+    } = format;
     let dir = crate::flag_path(args, "--corpus").ok_or("eval-int requires --corpus DIR")?;
     let manifest = read_capped(&dir.join("manifest.tsv"), 16 * 1024 * 1024)?;
     let split = read_verified_split(
@@ -384,22 +393,17 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     if offset >= end {
         return Err("empty dev range".into());
     }
-    let result = study(
-        net,
-        Format {
-            rounding,
-            fractions,
-        },
-        &split,
-        &tokenizer,
-        offset..end,
-        seq,
-        threads,
-    )?;
+    let result = study(net, format, &split, &tokenizer, offset..end, seq, threads)?;
+    let policy = if residual_guard {
+        ", residual guard rg5"
+    } else {
+        ""
+    };
+    let stats = residual_guard || args.iter().any(|a| a == "--residual-stats");
     Ok(format!(
-        "Host int8 study v1, {rounding:?} activation rounding, fraction bits {fractions:?}, no native parity\nmodel {digest}\ncorpus manifest {} seq {seq} docs {offset}..{end} (end exclusive)\n{}",
+        "Host int8 study v1, {rounding:?} activation rounding, fraction bits {fractions:?}{policy}, no native parity\nmodel {digest}\ncorpus manifest {} seq {seq} docs {offset}..{end} (end exclusive)\n{}",
         sha256_hex(&manifest),
-        report(result, replies)?
+        report(result, replies, stats)?
     ))
 }
 
@@ -462,6 +466,8 @@ mod tests {
             "--fraction-bits 7,8",
             "--fraction-bits no",
             "--offset-docs -1",
+            "--residual-guard --residual-guard",
+            "--residual-stats --residual-stats",
             "--other 1",
         ] {
             let args: Vec<_> = format!("eval-int {options}")
@@ -502,15 +508,20 @@ mod tests {
         let fmt = Format {
             rounding: Rounding::Single,
             fractions: [8, 8, 9],
+            residual_guard: false,
         };
         let run = |threads| study(net.clone(), fmt, &split, &tok, 1..3, 3, threads).unwrap();
         let one = run(1);
         assert_eq!(one.docs[0].targets, 5);
         assert_eq!(one.docs[1].targets, 3);
-        let result = report(one, true).unwrap();
+        let result = report(one, true, false).unwrap();
         assert!(result.contains("6 target bytes, 8 targets, 8 top-1 matches"));
         assert!(result.contains("integer BPB 12.0000000"));
-        assert_eq!(result, report(run(2), true).unwrap());
+        assert_eq!(result, report(run(2), true, false).unwrap());
+        assert!(!result.contains("residual embedding clamps"));
+        let diagnostics = report(run(1), true, true).unwrap();
+        assert!(diagnostics.contains("residual embedding clamps 0"));
+        assert_eq!(diagnostics, report(run(2), true, true).unwrap());
         // The call starts a new evaluation window, followed by a masked
         // runtime result and another new window containing the answer.
         let conversation = CorpusSplit {
@@ -538,7 +549,11 @@ mod tests {
         .unwrap();
         assert_eq!(answer.replies[0].targets, 3);
         assert_eq!(answer.replies[0].bytes, 16);
-        assert!(report(answer, true).unwrap().contains("Reply targets"));
+        assert!(
+            report(answer, true, false)
+                .unwrap()
+                .contains("Reply targets")
+        );
         assert!(study(net, fmt, &split, &tok, 0..1, 5, 1).is_err());
     }
 }

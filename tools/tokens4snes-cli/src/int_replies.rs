@@ -39,7 +39,7 @@ impl Options {
                 return Err(format!("duplicate {flag}"));
             }
             match flag.as_str() {
-                "--show" | "--json" => continue,
+                "--show" | "--json" | "--residual-guard" => continue,
                 "--case-tsv" if heldout => continue,
                 "--conversations" if heldout => {}
                 "--probes" if !heldout => {}
@@ -221,7 +221,8 @@ fn evaluate(opts: &Options, inputs: Inputs, raw: &str) -> Result<String, String>
         Rounding::Single => "single",
     };
     let [r, g, a] = format.fractions;
-    let backend = format!("int8-{rule}-{r}-{g}-{a}");
+    let suffix = if format.residual_guard { "-rg5" } else { "" };
+    let backend = format!("int8-{rule}-{r}-{g}-{a}{suffix}");
     let dataset = sha256_hex(raw.as_bytes());
     let mut out = String::new();
     if !opts.tsv {
@@ -251,6 +252,9 @@ fn evaluate(opts: &Options, inputs: Inputs, raw: &str) -> Result<String, String>
             "\ni16 clamps, residual {residual}, norm {norm}, other {other}"
         )
         .unwrap();
+        if format.residual_guard {
+            write!(out, "\n{}", model.residual_stats()).unwrap();
+        }
     }
     Ok(out.trim_end().to_owned())
 }
@@ -313,6 +317,7 @@ mod tests {
             format: Format {
                 rounding: Rounding::Single,
                 fractions: [8, 8, 9],
+                residual_guard: false,
             },
         }
     }
@@ -329,6 +334,9 @@ mod tests {
             "probe-int --conversations export",
             "probe-int --limit 0",
             "probe-int --token 1",
+            "probe-int --residual-guard --residual-guard",
+            "probe-int --residual-guard=true",
+            "heldout-int --conversations test --residual-guard 1",
             "heldout-int",
             "heldout-int --conversations test --case-tsv --json",
             "heldout-int --conversations test --case-tsv --show",
@@ -348,11 +356,26 @@ mod tests {
         assert!(result.contains("effective 32"));
         assert!(result.contains("decisions [0, 0] stop TokenLimit"));
         assert!(result.contains("pass 0/2, chat 0/2"));
+        assert!(result.starts_with("Host greedy int8-single-8-8-9,"));
+        assert!(result.lines().last().unwrap().starts_with("i16 clamps,"));
         let opts = options("probe-int --offset 1 --limit 1 --positions 1 --show");
         let result = evaluate(&opts, tiny(), raw).unwrap();
         assert!(result.contains("decisions [] stop PositionLimit"));
         assert!(result.contains("form 0/1"));
         assert!(evaluate(&opts, tiny(), "chat\tx\tbot\n").is_err());
+    }
+
+    #[test]
+    fn guarded_probe_reports_statistics_after_the_original_summary() {
+        let mut input = tiny();
+        input.format.residual_guard = true;
+        let opts = options("probe-int --residual-guard --tokens 2 --show");
+        let result = evaluate(&opts, input, "chat\tx\tbot\n").unwrap();
+        assert!(result.starts_with("Host greedy int8-single-8-8-9-rg5,"));
+        let mut lines = result.lines();
+        assert!(lines.any(|line| line.starts_with("probe rows ")));
+        assert!(lines.next().unwrap().starts_with("i16 clamps,"));
+        assert!(lines.any(|line| !line.is_empty()));
     }
 
     #[test]
@@ -375,6 +398,7 @@ mod tests {
         input.format = Format {
             rounding: Rounding::Legacy,
             fractions: [11; 3],
+            residual_guard: false,
         };
         let second = evaluate(
             &options(&format!("{command} --case-tsv --offset 1")),
@@ -384,6 +408,18 @@ mod tests {
         .unwrap();
         assert_eq!(second.lines().count(), 2);
         assert!(second.contains("int8-legacy-11-11-11"));
+        let mut guarded = tiny();
+        guarded.format.residual_guard = true;
+        let guard_tsv = evaluate(
+            &options(&format!("{command} --case-tsv --residual-guard")),
+            guarded,
+            &raw,
+        )
+        .unwrap();
+        assert_eq!(
+            guard_tsv,
+            result.replace("\tint8-single-8-8-9\t", "\tint8-single-8-8-9-rg5\t")
+        );
         let result = evaluate(&options(&format!("{command} --show")), tiny(), &raw).unwrap();
         assert!(result.contains("called 0/1 right 0/1") && result.contains("chat n=0"));
         assert!(result.contains("word F1 0.000000") && result.contains("lexical prefixes"));

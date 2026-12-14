@@ -58,6 +58,7 @@ fn supported_backend(backend: &str) -> bool {
         && matches!(parts.next(), Some("6" | "7" | "8" | "9" | "10" | "11"))
         && matches!(parts.next(), Some("6" | "7" | "8" | "9" | "10" | "11"))
         && matches!(parts.next(), Some("8" | "9" | "10" | "11"))
+        && matches!(parts.next(), None | Some("rg5"))
         && parts.next().is_none()
 }
 
@@ -657,12 +658,31 @@ mod tests {
                 .unwrap_err()
                 .contains("settings")
         );
+        let guarded_a = a_text.replace("int8-single-8-8-9", "int8-single-8-8-9-rg5");
+        let guarded_b = b_text.replace("int8-single-8-8-9", "int8-single-8-8-9-rg5");
+        let guarded_a = parse(&guarded_a).unwrap();
+        let guarded_b = parse(&guarded_b).unwrap();
+        assert!(compare(&guarded_a, &guarded_b, None, 200, 9).is_ok());
+        assert!(
+            compare(&a, &guarded_b, None, 200, 9)
+                .unwrap_err()
+                .contains("settings")
+        );
+        let guarded_legacy = legacy.replace("int8-legacy-11-11-11", "int8-legacy-11-11-11-rg5");
+        assert!(parse(&guarded_legacy).is_ok());
         for invalid in [
             "int8-single",
             "int8-other-8-8-9",
             "int8-single-08-8-9",
             "int8-single-8-8-7",
             "int8-single-8-8-9-extra",
+            "int8-single-8-8-9-",
+            "int8-single-8-8-9-rg05",
+            "int8-single-8-8-9-rg4",
+            "int8-single-8-8-9-RG5",
+            "int8-single-8-8-9-rg5-rg5",
+            "int8-single-8-8-9-rg5-",
+            "cuda-rg5",
             "oracle",
         ] {
             let invalid_text = b_text.replace("int8-single-8-8-9", invalid);

@@ -823,12 +823,13 @@ VERBS:
   lifecycle [--core <libretro.so> [--capture <new.png>]] [--json]
             Run the shared ABI fixture at two WRAM direct pages.
   eval-int --corpus <trainer-dir> --model <path> --model-sha256 <hex> [--rounding single|legacy] [--fraction-bits 11,11,11] [--seq 256] [--offset-docs N] [--eval-docs N] [--threads 1] [--loss-on replies] [--json]
+            --residual-stats reports overflow by layer. --residual-guard also rescales on overflow down to Q5.
   probe-cart --model <path> --model-sha256 <hex> [--probes <tsv>] [--index 0] [--tokens 4]
             Stock shape, legacy int8, at most 16 prompt IDs. Requires Snes9x and Mesen-S.
   probe-int [--probes <tsv>] --model <path> --model-sha256 <hex> [--show]
   heldout-int --conversations <eligible-export> --model <path> --model-sha256 <hex> [--case-tsv | --show]
             Both use greedy int8 on the host. Options include --rounding single|legacy,
-            --fraction-bits R,G,A, --tokens 1..256, --positions 1..256, --limit N,
+            --fraction-bits R,G,A, --residual-guard, --tokens 1..256, --positions 1..256, --limit N,
             --offset N and --tokenizer <tok512>. Use --case-tsv without --json.
   eval --corpus <path> [--model <path> --model-sha256 <hex>] [--stock-context] [--candidate-float <path> --candidate-sha256 <hex> | --tiny1m <pinned-model.bin> [--raw-stories] | --samplers] [--window full|64|112|144|256] [--sinks 0|4] [--json]
             Score the 300 frozen validation excerpts with float and integer arithmetic.

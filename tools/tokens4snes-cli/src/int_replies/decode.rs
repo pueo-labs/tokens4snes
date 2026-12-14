@@ -127,6 +127,7 @@ mod tests {
             Format {
                 rounding: Rounding::Legacy,
                 fractions: [11; 3],
+                residual_guard: false,
             },
         )
         .unwrap();
