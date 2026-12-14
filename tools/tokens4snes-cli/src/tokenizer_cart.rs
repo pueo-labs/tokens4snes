@@ -141,8 +141,10 @@ fn image(
     Ok(rom)
 }
 
-pub(crate) fn live_image(repo: &Path, tok: &Tokenizer, wide: bool) -> Result<Vec<u8>, String> {
-    let defs = if wide { &["TERMINAL_INPUT", "WIDE_DRAFT"][..] } else { &["TERMINAL_INPUT"][..] };
+pub(crate) fn live_image(repo: &Path, tok: &Tokenizer, wide: bool, chat_limit: Option<&str>) -> Result<Vec<u8>, String> {
+    let defs = if let Some(limit) = chat_limit {
+        &["TERMINAL_INPUT", "WIDE_DRAFT", "CHAT_V1",limit][..]
+    } else if wide { &["TERMINAL_INPUT", "WIDE_DRAFT"][..] } else { &["TERMINAL_INPUT"][..] };
     let rom = crate::rombuild::diagnostic(repo, "bench_tok512.s", defs, MARKER)?;
     image(rom, tables(tok)?, "", true, false)
 }

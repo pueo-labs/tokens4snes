@@ -626,6 +626,17 @@ pub(crate) fn terminal_picture(
     used: usize,
     capacity: usize,
 ) -> Result<(), String> {
+    terminal_picture_mode(frame,prompt,continuation,used,capacity,false)
+}
+
+pub(crate) fn terminal_picture_mode(
+    frame: &EmuFrame,
+    prompt: &str,
+    continuation: &str,
+    used: usize,
+    capacity: usize,
+    chat: bool,
+) -> Result<(),String>{
     let active = crop_black(frame);
     if (active.width, active.height) != (256, 224) {
         return Err("missing terminal framebuffer".into());
@@ -633,16 +644,21 @@ pub(crate) fn terminal_picture(
     let mut ink = vec![false; 256 * 224];
     let glyphs = crate::padbench::golden_glyphs();
     let full_label = if used == capacity { "FULL" } else { "" };
-    for (base, start, text) in [(1, 1, "B EDIT"), (3, 1, prompt), (6, 1, continuation), (24, 1, "CONTEXT"), (24, 26, full_label)] {
+    let title=if chat {"T4S CHAT V1"}else{""};
+    for (base, start, text) in [(1, 1, "B EDIT"), (2,1,title), (3, 1, prompt), (6, 1, continuation), (24, 1, "CONTEXT"), (24, 26, full_label)] {
         let skipped_rows = text.chars().count().div_ceil(30).saturating_sub(16);
         for (i, c) in text.chars().skip(skipped_rows * 30).enumerate() {
             let col = start + i % 30;
             let row = base + i / 30;
             for y in 0..8 {
-                let bits = match c.to_ascii_uppercase() {
-                    ' ' => 0,
-                    letter @ 'A'..='Z' => glyphs[letter as usize - 'A' as usize + 1][y * 2],
-                    other => crate::padbench::display_glyph(other)[y],
+                let bits = if chat {
+                    crate::chat_font::rows(crate::chat_font::tile(c)).ok_or("missing chat glyph")?[y]
+                } else {
+                    match c.to_ascii_uppercase() {
+                        ' ' => 0,
+                        letter @ 'A'..='Z' => glyphs[letter as usize - 'A' as usize + 1][y * 2],
+                        other => crate::padbench::display_glyph(other)[y],
+                    }
                 };
                 for x in 0..8 {
                     ink[(8 * row + y) * 256 + 8 * col + x] = bits & (0x80 >> x) != 0;

@@ -277,7 +277,11 @@ lines:
     .a8
     ldy #0
 @row:
+.ifdef CHAT_V1
+    lda chat_font_symbols,y
+.else
     lda digits,y
+.endif
     sta VMDATAL
     stz VMDATAL+1
     iny

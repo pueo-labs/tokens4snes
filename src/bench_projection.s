@@ -617,6 +617,10 @@ edit_entry:
     rep #$20
     .a16
     stz a:$1f42
+.ifdef CHAT_V1
+    lda #0
+    sta f:CHAT_STOP
+.endif
 .ifdef ACTION_INPUT
     lda #0
     sta f:$7e38b0

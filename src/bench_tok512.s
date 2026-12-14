@@ -201,6 +201,10 @@ T_BUF   = $0400
         bcc @valid_keyboard
         jmp @invalid
 @valid_keyboard:
+        .ifdef CHAT_V1
+            clc
+            adc #7
+        .endif
     .else
         lda prompt_len
     .endif
@@ -228,7 +232,29 @@ T_BUF   = $0400
     tya
     cmp a:T_LEN
     bcs @merge
-    .ifdef TERMINAL_INPUT
+    .ifdef CHAT_V1
+        ; Read the framing and the draft as one byte stream, so a normal
+        ; BPE merge can cross either boundary. Leave editor bytes untouched.
+        cpy #6
+        bcc @chat_prefix
+        inc a
+        cmp a:T_LEN
+        beq @chat_lf
+        tyx
+        lda f:CHAT_DRAFT-6,x
+        ; Editor input is A..Z and spaces. Keep the first letter as shown
+        ; and lowercase the remaining bytes for the conversation vocabulary.
+        cpy #6
+        beq @chat_byte
+        ora #$0020
+        bra @chat_byte
+@chat_prefix:
+        lda chat_prefix,y
+        bra @chat_byte
+@chat_lf:
+        lda #10
+@chat_byte:
+    .elseif .defined(TERMINAL_INPUT)
         lda a:$1f72,y
     .else
         lda prompt,y
@@ -258,7 +284,7 @@ T_BUF   = $0400
     lda a:T_COUNT
     beq @invalid
 .ifdef WIDE_DRAFT
-    cmp #2*(DRAFT_CAP+2)+1
+    cmp #2*DRAFT_TOK_CAP+1
 .else
     cmp #11
 .endif
@@ -288,6 +314,10 @@ T_BUF   = $0400
 @park:
     bra @park
 .endproc
+
+.ifdef CHAT_V1
+chat_prefix: .byte "User: ",0
+.endif
 
 .byte "TOKENS4SNES-BPE512",0
 flags:      .word 0

@@ -23,6 +23,8 @@ mod assistant_decode;
 #[path = "../../assistant_tools.rs"]
 mod assistant_tools;
 mod int_replies;
+mod chat_v1;
+mod chat_font;
 mod decoding_eval;
 mod convert;
 mod cpu;
@@ -188,6 +190,7 @@ fn dispatch() -> Result<(), String> {
         "playtest-check" => finish("playtest-check",json,playtest::verify(&repo,&args)),
         "playtest-kit" => finish("playtest-kit",json,playtest::run(&repo,&args)),
         "terminal-decode-check" => finish("terminal-decode-check",json,projection::terminal_decode::run(&repo,&args)),
+        "chat-check" => finish("chat-check",json,projection::chat_check::run(&repo,&args)),
         "context-ring-check" => finish("context-ring-check",json,projection::context_ring::run(&repo,&args)),
         "saved-replay-check" => finish("saved-replay-check", json, projection::saved_replay::run(&repo, &args)),
         "station-head-check" => finish("station-head-check", json, projection::station_head::run(&repo, &args)),
@@ -303,9 +306,10 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     if target == "notice-board" { return notice::build(repo,args); }
     if target == "midnight" { return midnight::build(repo, args); }
     if target == "terminal" { return projection::build_terminal(repo, args); }
+    if target == "chat" { return chat_v1::build(repo, args); }
     if target != "blank" {
         return Err(format!(
-            "unknown build target '{target}', expected blank, fragment-card, terminal, midnight, action-desk, comet-dispatch, good-measure, intermission-club, pulse-deck, scene-composer, museum, notice-board, turtle, picture, signal-voice, station-sound, voice-workshop or vanishing-act"
+            "unknown build target '{target}', expected blank, fragment-card, chat, terminal, midnight, action-desk, comet-dispatch, good-measure, intermission-club, pulse-deck, scene-composer, museum, notice-board, turtle, picture, signal-voice, station-sound, voice-workshop or vanishing-act"
         ));
     }
     let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/blank.sfc"));
@@ -689,6 +693,8 @@ VERBS:
             past 2 MiB is rejected. A text symlink is rejected and not followed.
             A text fifo is rejected and not opened.
   build     --target terminal [--count 6..256] [--fastrom] [--dry] [--out <file.sfc>] [--force] [--dry-run]
+  build     --target chat [--model <chat-v1.bin>] [--count 18..256] [--slowrom] [--out <file.sfc>]
+  chat-check --core <libretro.so> [--model <chat-v1.bin>] [--count 18..256] [--request <letters and spaces>] [--slowrom] [--capture <file.png>]
   build     --target picture --prompt <text> [--prints <training.txt>] [--ordered-features] [--turntable] [--out <file.sfc>] [--force]
   build     --target vanishing-act [--volunteer learned|attentive|distracted] [--out <file.sfc>] [--force]
   build     --target action-desk|good-measure|museum|notice-board|signal-voice|station-sound|voice-workshop [--out <file.sfc>] [--force] [--dry-run]

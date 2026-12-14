@@ -16,7 +16,11 @@
     cpx #0
     beq @restored
     dex
+.ifdef CHAT_V1
+    lda f:CHAT_DRAFT,x
+.else
     lda a:$1f72,x
+.endif
 .ifdef WIDE_DRAFT
     cmp #32
     bne :+
@@ -46,6 +50,21 @@
     iny
     cpy #edit_hint_end-edit_hint
     bne @label
+.ifdef CHAT_V1
+    lda #2
+    sta a:ROW
+    lda #1
+    sta a:COL
+    ldy #0
+@chat_title:
+    phy
+    lda chat_title,y
+    jsr put_tile
+    ply
+    iny
+    cpy #chat_title_end-chat_title
+    bne @chat_title
+.endif
     jsr draw_prompt
     jsr draw_keys
     ; The NMI raised the cancel flag when B interrupted the last turn. Reset
@@ -97,7 +116,7 @@
     beq @editing
     jmp @submit
 @editing:
-.ifdef TERMINAL_SETTINGS
+.if .defined(TERMINAL_SETTINGS) .and (.not .defined(CHAT_V1))
     bit #$0040
     beq :+
     sep #$20
@@ -290,6 +309,23 @@
 @submit:
     sep #$20
     .a8
+.ifdef CHAT_V1
+    ; Never spend a full inference turn on an empty or all-space request.
+    ldx a:PLEN
+@chat_validate:
+    cpx #0
+    beq @chat_empty
+    dex
+    lda a:PROMPT,x
+    beq @chat_validate
+    bra @chat_ready
+@chat_empty:
+    ldy #empty_note-status_lines
+    ldx #empty_note_end-empty_note
+    jsr draw_status
+    jmp @upload
+@chat_ready:
+.endif
 .ifdef ACTION_PANEL
     ; An order has two or three letters. Refuse a shorter draft in place.
     lda a:PLEN
@@ -323,7 +359,11 @@
     ; Those keys do nothing until the turn ends.
     rep #$20
     .a16
+.ifdef CHAT_V1
+    lda #5*32
+.else
     lda #13*32
+.endif
     sta VMADD
     lda #writing_footer
     sta a:$4302
@@ -434,9 +474,18 @@ stopped_note: .byte 19,20,15,16,16,5,4,0,0,4,18,1,6,20,0,11,5,16,20
 stopped_note_end:
 short_note: .byte 15,18,4,5,18,0,14,5,5,4,19,0,20,23,15,0,12,5,20,20,5,18,19
 short_note_end:
+.ifdef CHAT_V1
+; ASK A QUESTION OR PICK A TOPIC
+empty_note: .byte 1,19,11,0,1,0,17,21,5,19,20,9,15,14,0,15,18,0,16,9,3,11,0,1,0,20,15,16,9,3
+empty_note_end:
+.endif
 .ifndef ACTION_PANEL
 ; Rows 13 to 19 while the model writes. Row 15 says how to stop.
 writing_footer:
+.ifdef CHAT_V1
+    ; Clear the now-inactive key grid as well as the starter footer.
+    .res 8*32*2,0
+.endif
     .res 2*32*2,0
     .word 0,2,0,19,20,15,16,19,0,1,14,4,0,11,5,5,16,19,0,20,8,5,0,4,18,1,6,20
     .res 2*(32-28),0
@@ -497,13 +546,29 @@ writing_hint: .byte 0,23,18,9,20,9,14,7,0,0,2,0,5,4,9,20
 ; One byte of editor-only work. The stored draft and its tokenizer IDs
 ; stay independent of the highlighted seed.
 STARTER_OFFSET = $0548
+.ifdef CHAT_V1
+; T4S CHAT V1. Inspector digit tiles start at 45.
+chat_title: .byte 20,49,19,0,3,8,1,20,0,22,46
+chat_title_end:
+starter_letters: .byte 8,5,25, 23,8,25, 19,21,14
+.else
 starter_letters: .byte 6,15,7, 15,23,12, 11,5,25
+.endif
 starter_title: .byte 19,20,1,18,20,5,18
 starter_title_end:
 starter_help: .byte 12,0,18,0,2,18,15,23,19,5,0,0,0,25,0,21,19,5
 starter_help_end:
 .ifdef WIDE_DRAFT
+.ifdef CHAT_V1
+; SELECT SPACE   LIMIT NN
+space_hint: .byte 19,5,12,5,3,20,0,19,16,1,3,5,0,0,0,12,9,13,9,20,0
+.if DRAFT_CAP >= 10
+    .byte 45+(DRAFT_CAP/10)
+.endif
+    .byte 45+(DRAFT_CAP .mod 10)
+.else
 space_hint: .byte 19,5,12,5,3,20,0,19,16,1,3,5,0,0,0,5,9,7,8,20,0,3,5,12,12,19
+.endif
 space_hint_end:
 .endif
 
@@ -575,13 +640,13 @@ space_hint_end:
     iny
     dex
     bne @letter
-.ifdef TERMINAL_SETTINGS
+.if .defined(TERMINAL_SETTINGS) .and (.not .defined(CHAT_V1))
     jmp draw_decode_setting
 .else
     rts
 .endif
 .endproc
-.ifdef TERMINAL_SETTINGS
+.if .defined(TERMINAL_SETTINGS) .and (.not .defined(CHAT_V1))
 .include "terminal_decoding.inc"
 .endif
 .endif
