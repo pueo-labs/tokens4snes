@@ -32,6 +32,7 @@ use std::io::BufRead;
 #[path = "../../assistant_cases.rs"]
 pub(crate) mod assistant_cases;
 pub(crate) mod heldout_compare;
+pub(crate) mod tool_traces;
 
 use assistant_cases::{
     CaseProvenance, HEADER, Kind, Probes, family_key, first_user, good_form, heldout_cases, norm_turn, opens_turn,

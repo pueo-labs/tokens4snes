@@ -7,6 +7,8 @@
 mod assist;
 #[path = "../../assistant_decode.rs"]
 mod assistant_decode;
+#[path = "../../assistant_tools.rs"]
+mod assistant_tools;
 mod bpe;
 mod ckpt;
 mod corpus;
@@ -354,6 +356,7 @@ fn dispatch(args: &[String]) -> Result<String, String> {
         Some("specs") => teach::specs(args),
         Some("teach-export") => teach::export(args),
         Some("assist-export") => assist::export(args),
+        Some("tool-traces") => assist::tool_traces::run(args),
         Some("probe") => assist::probe(args),
         Some("heldout") => assist::heldout(args),
         Some("heldout-compare") => assist::heldout_compare::run(args),

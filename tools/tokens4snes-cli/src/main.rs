@@ -20,6 +20,8 @@ mod int_eval;
 mod assistant_cases;
 #[path = "../../assistant_decode.rs"]
 mod assistant_decode;
+#[path = "../../assistant_tools.rs"]
+mod assistant_tools;
 mod int_replies;
 mod decoding_eval;
 mod convert;
@@ -829,6 +831,7 @@ VERBS:
   probe-cart --model <path> --model-sha256 <hex> [--probes <tsv>] [--index 0] [--tokens 4]
             Stock shape, legacy int8, at most 16 prompt IDs. Requires Snes9x and Mesen-S.
   probe-int [--probes <tsv>] --model <path> --model-sha256 <hex> [--show]
+            With --typed-tools, supply a seven-column development file via --probes.
   heldout-int --conversations <eligible-export> --model <path> --model-sha256 <hex> [--case-tsv | --show]
             Both use greedy int8 on the host. Options include --rounding single|legacy,
             --fraction-bits R,G,A, --residual-guard, --tokens 1..256, --positions 1..256, --limit N,
