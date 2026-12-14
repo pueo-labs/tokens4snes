@@ -288,6 +288,9 @@ fn logged_rows(raw: &[u8], config: &Config<'_>) -> Result<(Vec<Value>, bool), St
 }
 
 fn collect(dir: &Path) -> Result<Value, String> {
+    if open(&dir.join("eval.pending"))?.is_some() {
+        return Err("pending evaluation, resume the original train command before inspecting or backfilling".into());
+    }
     let raw = read(&dir.join("config.txt"), 16 * 1024)?.ok_or("missing config.txt")?;
     let config = Config::parse(&raw)?;
     let logfile = read(&dir.join("log.tsv"), 16 * 1024 * 1024)?;
@@ -839,6 +842,38 @@ mod tests {
                 .unwrap_err()
                 .contains("invalid checkpoint identity")
         );
+    }
+
+    #[test]
+    fn pending_evaluation_blocks_backfill_even_when_log_looks_complete() {
+        let fixture = Fixture::new();
+        fixture.complete(true);
+        fixture.write("eval.pending", "in flight");
+        assert!(
+            collect(&fixture.0)
+                .unwrap_err()
+                .contains("pending evaluation")
+        );
+        assert!(!fixture.0.join(RUN_JSON).exists());
+    }
+
+    #[test]
+    fn only_parent_initialized_replay_records_a_parent_on_the_card() {
+        for init in ["parent", "scratch"] {
+            let fixture = Fixture::new();
+            fixture.complete(true);
+            let dir = &fixture.0;
+            let config = fs::read_to_string(dir.join("config.txt")).unwrap();
+            fixture.write(
+                "config.txt",
+                config.replace("init=scratch", &format!("init={init}")),
+            );
+            publish(dir, collect(dir).unwrap(), evidence(None, None).unwrap()).unwrap();
+            let card = model_card(&["--run".into(), dir.to_string_lossy().into_owned()]).unwrap();
+            assert!(card.contains("Replay rows per batch 3 of 4"));
+            assert!(card.contains(&"1".repeat(64)));
+            assert_eq!(card.contains(&"2".repeat(64)), init == "parent");
+        }
     }
 
     #[test]

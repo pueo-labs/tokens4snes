@@ -20,6 +20,7 @@
 
 mod objective;
 mod replay;
+mod journal;
 
 use crate::assist::TurnTarget;
 use crate::ckpt::{Checkpoint, Shape, TRAINABLE_FAMILIES, sha256_hex};
@@ -237,7 +238,7 @@ fn checkpoint_name(step: usize) -> String {
     format!("step{step:07}.bin")
 }
 
-fn save_state(path: &Path, config: &str, s: &State) -> Result<(), String> {
+fn save_state(path: &Path, config: &str, s: &State) -> Result<String, String> {
     let mut raw = format!("{config}\nstep={}\n", s.step).into_bytes();
     for group in [&s.params, &s.m, &s.v] {
         for f in group {
@@ -249,14 +250,22 @@ fn save_state(path: &Path, config: &str, s: &State) -> Result<(), String> {
     let digest = sha256_hex(&raw);
     raw.extend_from_slice(digest.as_bytes());
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, &raw).map_err(|e| format!("write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("publish {}: {e}", path.display()))
+    clear_checkpoint_stage(&tmp)?;
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&tmp)
+        .map_err(|e| format!("create {}: {e}", tmp.display()))?;
+    file.write_all(&raw)
+        .and_then(|()| file.sync_all())
+        .map_err(|e| format!("sync {}: {e}", tmp.display()))?;
+    drop(file);
+    std::fs::rename(&tmp, path).map_err(|e| format!("publish {}: {e}", path.display()))?;
+    Ok(digest)
 }
 
-fn load_state(path: &Path, config: &str, shape: &Shape) -> Result<State, String> {
+fn load_state_with_digest(path: &Path, config: &str, shape: &Shape) -> Result<(State, String), String> {
     let raw = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
     let (body, digest) = raw.split_at(raw.len().checked_sub(64).ok_or("state truncated")?);
-    if sha256_hex(body).as_bytes() != digest {
+    let actual = sha256_hex(body);
+    if actual.as_bytes() != digest {
         return Err("state checksum mismatch".into());
     }
     let first = body.iter().position(|&b| b == b'\n').ok_or("state header")?;
@@ -279,10 +288,13 @@ fn load_state(path: &Path, config: &str, shape: &Shape) -> Result<State, String>
         families[..TRAINABLE_FAMILIES].iter().map(|&(_, n)| floats.by_ref().take(n).collect()).collect()
     };
     let (params, m, v) = (group(), group(), group());
-    if floats.next().is_some() || v.iter().zip(&families).any(|(f, &(_, n))| f.len() != n) {
+    if !(rest.len() - second - 1).is_multiple_of(4)
+        || floats.next().is_some()
+        || v.iter().zip(&families).any(|(f, &(_, n))| f.len() != n)
+    {
         return Err("state size mismatch".into());
     }
-    Ok(State { step, params, m, v })
+    Ok((State { step, params, m, v }, actual))
 }
 
 fn upload(v: &[Vec<f32>], dev: &burn::tensor::Device) -> Vec<Tensor<1>> {
@@ -572,15 +584,17 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
     let scored_mask = TrainMask::new(&train, vocab, &config);
     let dev_mask: Option<Vec<bool>> = config.replies.then(|| split_mask(&dev_split, vocab));
     let backend = flag(args, "--backend").unwrap_or(crate::default_backend().into());
-    let dev = device(&backend)?;
     let config_path = run_dir.join("config.txt");
     if config_path.try_exists().map_err(|e| e.to_string())?
         && fs::read_to_string(&config_path).map_err(|e| e.to_string())?.trim_end() != line
     {
         return Err("run directory belongs to a different configuration".into());
     }
-    let mut state = if state_path.try_exists().map_err(|e| e.to_string())? {
-        let state = load_state(&state_path, &line, &shape)?;
+    let log_path = run_dir.join("log.tsv");
+    let journal = journal::Journal::new(&run_dir);
+    journal.recover(&line, &template, config.steps, config.eval_every)?;
+    let (mut state, mut previous) = if state_path.try_exists().map_err(|e| e.to_string())? {
+        let (state, digest) = load_state_with_digest(&state_path, &line, &shape)?;
         if state.step > 0 && (state.step == config.steps || state.step.checked_rem(config.eval_every) == Some(0)) {
             let checkpoint = run_dir.join(checkpoint_name(state.step));
             if checkpoint
@@ -590,29 +604,44 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
                 checkpoint_exists_with_bytes(&checkpoint, &template.with_families(&state.params)?)?;
             }
         }
-        state
+        (state, Some(digest))
     } else {
-        for name in ["run.json", "log.tsv"] {
-            if run_dir.join(name).try_exists().map_err(|e| e.to_string())? {
-                return Err(format!("found {name} without resumable state, use a fresh run directory"));
-            }
+        if run_dir.join("run.json").try_exists().map_err(|e| e.to_string())?
+            || (log_path.try_exists().map_err(|e| e.to_string())?
+                && fs::read(&log_path).map_err(|e| e.to_string())?
+                    != format!("{}\n", log_header(config.replies)).as_bytes())
+        {
+            return Err("found evaluation artifacts without resumable state, use a fresh run directory".into());
         }
         let params = match config.init.as_str() {
             "scratch" => init_scratch(&shape, config.seed),
             _ => template.families(),
         };
         let zeros: Vec<Vec<f32>> = params.iter().map(|f| vec![0.0; f.len()]).collect();
-        std::fs::write(run_dir.join("config.txt"), format!("{line}\n")).map_err(|e| e.to_string())?;
-        State { step: 0, params, m: zeros.clone(), v: zeros }
+        if !config_path.try_exists().map_err(|e| e.to_string())? {
+            let mut config_file = OpenOptions::new().write(true).create_new(true).open(&config_path)
+                .map_err(|e| format!("open run config: {e}"))?;
+            writeln!(config_file, "{line}").and_then(|()| config_file.sync_all())
+                .map_err(|e| format!("sync run config: {e}"))?;
+        }
+        (State { step: 0, params, m: zeros.clone(), v: zeros }, None)
     };
+    let header = log_header(config.replies);
+    if !log_path.exists() {
+        if state.step >= config.eval_every || state.step == config.steps {
+            return Err("optimizer state already reached an evaluation but log.tsv is missing".into());
+        }
+        let mut log = OpenOptions::new().write(true).create_new(true).open(&log_path)
+            .map_err(|e| format!("create evaluation log: {e}"))?;
+        writeln!(log, "{header}").and_then(|()| log.sync_all())
+            .map_err(|e| format!("sync evaluation log header: {e}"))?;
+    }
+    journal.validate_progress(&header, state.step, config.steps, config.eval_every)?;
     if state.step == config.steps {
         crate::runs::confirm_complete(&run_dir)?;
         return Ok(format!("{line}\ncompleted and verified at update {}", state.step));
     }
-    let log_path = run_dir.join("log.tsv");
-    if !log_path.exists() {
-        std::fs::write(&log_path, format!("{}\n", log_header(config.replies))).map_err(|e| e.to_string())?;
-    }
+    let dev = device(&backend)?;
     let mut flat: Vec<Flat> = upload(&state.params, &dev).into_iter().map(|t| t.require_grad()).collect();
     let inner_dev = dev.clone().without_autodiff();
     let mut m = upload(&state.m, &inner_dev);
@@ -721,8 +750,6 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
             state.v = model::download(&v);
             let bin = template.with_families(&state.params)?;
             let name = checkpoint_name(state.step);
-            publish_checkpoint(&run_dir.join(&name), &bin)?;
-            save_state(&state_path, &line, &state)?;
             let mut row = format!(
                 "{}\t{lr:.6}\t{:.5}\t{:.5}\t{:.5}\t{seen}\t{secs:.1}\t{rate:.0}\t{name} {}",
                 state.step,
@@ -735,12 +762,8 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
             if let Some(r) = replies {
                 write!(row, "\t{:.5}\t{:.5}", r.nats_per_token(), r.bits_per_byte()).unwrap();
             }
+            previous = Some(journal.commit(&line, &state, previous.as_deref(), &bin, &row)?);
             println!("{row}");
-            std::fs::OpenOptions::new()
-                .append(true)
-                .open(&log_path)
-                .and_then(|mut f| writeln!(f, "{row}"))
-                .map_err(|e| e.to_string())?;
             summary = row;
             acc_loss = 0.0;
             acc_steps = 0;
