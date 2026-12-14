@@ -10,7 +10,7 @@ The cartridge models run on the console's own 5A22 CPU in original 65816 assembl
 
 | **T4S Chat v1** · [Try the assistant](docs/models/chat-v1.md) | **Super Midnight Signal** · [Follow the beam](docs/games.md) |
 | :--- | :--- |
-| ![The chat cartridge answers HEY with Hey there! How can I help you today?](docs/previews/chat-v1.png) | ![Cape Orion lighthouse and the three-pulse clue](docs/previews/cape-orion.png) |
+| ![The chat cartridge replies to HELLO with a greeting and an offer to help](docs/previews/chat-v1.png) | ![Cape Orion lighthouse and the three-pulse clue](docs/previews/cape-orion.png) |
 | Type with the controller. Watch a [scratch-trained model](docs/models/chat-v1.md#controller-replays) write its reply on the 5A22. | Read the watch log, catch the flashes and decide which broadcast to file. |
 | **Super TURTLE** · [Explore the pond](docs/games.md) | **Night Bus** · [Hear a drum fill](docs/audio/slipstream-fill.wav) |
 | ![A school of minnows beneath the willow roots](docs/previews/turtle-dive.png) | ![Salt Air with eight voice lights and live controls](docs/previews/night-bus.png) |

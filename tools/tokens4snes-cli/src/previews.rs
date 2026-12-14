@@ -138,7 +138,7 @@ mod tests {
             rgb: image.rgb,
         };
         let check = |frame: &crate::emu::EmuFrame| crate::emu::chat_picture(
-            frame, "HEY", "Bot: Hey there! How can I help you today?", 29, 64,
+            frame, "HELLO", "Bot: Hello! How can I help you today?", 30, 64,
         );
         check(&frame).unwrap();
         frame.rgb[48 * 256 + 9] = [0, 0, 0];

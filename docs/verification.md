@@ -461,7 +461,7 @@ The terminal gallery ROM uses the source-only fixture to reproduce [the editor](
 | [cape-orion-ja](screens/cape-orion-ja.png) | Mesen-S | `0adc85a698c49fbe501242d6a75dcb2265a3d4fa658ee0267c99d999e4b7226c` |
 | [notices](screens/notices.png) | Mesen-S | `0ed17bd38a6063113b6b975004673395c948c5465bf83634cffb62af951a7a88` |
 | [terminal-reply](screens/terminal-reply.png) | Snes9x (local checkpoint) | `ac96375d340f446579ebac4141791a0280a5c5bcaac10c4be8aabfa60e3530e9` |
-| [chat-v1](screens/chat-v1.png) | Snes9x (local checkpoint) | `96538ddf58cc5c2e81cc9ab339a7322a7fa8ebc9aeff5a5a1965e46571ae365b` |
+| [chat-v1](screens/chat-v1.png) | Snes9x (local checkpoint) | `fcaabc0390a3409349d02638d243d5ebd166b6fd83eb1965256afdd46fdfa6cc` |
 | [terminal-decoding](screens/terminal-decoding.png) | Snes9x | `f3aff889e409425d16a05928df4847a813ae2f91a5709bd53653ea66daa3dd8e` |
 | [voice-workshop](screens/voice-workshop.png) | Snes9x | `f7675787956e9c4f0865eaba1655ec38c3f4e07ea5ff17c2e1146c29917f2de7` |
 | [postcard-harbor](screens/postcard-harbor.png) | Snes9x | `06737087023a992be8d8c059e18f29c6e158b140ae079e2153d7a8d62fa9dbb9` |

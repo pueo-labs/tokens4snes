@@ -10,8 +10,9 @@ const CHECKPOINTS: &[&str] = &[
     "08b258323fdadbf72b13541a520121ff2fd6c785b5b42d1d60c6237bec6a2b5d",
     "1d304ace27c31a5d134dbde1baefa26cbb502c7b9197072fe0444a0c3ede41ae",
     "c0466529e8d37fe09770116aa816cc68726df8537861782a82497ccfdb998d38",
+    "aabd6ed55f61c8e86df15efd77bda24f337663f58f2dac65cfe3cde1b5ee7d66",
 ];
-const DEFAULT_CHECKPOINT: &str = CHECKPOINTS[1];
+const DEFAULT_CHECKPOINT: &str = CHECKPOINTS[3];
 const DEFAULT_POSITIONS: u16 = 64;
 const DEFAULT_ROM: &str = "build/chat-v1.sfc";
 const DEFAULT_MODEL: &str = "models/chat-v1.bin";
