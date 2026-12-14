@@ -863,6 +863,10 @@ page_jumps:
     .a8
     .i16
     lda z:CARD
+    cmp #TAPE_CARD
+    bne :+
+    jmp draw_tape
+:
     cmp #3
     bne :+
     jmp draw_encore
@@ -995,6 +999,9 @@ page_jumps:
     jsr buf_show
     lda #25
     ldx #encore_keys
+    jsr ink_line
+    lda #26
+    ldx #book_back
     jmp ink_line
 .endproc
 
@@ -1279,7 +1286,8 @@ lick_keys2: .asciiz "Y A WORD INSTEAD"
 songbook_word: .asciiz "SONGBOOK   ENCORE"
 song_word: .asciiz "SONG "
 of_word: .asciiz " OF "
-encore_keys: .asciiz "SELECT NEXT  A PLAY  B BACK"
+encore_keys: .asciiz "SELECT NEXT  A YARD  X TAPE"
+book_back: .asciiz "B BACK"
 counting_in: .asciiz "COUNTING IN"
 hook_lick: .asciiz "THE HOOK LICK"
 guitar_solo: .asciiz "GUITAR SOLO"

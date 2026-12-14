@@ -477,7 +477,7 @@ The terminal gallery ROM uses the source-only fixture to reproduce [the editor](
 | [intermission-matinee](screens/intermission-matinee.png) | Snes9x | `7e095c6ada518db3a6d98028d94a7bccf0f55b16fb957dfa2ba787200174935d` |
 | [turtle-dive](screens/turtle-dive.png) | Snes9x | `9a38437ea877b970ef480af66299d113a879445a9c342fe4ce55f930b5d6858a` |
 | [comet-dispatch](screens/comet-dispatch.png) | Snes9x | `0b1ab728d3bb3e0597416d94e98a2a5010d8cf27cfaed30f1172927a97000647` |
-| [measure-yard](screens/measure-yard.png) | Snes9x | `c8512c0534f26f8cc68d6448e1c9db6de7d538a1c6a9b18f3bbefd7295367e08` |
+| [measure-yard](screens/measure-yard.png) | Snes9x | `de32a45ee69d74a8e1b882d10bb4470dfe5f812f90024428f8a1c5e1dc3feb29` |
 | [pulse-deck](screens/pulse-deck.png) | Snes9x | `4cb7ba0a8f28bf087e574fbe0cb9390b05bbc729261c307efa27b13fc2e9bbcb` |
 | [pulse-jam](screens/pulse-jam.png) | Snes9x | `c89e71763d8d90f7811de4a86991260576232409f38db08a511183a3d71faa9a` |
 | [pulse-glass-echo](audio/pulse-glass-echo.wav) | Snes9x | `47bf2fecc6f50afb6fe946171314d8702d91fbc1ce1cca46587e5364ebd9c8f5` |

@@ -156,6 +156,8 @@ pub(super) fn tiles() -> Result<Tiles, String> {
             ]);
         }
     }
+    let tape = map_of(&art::tape());
+    rooms.push([tape.clone(), tape.clone(), tape]);
     if tiles.len() > 1024 || tiles.len() * 32 > 0x8000 {
         return Err(format!("{} background tiles overflow a bank", tiles.len()));
     }

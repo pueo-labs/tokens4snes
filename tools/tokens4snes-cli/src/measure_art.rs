@@ -41,6 +41,88 @@ pub(super) const YARD_RGB: [[u16; 3]; 16] = [
     [25, 13, 6],
     [8, 15, 9],
 ];
+/// A cream paper label over a charcoal shell, sitting on the studio desk.
+pub(super) fn tape() -> Canvas {
+    let mut c = Canvas(vec![7; WIDTH * HEIGHT]);
+    for y in (0..152).step_by(24) {
+        c.rect(0, y, 256, 2, 6);
+        c.rect(0, y + 2, 256, 1, 8);
+        for x in (0..256).step_by(64) {
+            c.rect(x, y + 10, 33, 1, 8);
+            c.rect(x + 21, y + 16, 14, 1, 6);
+        }
+    }
+    c.rect(32, 22, 202, 121, 6);
+    c.rect(28, 18, 202, 121, 0);
+    c.rect(26, 20, 206, 116, 0);
+    c.rect(27, 19, 202, 115, 3);
+    c.rect(28, 20, 200, 113, 1);
+    c.rect(32, 24, 192, 104, 2);
+    c.rect(40, 32, 176, 72, 11);
+    c.rect(41, 33, 174, 68, 12);
+    c.rect(40, 54, 176, 7, 14);
+    c.rect(40, 61, 176, 6, 13);
+    c.rect(40, 67, 176, 7, 8);
+    c.rect(40, 74, 176, 15, 7);
+    c.rect(40, 89, 176, 4, 10);
+    c.rect(48, 37, 16, 13, 13);
+    for (x, y, text, color) in [
+        (52, 40, "A", 12),
+        (72, 40, "HOME SESSION", 6),
+        (184, 40, "C60", 6),
+        (104, 94, "STEREO", 7),
+    ] {
+        for (i, ch) in text.bytes().enumerate() {
+            if let Some(shape) = glyph(ch) {
+                for (dy, bits) in shape.iter().enumerate() {
+                    for dx in 0..8 {
+                        if bits & (128 >> dx) != 0 {
+                            c.dot(x + 8 * i as i32 + dx, y + dy as i32, color);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    c.rect(72, 57, 112, 32, 3);
+    c.rect(74, 58, 108, 29, 0);
+    c.rect(108, 63, 40, 18, 4);
+    for x in (110..148).step_by(6) {
+        c.rect(x, 63, 1, 4, 1);
+    }
+    for x in [88, 168] {
+        c.oval(x, 72, 16, 16, 0);
+        c.oval(x, 72, 12, 12, 11);
+        c.oval(x, 72, 10, 10, 12);
+        c.oval(x, 72, 8, 8, 1);
+        for (dx, dy) in [(0, -7), (6, -4), (6, 4), (0, 7), (-6, 4), (-6, -4)] {
+            c.rect(x + dx - 1, 72 + dy - 1, 3, 3, 11);
+        }
+    }
+    for y in 0..24 {
+        c.rect(
+            72 - y / 3,
+            110 + y,
+            112 + 2 * (y / 3),
+            1,
+            if y == 0 { 4 } else { 3 },
+        );
+    }
+    for x in [80, 176] {
+        c.oval(x, 125, 5, 5, 1);
+        c.oval(x, 126, 4, 4, 0);
+    }
+    for x in [96, 152] {
+        c.rect(x, 118, 8, 6, 1);
+    }
+    for (x, y) in [(33, 26), (222, 26), (33, 126), (222, 126), (128, 109)] {
+        c.oval(x, y, 3, 3, 0);
+        c.oval(x, y, 2, 2, 5);
+        c.line(x - 1, y - 1, x + 1, y + 1, 2);
+    }
+    c
+}
+
 pub(super) struct Canvas(pub Vec<u8>);
 impl Canvas {
     fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: u8) {
