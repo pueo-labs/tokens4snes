@@ -11,4 +11,5 @@ name = "tokens4snes-cli"
 path = "src/main.rs"
 
 [dependencies]
+flate2 = "1.1"
 sha2 = "0.11"

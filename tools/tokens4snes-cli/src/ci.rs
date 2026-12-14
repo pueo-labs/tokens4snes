@@ -370,7 +370,11 @@ mod tests {
                 "{name}"
             );
         }
-        for link in readme.split("](docs/screens/").skip(1) {
+        let previews = readme
+            .split("](docs/previews/")
+            .skip(1)
+            .filter(|link| !link.starts_with(')')); // The directory link has no filename.
+        for link in readme.split("](docs/screens/").skip(1).chain(previews) {
             let (file, _) = link.split_once(')').unwrap();
             assert!(
                 table.contains(&format!("](screens/{file})")),

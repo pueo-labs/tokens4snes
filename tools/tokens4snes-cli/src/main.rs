@@ -27,6 +27,7 @@ mod decoding_eval;
 mod convert;
 mod cpu;
 mod emu;
+mod previews;
 mod fixup;
 mod hygiene;
 mod mac;
@@ -128,6 +129,7 @@ fn dispatch() -> Result<(), String> {
         }
         "audit" => finish("audit", json, audit::audit_repo(&repo)),
         "hygiene" => finish("hygiene", json, hygiene::run_hygiene(&repo)),
+        "previews" => finish("previews", json, previews::run(&repo, &args[1..])),
         "build" => cmd_build(&repo, &args, json),
         "rom-check" => cmd_rom_check(&args, json),
         "mac-check" if args.iter().any(|a| a == "--row-costs") => finish("mac-check", json, macbench::row_costs(&repo, &args)),
@@ -674,6 +676,7 @@ VERBS:
             uses all 24 bits. A long address whose bank byte is a concrete
             non-zero value is outside the window.
             $7E3000 is a different bank.
+  previews [--write]  Check or rebuild integer-scale GitHub screenshots.
   hygiene   Reject tracked weights, ROM images, Python, em dashes, en dashes,
             emoji, cancel-in-progress, and self-hosted runners. YAML true
             values count, including yes, on, and y, with or without a space.

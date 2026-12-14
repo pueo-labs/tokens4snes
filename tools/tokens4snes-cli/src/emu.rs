@@ -787,7 +787,7 @@ pub(crate) fn crop_black(frame: &EmuFrame) -> RgbImage {
     }
 }
 
-fn scale_nearest(image: &RgbImage, factor: u32) -> RgbImage {
+pub(crate) fn scale_nearest(image: &RgbImage, factor: u32) -> RgbImage {
     let factor = factor.max(1);
     let width = image.width.saturating_mul(factor);
     let height = image.height.saturating_mul(factor);
@@ -882,8 +882,7 @@ fn png_chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
     out
 }
 
-/// RGB PNG, no interlace, stored deflate blocks. No extra crate.
-pub(crate) fn encode_png(image: &RgbImage) -> Result<Vec<u8>, String> {
+pub(crate) fn rgb_rows(image: &RgbImage) -> Result<Vec<u8>, String> {
     let width = image.width as usize;
     let height = image.height as usize;
     if width == 0 || height == 0 || image.rgb.len() != width * height {
@@ -896,6 +895,12 @@ pub(crate) fn encode_png(image: &RgbImage) -> Result<Vec<u8>, String> {
             raw.extend_from_slice(px);
         }
     }
+    Ok(raw)
+}
+
+/// Native captures keep their original stored deflate blocks.
+pub(crate) fn encode_png(image: &RgbImage) -> Result<Vec<u8>, String> {
+    let raw = rgb_rows(image)?;
     let mut zlib = vec![0x78, 0x01];
     let mut at = 0;
     while at < raw.len() {
@@ -909,15 +914,19 @@ pub(crate) fn encode_png(image: &RgbImage) -> Result<Vec<u8>, String> {
         at += n;
     }
     zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
+    Ok(rgb_png(image.width, image.height, &zlib))
+}
+
+pub(crate) fn rgb_png(width: u32, height: u32, zlib: &[u8]) -> Vec<u8> {
     let mut ihdr = Vec::with_capacity(13);
-    ihdr.extend_from_slice(&image.width.to_be_bytes());
-    ihdr.extend_from_slice(&image.height.to_be_bytes());
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
     ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
     let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
     png.extend(png_chunk(b"IHDR", &ihdr));
-    png.extend(png_chunk(b"IDAT", &zlib));
+    png.extend(png_chunk(b"IDAT", zlib));
     png.extend(png_chunk(b"IEND", &[]));
-    Ok(png)
+    png
 }
 
 fn write_png(path: &Path, image: &RgbImage) -> Result<(), String> {

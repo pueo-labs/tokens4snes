@@ -2,9 +2,13 @@
 
 You take the night watch at Cape Orion, investigate a transmission and decide what goes in the logbook. The lighthouse sweeps and the controller stays active while the console writes the radio reply. The live edition fits the model, its tokenizer and the game in a 512 KiB cartridge with 32 KiB of battery SRAM. A physical-console receipt is still pending.
 
-| Cape Orion, English | Cape Orion, Japanese |
-| --- | --- |
-| ![English watch log with a lighthouse and the clue about three pulses](screens/cape-orion.png) | ![Japanese watch log with the same lighthouse, clue and two filing choices](screens/cape-orion-ja.png) |
+**Cape Orion, English**
+
+![English watch log with a lighthouse and the clue about three pulses](previews/cape-orion.png)
+
+**Cape Orion, Japanese**
+
+![Japanese watch log with the same lighthouse, clue and two filing choices](previews/cape-orion-ja.png)
 
 Native 256 by 224 frames captured after controller input in Mesen-S. [Capture recipes](verification.md#playable-scene-captures) · [Japanese cartridge and capture](verification.md#japanese-midnight-signal)
 

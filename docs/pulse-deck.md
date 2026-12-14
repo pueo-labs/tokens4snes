@@ -2,7 +2,7 @@
 
 **Night Ferry** is an eight-bar live groove for a stock 32 KiB SlowROM cartridge. It starts playing as soon as the sampler is ready. The four rows show the kick, plucked bass, metal tick and pitched glass. The moving column is the sixteenth note you are hearing. The eight lamps above it show where you are in the phrase.
 
-![Night Ferry performing a glass answer with the bass pinned](screens/pulse-deck.png)
+![Night Ferry performing a glass answer with the bass pinned](previews/pulse-deck.png)
 
 | Controller | What you hear |
 | --- | --- |
@@ -54,7 +54,7 @@ Run `pulse-check --echo --core <libretro.so>` on the 32 KiB cartridge with SHA-2
 
 ## Jam
 
-![Night Ferry Jam with a second phrase over a looping answer](screens/pulse-jam.png)
+![Night Ferry Jam with a second phrase over a looping answer](previews/pulse-jam.png)
 
 [Hear a call, a reply and a duet](audio/pulse-jam.wav). The left speaker plays your mallet. The right speaker plays the Pilot's reed. Both parts sit over the four original Night Ferry voices.
 

@@ -21,9 +21,13 @@ previous visit. Walking away without keeping your new note leaves the older
 journal intact. The four most recent visits survive power-off. Spring and
 autumn alternate by saved visit, independently of the date.
 
-| First walk above the reeds | Return below the clover |
-| --- | --- |
-| ![A small turtle rests on the upper path where reeds meet the green spring water](screens/turtle-spring.png) | ![A blue kingfisher waits on the willow branch as the turtle returns along the autumn shore](screens/turtle-autumn.png) |
+**First walk above the reeds**
+
+![A small turtle rests on the upper path where reeds meet the green spring water](previews/turtle-spring.png)
+
+**Return below the clover**
+
+![A blue kingfisher waits on the willow branch as the turtle returns along the autumn shore](previews/turtle-autumn.png)
 
 Listen at 4.3 seconds for the reed call rising from 500 to 750 Hz. Near
 8.4 seconds the clover route answers in the opposite order. A route change
@@ -40,9 +44,13 @@ water with a blank row between them. You can spend as long as
 you like underwater. The turtle keeps its place on the bank and nothing
 is entered in the journal until you decide to keep a visit.
 
-| Under the log | Close view, drifting right |
-| --- | --- |
-| ![Four minnows beneath twisted willow roots in a shaft of green light](screens/turtle-dive.png) | ![The magnified school of fish and trailing roots with controls at the foot of the picture](screens/turtle-dive-close.png) |
+**Under the log**
+
+![Four minnows beneath twisted willow roots in a shaft of green light](previews/turtle-dive.png)
+
+**Close view, drifting right**
+
+![The magnified school of fish and trailing roots with controls at the foot of the picture](previews/turtle-dive-close.png)
 
 The dive uses a 32 by 28 map built from 195 original chunky tiles. As the
 turtle walks, the cartridge unpacks 64 ROM bytes per frame into a 16 KiB
@@ -107,9 +115,13 @@ Press B to let it go, Select to open your journal, or Start to keep the
 current note. Walking away from the log releases the thought, even if a
 first word is ready. Returning requires a fresh observation.
 
-| First the reeds, then the clover | First the clover, then the reeds |
-| --- | --- |
-| ![A turtle rests near the willow. The thought reads WE PLAY WHERE TWO PATHS MEET above FIRST REEDS NOW CLOVER](screens/turtle-thought.png) | ![The turtle returns above the reeds. Its thought reads WE WANT TO COME HERE AGAIN](screens/turtle-return-thought.png) |
+**First the reeds, then the clover**
+
+![A turtle rests near the willow. The thought reads WE PLAY WHERE TWO PATHS MEET above FIRST REEDS NOW CLOVER](previews/turtle-thought.png)
+
+**First the clover, then the reeds**
+
+![The turtle returns above the reeds. Its thought reads WE WANT TO COME HERE AGAIN](previews/turtle-return-thought.png)
 
 The 512 KiB FastROM uses the same two-slot battery journal as the 32 KiB
 edition. Only witnessed locations and routes go into SRAM. The 65816

@@ -433,6 +433,12 @@ The linker places a 14-byte versioned layout declaration at `$00:FF90`. It ident
 
 The [published screen inventory](screenshot-sha256.txt) records the exact PNG bytes for the diagnostic and game captures. `hygiene` checks every visible file under `docs/screens/` against that inventory, including files awaiting commit. When adding or replacing a capture, review its source art and emulator frame, then run `LC_ALL=C sha256sum docs/screens/*.png > docs/screenshot-sha256.txt`. The Museum and speaking portrait each have a separate guide with their art sources, controls and replay. [Museum](ferry-chest.md) · [Voice and portrait](voice-and-portrait.md)
 
+**Reading the screenshots on GitHub**
+
+The [display copies](previews/) repeat each pixel of a 256 by 224 frame in a 3 by 3 square. This makes the lettering readable at 768 by 672 without smoothing edges or changing colors. The diagnostic detail uses 6x. Wider diagnostic captures retain their original dimensions. The [native captures](screens/) remain the inputs to replay verification.
+
+After updating a capture, run `cargo run --release --manifest-path tools/tokens4snes-cli/Cargo.toml -- previews --write` from the repository root. The Rust tool uses `flate2` to compress the larger RGB rows. Omit `--write` to check the inventory and every decoded pixel. The CLI test suite runs the same check.
+
 The [recording inventory](audio-sha256.txt) covers every published WAV under `docs/audio/`. Snes9x CI regenerates a chorus from A Good Measure's first song, both bass-edit comparisons, the two pond calls and an English workshop phrase from controller input and compares each complete file. After a reviewed change to the instruments, score or route, regenerate the recordings with the guide commands and run `LC_ALL=C sha256sum docs/audio/*.wav > docs/audio-sha256.txt`. The guides identify the native instrument sources and controls. [Guitar recordings](good-measure.md) · [Pond recording](turtle.md)
 
 The README features six of the captures below. Mesen-S supplies the two watch logs and Notice Board at frame 48. Snes9x supplies the other nineteen routes, including the audio-only Glass Echo replay. The CLI removes overscan and writes native 256 by 224 RGB. The cores expand five-bit colors differently, so use the indicated core for byte comparisons. Each stage checks the ROM digest from the replay as well as the published file bytes. No external model is needed.
@@ -520,7 +526,7 @@ The single-row head started and completed between the same two samples. A zero b
 
 Build the opt-in two-order cartridge with `build --target action-desk --station-policy indexed --out build/station-shift.sfc`. Choose `full` for the same closed policy using all 512 classifier rows, or `authored` for the station guide. Omitting the option opens the original phrase-scoring desk. All three Station Shift ROMs use the same keyboard, player controls, order checks and scoring.
 
-![Station Shift offering SEE for the call-sign order with a score of zero](screens/station-shift.png)
+![Station Shift offering SEE for the call-sign order with a score of zero](previews/station-shift.png)
 
 Snes9x captured the indexed cartridge at field 2450, after SEE appeared at field 2144 and before the player tried to file it. ROM SHA-256 is `79992431794962032a84b4382c2a05f351c1a12842485938bc131ed240e56a71`. The stock Snes9x replay compares this published frame pixel for pixel.
 
@@ -642,7 +648,7 @@ Each layer publishes its count at the end of its own computation, after the curr
 
 Run `sequence --live-pad --count 6 --mapping fast` with the pinned model and both local cores. The short replay holds Y, checks every pixel of each layer label, meter and numeric count, releases Y, presses B and compares the restored transcript and cache with the completed run. A separate B press must return to the same draft. Public CI drives the same inspector through its synthetic terminal replay.
 
-![Terminal cache inspector showing six positions in each of five layers](screens/terminal-inspector.png)
+![Terminal cache inspector showing six positions in each of five layers](previews/terminal-inspector.png)
 
 This Mesen-S capture follows cancellation, replacement of AS with AQ, a completed six-position FastROM turn and one Y press. Both Mesen-S and Snes9x matched the integer reference and the returned draft for ROM `0a9307bc15e6160532ef1d1cb1e9288ae6d6ba6402a197c10754d24299973419`, and both displayed the first piece "u" at field 2208 after Start at 250. To reproduce the image, set `TOKENS4SNES_SHOT_DIR` to a fresh directory and run `sequence --cancel-pad --count 6 --mapping fast`. The replay saves the native 256 by 224 frame after checking the navigation.
 
@@ -650,7 +656,7 @@ This Mesen-S capture follows cancellation, replacement of AS with AQ, a complete
 
 The terminal opens with an empty draft and FOG selected. L and R cycle through FOG, OWL and KEY in either direction. Browsing preserves the draft. Y copies the displayed seed, B erases a letter, A types the selected key and Start submits. Each starter fills the first three cells of the editable draft and uses the cartridge's 512-piece tokenizer. The Action Desk retains its own editor controls.
 
-![Terminal editor with FOG in the draft and OWL selected](screens/terminal-starters.png)
+![Terminal editor with FOG in the draft and OWL selected](previews/terminal-starters.png)
 
 Run `sequence --starter-pad --mapping fast` with the pinned checkpoint. The controller replay submits each seed, checks its token IDs and compares all five layers, the cache, 512 logits, first decoded piece and completed transcript with the host integer reference. Separate frame checks hold each shoulder, wrap in both directions, browse OWL while retaining FOG, and edit KEY to KEQ with B and A. The image shows frame 40 of that browsing script on Mesen-S. To reproduce it, point `TOKENS4SNES_SHOT_DIR` at a fresh directory before running the command.
 
@@ -660,7 +666,7 @@ On the six-position stock FastROM, Start was supplied on zero-based input frame 
 
 The default terminal build has eleven positions. Builds with 11 to 256 positions accept eight editable cells. A types a letter, Select inserts one space, B erases the last cell and Start submits. Spaces count toward the limit. L/R browse the three seeds and Y replaces the draft with the selected seed. Builds with 6 to 10 positions and the Action Desk keep the three-letter editor.
 
-![Eight-cell editor showing FOG WALL after cancelling a live turn](screens/terminal-phrase.png)
+![Eight-cell editor showing FOG WALL after cancelling a live turn](previews/terminal-phrase.png)
 
 The live editor uses eight glyph bytes at $0440. Submission writes the length at $1F70 and at most eight ASCII bytes at $1F72-$1F79. The native tokenizer can produce up to ten input IDs, including BOS and its synthetic leading space. Its twenty-byte ID slot at $7E3240-$7E3253 lies above the inspector counters. Keeping the IDs outside low WRAM preserves the raw draft across inference, the short generated-ID history below $1F70 and the embedding vector at $1F80. Eleven positions guarantee at least two classifier predictions even for the longest unmerged prompt. The compact editor keeps its original five-ID slot at $1F76.
 
@@ -753,7 +759,7 @@ Start sails on. After a power cycle, Start reopens the route and rebuilds the si
 
 While the model runs at sea, zero to three dots after RECEIVING HARBOR RADIO advance one step every 16 fields. Only the sea pages enable NMI. The bank-zero handler acknowledges it, counts fields in WRAM and writes three tilemap cells with long addressing. It uses no direct page, data bank, kernel register or PPU multiply latch. Every other page turns NMI off before it draws.
 
-![Ferry Post at the dock, with East and West pier controls and radio copy](screens/ferry-post.png)
+![Ferry Post at the dock, with East and West pier controls and radio copy](previews/ferry-post.png)
 
 The Snes9x capture is field 3,275 after power-on. The controller pressed Start at field 12. The four radio pieces, 343, 269, 410 and 447, display as **MY AND A** under RADIO COPY. The dock wraps the copy at word breaks over rows 20, 22, 24 and 26. The last two were generated after restoring sampler state $7138. The game reads its destination from the validated route card. The model supplies the radio text and has no delivery authority.
 
@@ -774,7 +780,7 @@ The game extends the [48-byte ID and sampler checkpoint](#cold-continuation-from
 
 Build `ferry-post --long-reply` and open `build/ferry-long.sfc`. File the corrected East Pier order as in the short game. After a power cycle, select Start on the sealed route card. The first new radio draw opens a choice. A sends the sampled piece. X sends the other piece from the same top-two classifier result. One LFSR draw is consumed on either choice. The new token becomes the input for the remaining fifteen draws. B can interrupt reception between pieces. The pier and delivery receipt remain game-owned.
 
-![Snes9x on the first controllable radio reply, offering a space or the quoted piece B](screens/ferry-radio.png)
+![Snes9x on the first controllable radio reply, offering a space or the quoted piece B](previews/ferry-radio.png)
 
 Run `ferry-check --long-reply --core <libretro.so>` (ROM SHA-256 `503cc94eab81c2715240787bd82ed3980ec531e97d0fe4af8faf554cfb546068`). The capture is the actual reply menu five fields after it first became controllable. It shows sampled ID 410 as SPACE and alternative ID 368 as " B" in quotes, each on its own row under its action. The screenshot can be reproduced with `--capture <new.png>`.
 
@@ -811,7 +817,7 @@ Together, the long Ferry and ring cartridges cover #26's sixteen-token save crit
 
 Build the standard terminal with `build --target terminal`. In the editor, X cycles **GREEDY**, **TOP TWO TEMP HALF**, **TOP TWO TEMP ONE** and **TOP TWO TEMP TWO**. The next X returns to greedy. L/R browse starter cards, Y copies a starter, Select inserts a space, and Start submits the current draft. The first boot selects greedy. Each sampled submission starts from $ACE1 so the same draft and setting can be repeated. B during generation returns to the editor with both intact.
 
-![Terminal editor showing FOG and top-two sampling at temperature two](screens/terminal-decoding.png)
+![Terminal editor showing FOG and top-two sampling at temperature two](previews/terminal-decoding.png)
 
 The Snes9x FastROM image is field 59 of the editor replay, after Y copies FOG and three separate presses of X. Run `terminal-decode-check --core <libretro.so> --fastrom` to reproduce the four selections and complete turns. Omit `--fastrom` for SlowROM or add `--capture <new.png>` for the editor image. Snes9x and Mesen-S matched these seven generated IDs for FOG, whose four prompt pieces follow BOS.
 

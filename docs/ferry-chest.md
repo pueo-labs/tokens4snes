@@ -2,7 +2,7 @@
 
 Three objects from the same quay are in the museum. One belongs to a ferry shipment whose cargo tag came loose. Match the maker's mark and the number of tide cuts to the entry in the ledger. A brass edge shows which case is selected.
 
-![Three brass-edged cases containing a lantern, a bell and a key](screens/ferry-chest.png)
+![Three brass-edged cases containing a lantern, a bell and a key](previews/ferry-chest.png)
 
 | Control | Action |
 | --- | --- |
@@ -39,7 +39,7 @@ Mesen-S and Snes9x passed the same stock ROM, SHA256 `6e6eab1c2a64d97474d83dddf1
 
 ## Turning an exhibit
 
-![The winch key turned one stop clockwise on its inspection plate](screens/ferry-turntable.png)
+![The winch key turned one stop clockwise on its inspection plate](previews/ferry-turntable.png)
 
 The upper viewport displays a flat exhibit plate at five angles from minus 45 to plus 45 degrees. The 65816 writes signed 8.8 coefficients to the PPU affine matrix. Each exhibit uses a 32 by 24 region of the Mode 7 tilemap. HDMA channel one selects Mode 1 below the upper 128 scanlines so the clue, exhibit name and controller legend remain upright. The Mode 1 HUD map and native font sit above the Mode 7 VRAM region. [Mode 7 matrix and pivot](https://snes.nesdev.org/wiki/Mode_7_transform) and [Mode 7 map layout](https://snes.nesdev.org/wiki/Tilemaps)
 
@@ -49,7 +49,7 @@ Pressing X on the turntable forces blank, disables the scanline switch and resto
 
 ## Opt-in stock transformer curator
 
-![Live curator line on the inspected winch key](screens/ferry-live-curator.png)
+![Live curator line on the inspected winch key](previews/ferry-live-curator.png)
 
 With the pinned `models/stories260K.bin` and `models/tok512.bin` present, the live edition builds a 512 KiB FastROM at `build/ferry-chest-live.sfc`. The 32 KiB authored edition builds to `build/ferry-chest.sfc`. Both use a plain cartridge with 2 KiB of battery SRAM. The live edition stores the same int8 model and uses the same five native inference layers as the terminal. No accelerator, external execution or network connection is involved in play.
 

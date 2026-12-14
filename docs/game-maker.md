@@ -57,7 +57,7 @@ Read a clue with **A**, then press **Y** to preview a pin. Press **Y** again to 
 
 Each live verification saves `rumor-busy.png`, `rumor.png` and `rumor-folded.png`. An enabled action also saves `pin-offer.png`, `pin-kept.png` and `pin-cancelled.png`. The receipt records their hashes and the native model outputs for both clues. The authored check supplies an out-of-domain proposal in a separate diagnostic cartridge and requires the game to refuse it. The independent `keep-pin` and `fold-pin` players use only visible captions and controller edges, including the offered label. To check a stock prediction, rerun with `--model-on`, locally staged weights and a fresh receipt directory.
 
-![The dusk notice board shows WE SAW THE KETTLE BY MIRA above PINNED SPOTTED.](screens/notice-pin.png)
+![The dusk notice board shows WE SAW THE KETTLE BY MIRA above PINNED SPOTTED.](previews/notice-pin.png)
 
 The Mesen-S image above shows the offline fixture at field 1601. It predicted WE SAW at the kettle and WE HAD at the lamp. The pinned stock checkpoint predicted WE HAD for both original contexts, so both clues offered BORROWED. In the stock kettle replay a second Y kept that pin. In a separate lamp replay B folded the offer. Sampled dirty transfers peaked at 50 bytes on the kettle route and 78 on the lamp route, with each measured interval inside NTSC VBlank. The initial room restore after inference uses a separate full tilemap upload. These two short prompts distinguish the native decision paths without establishing a general preference for either pin.
 
