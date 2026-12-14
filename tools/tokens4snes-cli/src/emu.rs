@@ -53,7 +53,7 @@ pub(crate) fn set_power_on(mode: PowerOn) {
     }
 }
 
-fn power_on() -> PowerOn {
+pub(crate) fn power_on() -> PowerOn {
     POWER_ON.lock().map_or(PowerOn::Zero, |held| *held)
 }
 
@@ -2590,7 +2590,25 @@ pub(crate) fn drive_screen_player(
     drive_with_budget(core, rom, None, Budget::ScreenPlayer(max_fields, observe), false, Some(buttons)).map(|_| ())
 }
 
+type WatchObserver<'a> = &'a mut dyn FnMut(u32, &[u8], &[[i16; 2]]) -> Result<(), String>;
+
+/// One cold boot with the pad released. Borrow WRAM and drain the audio
+/// after each field so that even a multi-day run has a fixed storage bound.
+pub(crate) fn drive_unattended(
+    core: &Path, rom: &[u8], fields: u32, observe: WatchObserver<'_>,
+) -> Result<(f64, f64), String> {
+    let mut info = RetroAvInfo::default();
+    drive_with_budget(
+        core, rom, None, Budget::Watch(fields, observe, &mut info), false, Some(|_| 0),
+    )?;
+    if !(45.0..=65.0).contains(&info.fps) || !(8000.0..=192000.0).contains(&info.sample_rate) {
+        return Err(format!("invalid core timing {} Hz, {} Hz PCM", info.fps, info.sample_rate));
+    }
+    Ok((info.fps, info.sample_rate))
+}
+
 enum Budget<'a> {
+    Watch(u32, WatchObserver<'a>, &'a mut RetroAvInfo),
     ScreenPlayer(u32, ScreenObserver<'a>),
     PadCheckpoints {
         last: u32,
@@ -2738,7 +2756,13 @@ unsafe fn execute(
         // The environment callback is set first so init can ask for directories.
         (loaded.fns.set_environment)(Some(environment));
         (loaded.fns.init)();
-        (loaded.fns.set_video)(Some(video));
+        if matches!(budget, Budget::Watch(..)) {
+            // Still let the core render. Watch only consumes game state and PCM.
+            unsafe extern "C" fn discard(_: *const c_void, _: u32, _: u32, _: usize) {}
+            (loaded.fns.set_video)(Some(discard));
+        } else {
+            (loaded.fns.set_video)(Some(video));
+        }
         (loaded.fns.set_audio)(Some(audio));
         (loaded.fns.set_audio_batch)(Some(audio_batch));
         (loaded.fns.set_input_poll)(Some(poll_input));
@@ -2795,9 +2819,14 @@ fn run_loaded(
             RECORD_AUDIO.store(false, std::sync::atomic::Ordering::Release);
         }
     }
-    let _capture = if let Budget::Audio(_, prefix, ..) = &budget {
+    let capture = match &budget {
+        Budget::Audio(_, prefix, ..) => Some(*prefix == 0),
+        Budget::Watch(..) => Some(true),
+        _ => None,
+    };
+    let _capture = if let Some(enabled) = capture {
         PCM.lock().map_err(|_| "audio lock")?.clear();
-        RECORD_AUDIO.store(*prefix == 0, std::sync::atomic::Ordering::Release);
+        RECORD_AUDIO.store(enabled, std::sync::atomic::Ordering::Release);
         Some(StopCapture)
     } else {
         None
@@ -2824,7 +2853,7 @@ fn run_loaded(
         Budget::Battery(frames, _) | Budget::Audio(frames, ..) | Budget::Observed(frames, _) => frames,
         Budget::PadCheckpoints { last, .. } | Budget::ScreenPlayer(last, _) => last,
         Budget::ColdTitle(_) => 8,
-        Budget::Frames(n) => n,
+        Budget::Frames(n) | Budget::Watch(n, ..) => n,
         Budget::Sequence(n) => u32::from(n) * 6 * STAGE_FRAMES,
         Budget::Terminal(n, _) => u32::from(n) * 6 * STAGE_FRAMES + 56,
     };
@@ -2846,6 +2875,14 @@ fn run_loaded(
         }
         unsafe { (loaded.fns.run)() };
         frames += 1;
+        if let Budget::Watch(_, observe, _) = &mut budget {
+            let mut pcm = PCM.lock().map_err(|_| "audio lock")?;
+            if pcm.len() >= PCM_CAP.load(std::sync::atomic::Ordering::Acquire) {
+                return Err(format!("emulator audio reached sample cap at field {frames}"));
+            }
+            with_wram(loaded, |ram| observe(frames, ram, &pcm))??;
+            pcm.clear();
+        }
         if let Budget::ScreenPlayer(_, observer) = &mut budget && frames == next_screen {
             let view = finish(frames, Vec::new());
             match observer(frames, view.frame.as_ref().ok_or("missing player framebuffer")?)? {
@@ -2929,6 +2966,9 @@ fn run_loaded(
             "done flag was not set after {max_frames} frames ({})",
             tail_log()
         ));
+    }
+    if let Budget::Watch(_, _, info) = &mut budget {
+        unsafe { (loaded.fns.get_av_info)(*info) };
     }
     if let Budget::Audio(_, _, trace, _) = &mut budget {
         let mut info = RetroAvInfo::default();

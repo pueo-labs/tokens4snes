@@ -50,6 +50,7 @@ pub(super) mod ram {
     pub const STAGES: usize = 0x330;
     pub const STAGE_LOG: usize = 0x390;
     pub const SONG: usize = 0x500;
+    pub const SCORE_BYTES: usize = super::song::IMAGE_BYTES;
     pub const END: usize = 0xd00;
     pub const STAGE_MODE: u8 = 1;
     pub const YARD_MODE: u8 = 2;

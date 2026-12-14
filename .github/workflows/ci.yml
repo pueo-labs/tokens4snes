@@ -132,6 +132,8 @@ jobs:
           mkdir -p "$out"
           run() { "$cli" --power-on "$power" "$@"; }
           run ci gallery-snes9x --core "$core"
+          run watch-check --target turtle --fields 900 --core "$core"
+          run watch-check --target good-measure --fields 16000 --core "$core"
           run composer-check --core "$core"
           run console-bench --suite intermission --fixture-model --core "$core"
           run console-bench --suite intermission --fixture-model --long-set --core "$core"
