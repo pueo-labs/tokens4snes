@@ -213,6 +213,14 @@ fn cases() -> Vec<Case> {
     add(2, "SIGN OFF", 28, [0, 4], "");
     add(2, "CLEAR NOTE", 29, [0, 0], "");
     add(2, "SIGN OFF", 26, [0, 0], "");
+    // Matched paraphrases and an unsupported request from the second screen.
+    // The earlier classifier declined both positive prompts and accepted
+    // the badge question as a request for help.
+    for actor in [1, 2] {
+        add(actor, "WHAT IS YOUR IDEAL BREAKFAST", 6, [0, 0], "");
+        add(actor, "MY HEART FEELS HEAVY TODAY", 13, [0, 0], "");
+        add(actor, "WHAT DOES THIS BADGE MEAN", 0, [0, 0], "");
+    }
     rows
 }
 
@@ -483,13 +491,13 @@ fn replay(rom: &[u8], core: &Path, capture: Option<&Path>) -> Result<String, Str
     if turn != turns.len() {
         return Err("incomplete cast replay".into());
     }
-    let [correct, wrong, declined, refusals, false_calls] = evaluate(&weights)?;
+    let [control, dev, previous, fresh] = evaluate(&weights)?;
     if let Some(path) = capture {
         rombuild::publish_file(path, &png.ok_or("missing cast capture")?, false)?;
     }
     gaps.sort_unstable();
     Ok(format!(
-        "T0 cast parity, {} controller turns on {}, {}..{} fields from Start to verified reply with portrait and both lines. ROM {}. Host topic screen: {correct} correct, {wrong} wrong, {declined} declined. Unsupported: {refusals} declined, {false_calls} false accepts.",
+        "T0 cast parity, {} controller turns on {}, {}..{} fields from Start to verified reply with portrait and both lines. ROM {}. Host topics [correct, wrong, declined, correct refusals, false accepts]. Development {control:?} to {dev:?}. Second panel {previous:?} to {fresh:?}.",
         turn,
         core.display(),
         gaps[0],
@@ -528,28 +536,14 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     Ok(format!("{result} Chat checkpoint {model}.\n{writer}"))
 }
 
-// These independently written prompts are a public development screen.
 // Score the topic classifier alone, apart from typed commands and tools.
-fn evaluate(weights: &[u8]) -> Result<[usize; 5], String> {
-    let source = include_str!("../../../test/assist/chat-cast.tsv");
-    let train: std::collections::BTreeSet<_> = source
-        .lines()
-        .filter_map(|line| line.split('\t').nth(1))
-        .flat_map(|s| s.split('|'))
-        .collect();
-    let mut seen = std::collections::BTreeSet::new();
-    let mut counts = [0; 20];
+// Both panels are public development data. No prompts may occur twice.
+fn screen(weights: &[u8], panel: &[(String, usize)]) -> Result<[usize; 5], String> {
     let mut totals = [0; 5];
-    for line in include_str!("../../../test/assist/chat-cast-eval.tsv").lines() {
-        let (label, text) = line.split_once('\t').ok_or("expected topic and request")?;
-        let label = label.parse::<usize>().map_err(|_| "invalid topic")?;
-        if label >= counts.len() || train.contains(text) || !seen.insert(text) {
-            return Err(format!("invalid or repeated evaluation row {line}"));
-        }
+    for (text, label) in panel {
         script(text, 40)?;
-        counts[label] += 1;
         let picked = gate(data::model::classify(weights, text)) as usize;
-        totals[match (label, picked) {
+        totals[match (*label, picked) {
             (0, 0) => 3,
             (0, _) => 4,
             (_, 0) => 2,
@@ -557,10 +551,45 @@ fn evaluate(weights: &[u8]) -> Result<[usize; 5], String> {
             _ => 1,
         }] += 1;
     }
-    if counts[0] != 38 || counts[1..] != [2; 19] {
-        return Err("incomplete cast evaluation".into());
-    }
     Ok(totals)
+}
+
+fn evaluate(weights: &[u8]) -> Result<[[usize; 5]; 4], String> {
+    let (_, mut rows, original) = data::training()?;
+    let baseline = data::model::train(&rows[..original])?;
+    let split = rows.len();
+    data::extend(
+        &mut rows,
+        include_str!("../../../test/assist/chat-cast-eval.tsv"),
+    )?;
+    let compare = rows.len();
+    data::extend(
+        &mut rows,
+        include_str!("../../../test/assist/chat-cast-compare.tsv"),
+    )?;
+    let dev = &rows[split..compare];
+    let fresh = &rows[compare..];
+    let mut expected = [3; 20];
+    expected[0] = 57;
+    expected[2] = 2;
+    expected[14] = 2;
+    let mut initial = [2; 20];
+    initial[0] = 38;
+    for (panel, want) in [(dev, initial), (fresh, expected)] {
+        let mut counts = [0; 20];
+        for (_, id) in panel {
+            counts[*id] += 1;
+        }
+        if counts != want {
+            return Err("incomplete cast evaluation".into());
+        }
+    }
+    Ok([
+        screen(&baseline, dev)?,
+        screen(weights, dev)?,
+        screen(&baseline, fresh)?,
+        screen(weights, fresh)?,
+    ])
 }
 
 #[cfg(test)]
@@ -570,7 +599,26 @@ mod tests {
     fn generalization_is_distinct_from_authored_prompts() {
         let (_, weights) = pack().unwrap();
         let counts = evaluate(&weights).unwrap();
-        assert_eq!(counts, [13, 2, 23, 31, 7]);
+        assert_eq!(counts[0], [13, 2, 23, 31, 7]);
+        assert_eq!(counts[1], [24, 1, 13, 35, 3]);
+        assert_eq!(counts[2], [26, 4, 25, 41, 16]);
+        assert_eq!(counts[3], [34, 4, 17, 48, 9]);
+    }
+    #[test]
+    fn compare_training_data_with_the_same_scoring_rule() {
+        let (_, mut rows, original) = data::training().unwrap();
+        let mut dev = Vec::new();
+        data::extend(
+            &mut dev,
+            include_str!("../../../test/assist/chat-cast-eval.tsv"),
+        )
+        .unwrap();
+        let score =
+            |set: &[(String, usize)]| screen(&data::model::contrast(set).unwrap(), &dev).unwrap();
+        assert_eq!(score(&rows[..original]), [14, 2, 22, 33, 5]);
+        assert_eq!(score(&rows), [24, 1, 13, 35, 3]);
+        rows.retain(|(_, y)| *y != 0);
+        assert_eq!(score(&rows), [26, 1, 11, 26, 12]);
     }
     #[test]
     fn thresholds_and_reserved_space() {

@@ -31,10 +31,25 @@ The scribe can also keep one pier number. Type PIER TWO and use **R with Start**
 
 ## What the tests show
 
-On the 196 authored training prompts the classifier's highest score picked the intended topic every time. The acceptance gate declined 16. For a separate [76-question development screen](../../test/assist/chat-cast-eval.tsv), two new phrasings per topic yielded **13 correct, 2 wrong and 23 declined**. On 38 unrelated or negated requests it declined 31 and accepted 7. This is a host measurement of topic selection alone. It is weak on unfamiliar language. These public examples cannot establish generalization after tuning. Reserve a fresh comparison and a blind voice review before any default change.
+The contact model can now answer WHAT IS YOUR IDEAL BREAKFAST under either name and decline WHAT DOES THIS BADGE MEAN. The earlier classifier declined the first and mistook the second for a request for help. Both use the same word and letter features, signed bytes, native score thresholds and ROM space.
 
-The dual-core test uses gamepad input only. It compares 34 exchanges with expected outcomes, including all 20 scores on classified turns, tool operands and results, private corrections, cross-contact follow-ups and the displayed pixels. A separate sequence tests three draft slots, direct tools and interrupting a real neural submission. CI runs a synthetic writer with the same contact data. The local test also checks a full HEY turn against the integer writer.
+The Rust builder uses the original 196 examples and [259 more](../../test/assist/chat-cast-extra.tsv). Of the new prompts, 145 broaden the 19 topics and 114 teach the model to decline, including negations and requests about the wrong object. The host trains one linear classifier per topic. The cartridge adds up scores and uses a fixed zero rival for an unknown topic. All 196 original prompts now pass the gate. The earlier averaged perceptron declined 16.
 
-Both Snes9x and Mesen-S matched at T0 on the 34 turns. The first verified complete replies appeared two fields after Start, excluding typing. For HEY on the separate writer, T1/T2 matched all 38 decisions including EOS, 15,640 KV bytes, 200 live layer checksums, 512 final logits and the transcript pixels. It took 35,985 fields from reset on Snes9x and 35,987 on Mesen-S. These are emulator results with checkpoint D on the default 64-position FastROM build. Neither test measures a physical console.
+| Host topic selection | Right | Wrong topic | Declined a supported request | Declined an unsupported request | False accepts |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Development](../../test/assist/chat-cast-eval.tsv), original perceptron | 13 | 2 | 23 | 31 | 7 |
+| Same 196 examples, new fit | 14 | 2 | 22 | 33 | 5 |
+| New fit with all 341 positives | 26 | 1 | 11 | 26 | 12 |
+| New fit with positives and negatives | 24 | 1 | 13 | 35 | 3 |
+| [Second panel](../../test/assist/chat-cast-compare.tsv), original perceptron | 26 | 4 | 25 | 41 | 16 |
+| Second panel, new fit with positives and negatives | 34 | 4 | 17 | 48 | 9 |
+
+The development panel helped choose the fit. We tested positive targets of 320, 416, 512 and 608 and negative ceilings of 0, 96 and 160 on each of the three training sets. We required the key scripted prompts to pass, no wrong topics and at least 180 correct on the original training set, and at most two wrong topics and seven false accepts on development. Among eligible fits we maximized correct answers minus twice the sum of wrong topics and false accepts, breaking ties by correct answers on development then original training. We froze the 416 and zero fit before scoring the second panel. Fixed-point training reproduces the selected 20,480 bytes with SHA-256 `4b5a9560d8cc88833223fcfb41ad7ea7823642b96d4a9690ba45988b239e0fbd`.
+
+The second panel contains 55 supported and 57 unsupported requests after removing two exact overlaps. The checks reject literal repeats across the training data and both panels. Close templates remain, such as naming a shade of blue versus green. Both panels are public development evidence. They measure the host topic choice alone. They cannot establish conversational quality, novel reasoning or generalization to new families. Keep a blind player review and a separate family holdout before changing defaults.
+
+The dual-core test uses gamepad input only. It compares 40 exchanges with expected outcomes, including all 20 scores on classified turns, tool operands and results, private corrections, cross-contact follow-ups and the displayed pixels. Six turns replay the breakfast, bad day and badge requests from the second panel with both speakers. A separate sequence tests three draft slots, direct tools and interrupting a real neural submission. CI runs a synthetic writer with the same contact data. The local test also checks a full HEY turn against the integer writer.
+
+Both Snes9x and Mesen-S matched at T0 on the 40 turns. The first verified complete replies appeared two to three fields after Start, excluding typing. For HEY on the separate writer, T1/T2 matched all 38 decisions including EOS, 15,640 KV bytes, 200 live layer checksums, 512 final logits and the transcript pixels. It took 35,985 fields from reset on Snes9x and 35,987 on Mesen-S. These are emulator results with checkpoint D on the default 64-position FastROM build. Neither test measures a physical console.
 
 See the [ROM layout and bounds](../math.md#chat-contacts) and [capture recipe](../verification.md#playable-scene-captures). The next tests in [#205](https://github.com/pueo-labs/tokens4snes/issues/205) include multiple chats with the same speaker, useful recall beyond one typed field and measured model-proposed tool calls.

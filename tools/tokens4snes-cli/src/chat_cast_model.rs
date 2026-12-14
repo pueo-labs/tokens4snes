@@ -65,25 +65,31 @@ fn random(state: &mut u64) -> u64 {
     z ^ (z >> 31)
 }
 
-pub(crate) fn train(samples: &[(String, usize)]) -> Result<Vec<u8>, String> {
+type Example = (Vec<usize>, usize);
+
+fn encode(samples: &[(String, usize)], allow_zero: bool) -> Result<Vec<Example>, String> {
     if !(1..=MAX_SAMPLES).contains(&samples.len()) {
         return Err(format!(
             "chat cast needs 1 to {MAX_SAMPLES} training samples"
         ));
     }
-    let data = samples
+    samples
         .iter()
         .enumerate()
         .map(|(index, (request, label))| {
             let hits = features(request)
                 .filter(|hits| !hits.is_empty())
                 .ok_or_else(|| format!("invalid chat cast training request {}", index + 1))?;
-            if !(1..CLASSES).contains(label) {
+            if *label >= CLASSES || (*label == 0 && !allow_zero) {
                 return Err(format!("invalid chat cast label in row {}", index + 1));
             }
             Ok((hits, *label))
         })
-        .collect::<Result<Vec<_>, String>>()?;
+        .collect()
+}
+
+pub(crate) fn train(samples: &[(String, usize)]) -> Result<Vec<u8>, String> {
+    let data = encode(samples, false)?;
     let mut weights = vec![Weight::default(); WEIGHTS];
     let mut order: Vec<_> = (0..samples.len()).collect();
     let mut seed = 0x76fa84c9b158d803;
@@ -139,6 +145,52 @@ pub(crate) fn train(samples: &[(String, usize)]) -> Result<Vec<u8>, String> {
         .collect())
 }
 
+// Box-constrained dual coordinate ascent for one linear classifier per
+// topic. The zero class supplies negative examples for every classifier.
+// Use fixed point so the cartridge bytes are independent of host math.
+const ONE: i64 = 1 << 20;
+
+fn nearest(value: i64, divisor: i64) -> i64 {
+    (value + value.signum() * (divisor / 2)) / divisor
+}
+
+pub(crate) fn contrast(samples: &[(String, usize)]) -> Result<Vec<u8>, String> {
+    let data = encode(samples, true)?;
+    let mut weights = vec![0; WEIGHTS];
+    for class in 1..CLASSES {
+        let mut dual = vec![0i64; data.len()];
+        let mut w = [0i64; FEATURES];
+        for _ in 0..64 {
+            let mut largest = 0;
+            for (alpha, (hits, label)) in dual.iter_mut().zip(&data) {
+                let score: i64 = hits.iter().map(|&id| w[id]).sum();
+                let (sign, gap) = if *label == class {
+                    (1, 416 * ONE - score)
+                } else {
+                    (-1, score)
+                };
+                // Binary features have squared norm equal to the hit count.
+                let next = (*alpha + nearest(gap, hits.len() as i64)).clamp(0, 192 * ONE);
+                let delta = sign * (next - *alpha);
+                *alpha = next;
+                largest = largest.max(delta.abs());
+                if delta != 0 {
+                    for &id in hits {
+                        w[id] += delta;
+                    }
+                }
+            }
+            if largest * 1000 < ONE {
+                break;
+            }
+        }
+        for (row, value) in weights.as_chunks_mut::<CLASSES>().0.iter_mut().zip(w) {
+            row[class] = nearest(value, ONE).clamp(-127, 127) as i8 as u8;
+        }
+    }
+    Ok(weights)
+}
+
 pub(crate) fn classify(weights: &[u8], request: &str) -> [i16; CLASSES] {
     let mut scores = [0i16; CLASSES];
     if weights.len() != WEIGHTS {
@@ -158,6 +210,38 @@ pub(crate) fn classify(weights: &[u8], request: &str) -> [i16; CLASSES] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contrast_penalizes_near_misses_and_leaves_zero_as_a_fixed_rival() {
+        for (x, want) in [(-4, -1), (-3, -1), (-2, 0), (2, 0), (3, 1), (4, 1)] {
+            assert_eq!(nearest(x, 6), want);
+        }
+        let data = [
+            ("A JOKE", 9),
+            ("A STORY", 10),
+            ("NOT A JOKE", 0),
+            ("NOT A STORY", 0),
+        ]
+        .map(|(text, y)| (text.to_owned(), y));
+        let weights = contrast(&data).unwrap();
+        assert_eq!(contrast(&data).unwrap(), weights);
+        assert!(weights.as_chunks::<CLASSES>().0.iter().all(|r| r[0] == 0));
+        assert!(!weights.contains(&128));
+        for (text, label) in &data {
+            let scores = classify(&weights, text);
+            for (id, &score) in scores.iter().enumerate() {
+                if id == *label && *label != 0 {
+                    assert!(score >= 256);
+                } else {
+                    assert!(score < 96);
+                }
+            }
+        }
+        assert!(contrast(&[]).is_err());
+        assert!(contrast(&[("   ".into(), 0)]).is_err());
+        assert!(contrast(&[("NO".into(), CLASSES)]).is_err());
+        assert!(train(&data).is_err());
+    }
 
     #[test]
     fn hashes_and_padding_match_keyboard_tile_arithmetic() {

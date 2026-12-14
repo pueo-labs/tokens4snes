@@ -52,7 +52,7 @@ const RECORD: usize = 64;
 const ROWS_PER_CONTACT: usize = 64;
 const CONTACTS: usize = 2;
 
-type Samples = Vec<(String, usize)>;
+pub(super) type Samples = Vec<(String, usize)>;
 
 fn valid_prompt(text: &str) -> bool {
     (1..=WIDTH).contains(&text.len())
@@ -145,14 +145,61 @@ fn parse(raw: &str) -> Result<(Vec<u8>, Samples), String> {
     Ok((packed, samples))
 }
 
+pub(super) fn extend(samples: &mut Samples, raw: &str) -> Result<(), String> {
+    let mut seen: HashSet<_> = samples.iter().map(|r| r.0.clone()).collect();
+    for line in raw.lines() {
+        let (topic, text) = line.split_once('\t').ok_or("expected topic and request")?;
+        let id = topic.parse::<usize>().map_err(|_| "invalid topic")?;
+        if id >= 20 || !valid_prompt(text) || !seen.insert(text.to_owned()) {
+            return Err(format!("invalid or duplicate chat example {line}"));
+        }
+        samples.push((text.to_owned(), id));
+    }
+    Ok(())
+}
+
+pub(super) fn training() -> Result<(Vec<u8>, Samples, usize), String> {
+    let (replies, mut samples) = parse(SOURCE)?;
+    let original = samples.len();
+    extend(
+        &mut samples,
+        include_str!("../../../test/assist/chat-cast-extra.tsv"),
+    )?;
+    Ok((replies, samples, original))
+}
+
 pub(super) fn pack() -> Result<(Vec<u8>, Vec<u8>), String> {
-    let (replies, samples) = parse(SOURCE)?;
-    Ok((replies, model::train(&samples)?))
+    let (replies, samples, _) = training()?;
+    Ok((replies, model::contrast(&samples)?))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_rows_validate_before_training_and_evaluation() {
+        let (_, samples, original) = training().unwrap();
+        assert_eq!((original, samples.len()), (196, 455));
+        assert_eq!(samples.iter().filter(|(_, y)| *y == 0).count(), 114);
+        for bad in [
+            "0",
+            "A\tZ",
+            "20\tZ",
+            "0\t",
+            "1\ta",
+            "0\tHEY",
+            "0\tXYZ\n3\tXYZ",
+            "0\tA  B",
+        ] {
+            assert!(extend(&mut samples.clone(), bad).is_err(), "{bad}");
+        }
+        let (_, weights) = pack().unwrap();
+        assert_eq!(
+            crate::sfc::sha256_hex(&weights),
+            "4b5a9560d8cc88833223fcfb41ad7ea7823642b96d4a9690ba45988b239e0fbd"
+        );
+    }
 
     fn record(bytes: &[u8], contact: usize, id: usize) -> &[u8] {
         let start = (contact * ROWS_PER_CONTACT + id) * RECORD;

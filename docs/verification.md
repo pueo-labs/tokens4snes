@@ -465,7 +465,7 @@ The terminal gallery ROM uses the source-only fixture to reproduce [the editor](
 | [cape-orion-ja](screens/cape-orion-ja.png) | Mesen-S | `0adc85a698c49fbe501242d6a75dcb2265a3d4fa658ee0267c99d999e4b7226c` |
 | [notices](screens/notices.png) | Mesen-S | `0ed17bd38a6063113b6b975004673395c948c5465bf83634cffb62af951a7a88` |
 | [terminal-reply](screens/terminal-reply.png) | Snes9x (local checkpoint) | `ac96375d340f446579ebac4141791a0280a5c5bcaac10c4be8aabfa60e3530e9` |
-| [chat-cast](screens/chat-cast.png) | Snes9x (local checkpoint) | `c6614bd42ace914bc8590e360c892445ad82174a65ba244d63562b35502c97dd` |
+| [chat-cast](screens/chat-cast.png) | Snes9x (local checkpoint) | `1b60c0cecb3c6bac07ed792053a18999b707643ac080a96b4c48e4a61a2b9c77` |
 | [chat-quick](screens/chat-quick.png) | Snes9x (local checkpoint) | `56eb38f7439be06d830afb45cc493ebbd2686903ea40a4f17e1ac2f79a922a4a` |
 | [chat-v1](screens/chat-v1.png) | Snes9x (local checkpoint) | `fcaabc0390a3409349d02638d243d5ebd166b6fd83eb1965256afdd46fdfa6cc` |
 | [terminal-decoding](screens/terminal-decoding.png) | Snes9x | `f3aff889e409425d16a05928df4847a813ae2f91a5709bd53653ea66daa3dd8e` |
