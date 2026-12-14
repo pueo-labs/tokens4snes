@@ -23,9 +23,13 @@ it. Press R to turn it off, and the last notebook page waits with READY FOR
 THE CONCERT? until you press A. A on that page takes him outside early in
 either mode.
 
-| The notebook | The backyard |
-| --- | --- |
-| ![A seated guitarist in a lamp-lit studio. The panel below reads PAGE 4  CHORDS with the verse and chorus chords](screens/measure-studio.png) | ![The guitarist on a small wooden stage under string lights, with twelve neighbors clapping on the lawn and the chorus line lit gold as he sings it](screens/measure-yard.png) |
+**The notebook**
+
+![A seated guitarist in a lamp-lit studio. The panel below reads PAGE 4  CHORDS with the verse and chorus chords](previews/measure-studio.png)
+
+**The backyard**
+
+![The guitarist on a small wooden stage under string lights, with twelve neighbors clapping on the lawn and the chorus line lit gold as he sings it](previews/measure-yard.png)
 
 [Listen to four bars of a chorus](audio/measure-session.wav). The recording is
 the unedited stereo output of Snes9x 1.63, cut from the first song the
@@ -70,11 +74,15 @@ An idea handed over in the studio starts a new song at once. During a
 performance the band finishes first, the footer reads NEXT SONG   YOUR IDEA,
 and the next notebook starts from it.
 
-| Your word | Your lick |
-| --- | --- |
-| ![The idea card showing the word STARS between brackets, with its topic line beneath](screens/measure-idea-word.png) | ![The idea card showing five hummed notes, A D A E C](screens/measure-idea-lick.png) |
+**Your word**
 
-![The room dimmed while the guitarist rests, with THE ROOM IS RESTING on the panel](screens/measure-rest.png)
+![The idea card showing the word STARS between brackets, with its topic line beneath](previews/measure-idea-word.png)
+
+**Your lick**
+
+![The idea card showing five hummed notes, A D A E C](previews/measure-idea-lick.png)
+
+![The room dimmed while the guitarist rests, with THE ROOM IS RESTING on the panel](previews/measure-rest.png)
 
 ## How the song is made
 
@@ -262,7 +270,7 @@ kept.
 [Hear the bass answer](audio/measure-bass-answer.wav) |
 [Hear the same guitarist leave space](audio/measure-leave-space.wav)
 
-![Open studio notebook during the replay, with the bass answer on A shown beneath the guitarist](screens/measure-cadence.png)
+![Open studio notebook during the replay, with the bass answer on A shown beneath the guitarist](previews/measure-cadence.png)
 
 The notebook starts with the fitted policy. Y cycles through the fitted
 policy, the contour rule and the authored bass. Each audition uses the same

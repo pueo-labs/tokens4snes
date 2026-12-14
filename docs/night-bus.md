@@ -1,6 +1,6 @@
 # Night Bus
 
-![A cream and teal bus under a striped moon, with a live eight-voice display](screens/night-bus.png)
+![A cream and teal bus under a striped moon, with a live eight-voice display](previews/night-bus.png)
 
 Catch the last bus to the sea. Press a face button to put on a record. The first pass is for listening. On the second pass, take over the drums.
 
@@ -14,7 +14,7 @@ Catch the last bus to the sea. Press a face button to put on a record. The first
 
 [Hear the break on Salt Air](audio/salt-air-break.wav). Play A. While one bar light is on, tap Up. When the second light appears, the drums fall out. Now tap Down. On the third light the snare climbs from quarter notes to sixteenths, then leaves a tiny gap. The fourth light brings the original beat back. Try the same moves on Blue Hour to hear the build swing.
 
-![The cut is playing and the snare build is next](screens/night-bus-cue.png)
+![The cut is playing and the snare build is next](previews/night-bus-cue.png)
 
 LIVE shows what you hear. NEXT holds one cue. Tap the same direction again to cancel or the other direction to replace it. Holding a direction across the bar line still gives you just one bar. Hold a shoulder to play over a cue, then release it to pick up the rest of the bar. Changing records or stopping clears both cues.
 

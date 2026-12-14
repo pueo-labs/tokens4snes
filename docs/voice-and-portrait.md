@@ -73,7 +73,7 @@ The uploaded bank is 400 bytes including driver, directory, lists and padding. I
 
 Mesen-S and Snes9x ran portrait ROM `6c2ad1917463e74b5ef6013910d3c4e7f8385dd383485e70958960b69164d045`. In each channel, each scheduled unit's target band had at least twice the amplitude of either competing band within the measured window. Both orders played to completion. A third play was interrupted during its first vowel and stayed silent for the remaining word positions. Negative controls reject a wrong expected vowel and a muted channel. The next listening test is blinded identification against an original recorded reference and a deliberately swapped word. Voice Workshop below adds word input and a plosive. Concurrent playback with the model remains open.
 
-![Cape Orion field recorder operator speaking during the first vowel](screens/voice-portrait.png)
+![Cape Orion field recorder operator speaking during the first vowel](previews/voice-portrait.png)
 
 The SPC700 writes the unit ID to port 2 immediately after it keys voice zero. On natural completion or cancellation it publishes the idle value after key-off. At VBlank the 65816 reads that port and updates two adjacent tilemap cells when the pose changes. The 16 by 8 mouth has four shapes: pressed lips for M, wide AH, rounded OO and relaxed idle. Each update writes four bytes of tilemap data. The tile patterns stay resident.
 
@@ -81,7 +81,7 @@ Each emulator captured stereo PCM and video from the same run. The test checked 
 
 ## Voice Workshop
 
-![The field recorder speaking the typed phrase SOUP MOO](screens/voice-workshop.png)
+![The field recorder speaking the typed phrase SOUP MOO](previews/voice-workshop.png)
 
 Build `build --target voice-workshop` for the 32 KiB stock LoROM at `build/voice-workshop.sfc`. It starts with **SOUP**. Press X to hear it or Start to clear it. Left and Right step through A to Z and a space. Up and Down move five places. A adds the selected character, Y erases the last one, and B stops speech. The editor holds 20 characters and keeps the caption visible during playback. The plate under the portrait lists the letters it can sound. Row 24 shows PICK, the selected character and a status: READY, SPEAKING, UNKNOWN LETTER or TEXT FULL once the editor holds 20 characters. The typed text is on row 26, with a blank row between.
 
@@ -105,7 +105,7 @@ Give the listener the six numbered clips and `responses.tsv`. Ask them to write 
 
 ## Japanese timing listening cartridge
 
-![Choosing the phrase-edge timing for the Japanese reading sama](screens/kana-timing.png)
+![Choosing the phrase-edge timing for the Japanese reading sama](previews/kana-timing.png)
 
 Use Left and Right to choose あさ (asa, morning), さま (sama, an honorific), or まま (mama, as is). A plays the selected reading with one learned duration per phone. X plays the same reading with a separately learned duration for a phrase-final vowel. B stops. The kana, transliteration and gloss stay on screen while the recorder speaks. The status row reads PLAYING PHONE ONLY or PLAYING PHRASE EDGE while the reading sounds and returns to READY when the SPC700 publishes idle after the last phone or a stop. The comparison changes timing alone. Both buttons use the same original synthetic BRR samples, pitch, volume, phoneme order and portrait.
 

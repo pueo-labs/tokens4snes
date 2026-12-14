@@ -6,9 +6,13 @@ last train cabaret a suitcase travels alone and the station clock asks for
 a raise. Each set has three beats. The final line depends on whether you
 can call back the premise this audience actually heard.
 
-| Acorn Hall matinee | Last Train Cabaret |
-| --- | --- |
-| ![The emcee delivers the snail postman's punchline to the crowd beneath the green curtains of a miniature woodland theater](screens/intermission-matinee.png) | ![Station windows and a clock overlook the late show's suitcase callback. The back row asks for an encore](screens/intermission-cabaret.png) |
+**Acorn Hall matinee**
+
+![The emcee delivers the snail postman's punchline to the crowd beneath the green curtains of a miniature woodland theater](previews/intermission-matinee.png)
+
+**Last Train Cabaret**
+
+![Station windows and a clock overlook the late show's suitcase callback. The back row asks for an encore](previews/intermission-cabaret.png)
 
 | Controller | On stage |
 | --- | --- |
@@ -79,9 +83,13 @@ generated line, even after the power is off. On a page with stored words,
 press the right shoulder button to reprise that tag on stage and play its
 callback. The reprised line needs no new inference.
 
-| Acorn Hall | Last Train Cabaret |
-| --- | --- |
-| ![The emcee's big snail travels express by salad](screens/intermission-live.png) | ![The cabaret clock takes a minute off](screens/intermission-live-cabaret.png) |
+**Acorn Hall**
+
+![The emcee's big snail travels express by salad](previews/intermission-live.png)
+
+**Last Train Cabaret**
+
+![The cabaret clock takes a minute off](previews/intermission-live-cabaret.png)
 
 The selected room and premise load one short prompt into the five-layer
 stock transformer. The cartridge ranks two genuine vocabulary candidates
@@ -143,9 +151,13 @@ room and hat controls keep working, including after four decisions when
 one word remains. The checkpoint fits the same 512 KiB FastROM, 128 KiB
 WRAM and 2 KiB SRAM as the short version.
 
-| The fourth piece has landed | A late-room tag |
-| --- | --- |
-| ![The matinee's waiting emcee with four diamonds on the WORDS meter above the controller hints](screens/intermission-long-wait.png) | ![The emcee tells Last Train Cabaret that the clock named the day](screens/intermission-long-clock.png) |
+**The fourth piece has landed**
+
+![The matinee's waiting emcee with four diamonds on the WORDS meter above the controller hints](previews/intermission-long-wait.png)
+
+**A late-room tag**
+
+![The emcee tells Last Train Cabaret that the clock named the day](previews/intermission-long-clock.png)
 
 | Setup | Five pinned-model IDs | On-stage tag | Snes9x VBlanks |
 | --- | --- | --- | ---: |

@@ -7,7 +7,7 @@ one successful redirect. An early press or a wrong lane gives you another
 chance on the same approach. A missed contact leaves that lamp dark and the
 next contact still flies.
 
-![A gold beacon watches the first comet enter the north gate below a ringed moon](screens/comet-dispatch.png)
+![A gold beacon watches the first comet enter the north gate below a ringed moon](previews/comet-dispatch.png)
 
 | When | Controls |
 | --- | --- |
@@ -77,7 +77,7 @@ and restores the chart and full flight log. [Sign-off assembly](../examples/come
 "$CLI" console-bench --suite comet --fixture-model --core "$CORE"
 ```
 
-![All three rescue lamps lit above the receiver's final words, WE HAD THE SIGNAL](screens/comet-signoff.png)
+![All three rescue lamps lit above the receiver's final words, WE HAD THE SIGNAL](previews/comet-signoff.png)
 
 The game sends the tokenizer's IDs for `safe` after three saves and `lost`
 after any miss. The first model step chooses between I and WE. The second

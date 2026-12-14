@@ -178,7 +178,7 @@ Draw two or more subjects you want the player to be able to ask for. The example
 
 The build fits the signed cell classifiers on your computer and packs the distinct rows into the cartridge. The row index has one byte, allowing up to 256 distinct rows. The 65816 uses those weights for both the opening caption and the player's edits. The corpus digest covers the exact input bytes. Changing from LF to CRLF preserves the learned weights but changes the corpus digest.
 
-![The wharf training cartridge renders a copper lantern on cream paper](screens/wharf-lantern.png)
+![The wharf training cartridge renders a copper lantern on cream paper](previews/wharf-lantern.png)
 
 The wharf model reproduced every cell for all six training captions. The Snes9x screenshot shows `lamp at the wharf` on ROM `39adf20d709db3fa498b2c6a5c182654609b9e6ea25a2fae205392d53d901ed2`. Compare a new subject or paraphrase with the intended drawing before drawing conclusions about recognition. The earlier held-out study still uses only the original four training prints.
 
@@ -194,7 +194,7 @@ For the next visual corpus, vary the named shape, the object receiving a color a
 
 ### An unseen roof and door on one print
 
-![Postcard Harbor rendering a dome above a barred doorway on the stock cartridge](screens/gatehouse.png)
+![Postcard Harbor rendering a dome above a barred doorway on the stock cartridge](previews/gatehouse.png)
 
 The gatehouse study gives the same picture decoder six original drawings. Each has one of three roofs and one of three doors. Three pairings are held back completely, with two descriptions for every pairing. The roof and doorway occupy fixed regions by design. The prompts contain no panel conjunction or lighting suffix. All 192 cells come from the learned decoder. It uses 13 distinct signed rows (832 weight bytes) plus 384 row indices. [Training prints](../test/painter/gatehouses.txt) · [Held-out prints](../test/painter/gatehouses-eval.txt)
 
@@ -222,7 +222,7 @@ you picked an older card from the gallery. A second Start submits your edit.
 Turning or editing a filed card leaves its saved image intact until you
 choose to save another print.
 
-![The learned blue sailboat print, turned on its paper mount above a dark studio table](screens/picture-turntable.png)
+![The learned blue sailboat print, turned on its paper mount above a dark studio table](previews/picture-turntable.png)
 
 ```sh
 "$cli" build --target picture --turntable --out build/picture-turntable.sfc
@@ -263,7 +263,7 @@ power-cut and corruption checks run on the turntable build as well.
 
 Enter `a sailboat and a pine tree at dusk`. The first interior “ and ” divides the subject text into two prompts. The 65816 runs the same 16 learned shape rows on each, takes the central eight columns from each 16 by 12 print, and places them side by side. The lighting head still sees the whole caption. Changing the subject order reverses the panels. The panel arrangement is an authored composition rule. Both subject drawings come from model inference. The extra picture workspace is 192 WRAM bytes. Cartridge size, weights and battery format stay the same.
 
-![A sailboat on the left and a pine on the right in the dusk palette](screens/picture-pair.png)
+![A sailboat on the left and a pine on the right in the dusk palette](previews/picture-pair.png)
 
 `picture-study` tests all 12 ordered pairs of the four training subjects, each in its original caption. The training set contains no paired prints. Given each full sentence, the single-subject decoder matched 939 of 2304 target ink indices. Applying the same decoder separately to the two prompts matched all 2304. This tests the specified layout on familiar vocabulary. The unseen bell and moth results above still apply. The paired test borrows the idea of reversing the same words from [Winoground](https://openaccess.thecvf.com/content/CVPR2022/html/Thrush_Winoground_Probing_Vision_and_Language_Models_for_Visio-Linguistic_Compositionality_CVPR_2022_paper.html).
 
@@ -275,7 +275,7 @@ Both Snes9x and Mesen-S checked every display pixel, gallery recall and interrup
 
 The training sheet shows eight ordered combinations on a two-flag mast. Four combinations are reserved, each with two captions. All four reversed-caption pairs collapsed to identical cells with the original encoder. All four changed with the ordered encoder. Mean four-ink recall across the eight captions rose from 0.827 to 0.906. All eight improved, three exceeded the best entire training drawing, and one reproduced a training drawing. The fit used 28 distinct rows (1792 weight bytes), compared with 19 (1216 bytes) for the original encoder on the same data. The experiment covers vertical order in this illustrated family. The mast and flag positions come from the training sheets.
 
-![Two pennants on a mast, with a diamond design above two bars](screens/signal-flags.png)
+![Two pennants on a mast, with a diamond design above two bars](previews/signal-flags.png)
 
 ```sh
 "$cli" picture-study --prints test/painter/signal-flags.txt --held-out test/painter/signal-flags-eval.txt --ordered-features

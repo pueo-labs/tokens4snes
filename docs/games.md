@@ -31,7 +31,7 @@ The flagship game has its own guide: [Super Midnight Signal](midnight-signal.md)
 
 ## The Last Waltz
 
-![Two musicians under lanterns at East Pier](screens/last-waltz.png)
+![Two musicians under lanterns at East Pier](previews/last-waltz.png)
 
 The ferry has one seat left. Nell wants her gran to hear the bells. Bo insists the drum inside his locked suitcase sounds fine. Give one of them a ride or hear both out. The first musician you meet leads the call. [Hear the game](audio/last-waltz.wav) or [read the controls](playtest.md#the-last-waltz).
 
@@ -51,9 +51,13 @@ The Scene Composer builds a picture on the console with no language model. Choos
 
 **The Vanishing Act** uses a 32-byte decision policy. Distract a volunteer, swap three stage props while their eyes are elsewhere and take a bow. The battery saves your best catch count for each volunteer. Try the same trick on an attentive or distracted volunteer to see which cues still work. [Build and play the stage rehearsal](model-lab.md#the-vanishing-act). At curtain call press A for a replay. The three tricks get different punchlines depending on whether you got caught. B returns to the score.
 
-| Postcard Harbor, "a little sailboat at dusk" | The Vanishing Act, curtain call |
-| --- | --- |
-| ![Four-ink blue sailboat with controls for editing, saving and opening the gallery](screens/postcard-harbor.png) | ![Volunteer at center stage after three reveals, with Select Encore in the footer](screens/vanishing-act.png) |
+**Postcard Harbor, "a little sailboat at dusk"**
+
+![Four-ink blue sailboat with controls for editing, saving and opening the gallery](previews/postcard-harbor.png)
+
+**The Vanishing Act, curtain call**
+
+![Volunteer at center stage after three reveals, with Select Encore in the footer](previews/vanishing-act.png)
 
 Both frames come from stock 32 KiB cartridges. CI replays them in Snes9x and compares the screenshots byte for byte. [Capture recipes and ROM hashes](verification.md#playable-scene-captures)
 

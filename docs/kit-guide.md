@@ -40,7 +40,7 @@ Run `notice-check --model-on --core <libretro.so>` to replay both source pairs, 
 
 On the pinned stock ROM `f7df0e38c37ba6d03b62e25ec86fd3d12c5cb3ccab1573a64f1994bf2956ac72`, Mesen-S and Snes9x both yielded WE HAD (IDs 382, 381) for both sources. The measured source-to-source comparison started each X request on input frame 92 and observed completed fragments at emulator frames 6425 and 5788, with token, KV and logit parity on both cores. Swapping the kettle for the lamp changed the speaker candidate scores from 1176/5159 to 616/4987 and the verb scores from 1965/2972 to 1612/2619. The synthetic control yielded WE SAW for the kettle and WE HAD for the lamp. The screenshot shows the pinned cartridge on Snes9x.
 
-![Notice Board showing the live kettle rumor](screens/notice-rumor.png)
+![Notice Board showing the live kettle rumor](previews/notice-rumor.png)
 
 ## Follow a live radio token
 
@@ -82,6 +82,6 @@ In this two-scene example the scene identifier changes only once. Games that reu
 
 In a controller replay on Snes9x and Mesen-S, the FastROM checked cartridge was `7a84021e0cb491a0705f054b73d724524afabbd1e8aebecbb07a9bb77f697fb0` and its SlowROM counterpart was `19047627698c86ef448eb3d66c58ab74eb95da833739ea946f1699754f9de1e1`. The verifier examines every rendered field from 8 through 58. At field 21, the old and current epochs both read 1 and the scene IDs differ. At field 36 the checked cart has issued zero transfers and rejected one ticket. The planted control has issued one transfer and its tile is red. At field 58 the checked cart has issued exactly one transfer and all 64 gold pixels belong to the new tile. The screenshot is the final Mesen-S field. This replay exercises controller input on either side of a deferred transfer. Input cannot be serviced during the hardware DMA itself.
 
-![Verified gold fragment tile on the SNES backdrop](screens/fragment-card.png)
+![Verified gold fragment tile on the SNES backdrop](previews/fragment-card.png)
 
 A second way to test a consumer is to give a host-side player only its visible passages and a controller. The maker's Notice Board adapter uses that boundary on a real generated game, including the stock rumor and its cancel path. It reports the quoted source passage and the observed outcome for each goal. [Build, run and adapt the public-screen player](game-maker.md#play-a-generated-cartridge-from-its-screen)

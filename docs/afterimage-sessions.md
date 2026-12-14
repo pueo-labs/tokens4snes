@@ -2,7 +2,7 @@
 
 Sit by the river and put on [Glass Ferry](audio/glass-ferry.wav). The first electric piano note leans right. Listen for a quieter answer from the left just before the next high note. The boat crosses the window in half-bar steps.
 
-![Glass Ferry crossing the river during the return](screens/glass-ferry.png)
+![Glass Ferry crossing the river during the return](previews/glass-ferry.png)
 
 ## Three takes, one room
 
@@ -22,7 +22,7 @@ Select starts a blind round at bar eight. Listen for the first low drum under th
 
 The room hides the take name and replaces the trigger lamps with three score lights. Each right answer lights one. A miss clears the streak and reveals the take. Press Select after the reveal for the next round. Three in a row wins. Select after a win starts fresh. X leaves the quiz. The choice comes from the timing of the Select press, so the same input trace repeats the same game.
 
-![Three lights after correctly recognizing a late return](screens/afterimage-quiz.png)
+![Three lights after correctly recognizing a late return](previews/afterimage-quiz.png)
 
 ## Keep your performance
 
