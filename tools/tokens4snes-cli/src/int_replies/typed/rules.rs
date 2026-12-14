@@ -29,7 +29,7 @@ const TENS: [&str; 8] = [
     "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
 ];
 
-fn number(s: &str) -> Option<u16> {
+pub(in crate::int_replies::typed) fn number(s: &str) -> Option<u16> {
     if !s.starts_with('0') && s.bytes().all(|c| c.is_ascii_digit()) {
         return s.parse().ok();
     }

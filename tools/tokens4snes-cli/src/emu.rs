@@ -1353,6 +1353,7 @@ fn platform_check(repo: &Path, snapshot: &CoreSnapshot, name: &'static str) -> R
     ));
     lines.push(controller_check(repo, core, clear)?);
     lines.push(crate::macbench::vblank_interrupt(repo, core)?);
+    lines.push(crate::int_replies::intent::synthetic(repo, core)?);
     Ok(lines)
 }
 

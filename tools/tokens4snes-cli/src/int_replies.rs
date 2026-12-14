@@ -5,7 +5,7 @@
 pub(crate) mod cart;
 mod decode;
 mod typed;
-pub(crate) use typed::{rules, slots};
+pub(crate) use typed::{intent, rules, slots};
 
 use crate::assistant_cases::{self as cases, CaseProvenance, Kind};
 use crate::assistant_decode::Reply;
