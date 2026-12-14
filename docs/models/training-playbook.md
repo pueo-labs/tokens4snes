@@ -173,6 +173,8 @@ tokens4snes-cli probe-int --typed-tools --probes tool-dev.tsv --model student.bi
 
 The scorer supplies `User: ` and a trailing newline. Only a standalone canonical `Call: ` line terminated by a newline qualifies as a dispatch. Require exact typed arguments, result and RNG state. A different call with a coincidentally correct value is reported separately. Count lines starting with `Call:` on control cases as attempts, including malformed or truncated calls. A clean, nonempty one-line `Bot: ` response ending in a stop token earns form credit only. Assess whether its content or refusal was appropriate separately. A zero denominator means no examples in that stratum. No live effects are committed. No frozen benchmark uses the generator's own templates as independent evidence.
 
+**Rules-only control.** Before opening a new development panel, fix the parser revision. Run `tokens4snes-cli tool-rules --probes tool-dev.tsv --show` with the same seven-column file. Compare the input digest, ordered arguments and effect, missed calls and false attempts with the integer student. The host rules use the entire printable ASCII request up to 256 bytes. They accept explicit products, metre to centimetre conversions and dice expressions, including decimal integers and simple English numbers through ninety-nine. Unrecognized requests abstain. The parser sees only the request. No checkpoint is loaded and no state is persisted. This control measures dispatch. It earns no credit for writing a reply, reasoning over multiple turns or running on the cartridge.
+
 **Commands for external text and assistant sources**
 
 ```sh
