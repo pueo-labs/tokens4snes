@@ -328,13 +328,14 @@ fn cmd_rom_check(args: &[String], json: bool) -> Result<(), String> {
                     return Err("choose one canonical table directory".into());
                 }
             }
-            "--midnight-live" | "--midnight-tape" | "--midnight-fast" | "--picture-letters" | "--vanishing-act" | "--museum" | "--museum-hdma" | "--turtle" | "--intermission" => {
+            "--midnight-live" | "--midnight-tape" | "--midnight-fast" | "--picture-letters" | "--postcard-harbor" | "--vanishing-act" | "--museum" | "--museum-hdma" | "--turtle" | "--intermission" => {
                 museum_hdma = arg == "--museum-hdma";
                 let profile = match arg.as_str() {
                     "--museum" | "--museum-hdma" => sfc::BoardProfile::Museum,
                     "--intermission" => sfc::BoardProfile::Intermission,
                     "--turtle" => sfc::BoardProfile::Turtle,
                     "--picture-letters" => sfc::BoardProfile::PictureLetters,
+                    "--postcard-harbor" => sfc::BoardProfile::PostcardHarbor,
                     "--vanishing-act" => sfc::BoardProfile::VanishingAct,
                     "--midnight-fast" => sfc::BoardProfile::Midnight(sfc::MidnightBoard::FastLive),
                     "--midnight-live" => sfc::BoardProfile::Midnight(sfc::MidnightBoard::Live),
@@ -355,6 +356,12 @@ fn cmd_rom_check(args: &[String], json: bool) -> Result<(), String> {
     let path = path.ok_or("rom-check needs a .sfc path")?;
     let bytes = read_capped(path, sfc::MAX_ROM)?;
     let report = sfc::inspect(&bytes)?;
+    // Accept a new cartridge with the old option while retaining strict title checks.
+    if matches!(board, Some(sfc::BoardProfile::PictureLetters))
+        && bytes.get(sfc::LOROM_HEADER..sfc::LOROM_HEADER + 21) == Some(b"POSTCARD HARBOR      ")
+    {
+        board = Some(sfc::BoardProfile::PostcardHarbor);
+    }
     let board_evidence = board.map(|profile| profile.verify(&bytes)).transpose()?;
     let mut notes = sfc::preflight(&bytes)?;
     if let Some(dir) = tables {
@@ -692,7 +699,7 @@ VERBS:
   build     --target blank [--out <file.sfc>] [--force] [--dry-run] [--json]
             Assemble the blank SlowROM LoROM and patch its checksum.
   build     --target turtle [--model-on | --fixture-model] [--out <file.sfc>]
-  rom-check <file.sfc> [--packed-tables <dir>] [--midnight-live | --midnight-fast | --midnight-tape | --picture-letters | --vanishing-act | --museum | --museum-hdma | --turtle | --intermission] [--json]
+  rom-check <file.sfc> [--packed-tables <dir>] [--midnight-live | --midnight-fast | --midnight-tape | --postcard-harbor | --picture-letters | --vanishing-act | --museum | --museum-hdma | --turtle | --intermission] [--json]
             Check LoROM geometry, header, checksum, and the SEI/CLC/XCE reset.
             The fourth byte must be CLD.
             The stock map byte is $20 or $30. A low nibble of 0 is not enough.

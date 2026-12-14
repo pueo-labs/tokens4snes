@@ -626,7 +626,7 @@ space_name: .asciiz "SPACE"
 empty_note: .asciiz "THE CAPTION IS EMPTY"
 labels:
     .word 4*64+4
-    .asciiz "PICTURE LETTERS"
+    .asciiz "POSTCARD HARBOR"
     .word 8*64+4
     .asciiz "YOUR PROMPT"
     .word 15*64+4
@@ -750,7 +750,7 @@ font: .res 432
 .word G_PAGE_BYTES,1+G_BYTES+2
 .byte 2
 .segment "HEADER"
-.byte "PICTURE LETTERS      "
+.byte "POSTCARD HARBOR      "
 .byte $20,2,5,1,1,0,0
 .word 0,0
 .segment "VECTORS"

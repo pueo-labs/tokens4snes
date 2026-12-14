@@ -2,9 +2,9 @@
 
 For music, see [Pulse Deck Jam](#pulse-deck-jam) or [Afterimage Sessions](#afterimage-sessions).
 
-## Picture Letters on a computer
+## Postcard Harbor on a computer
 
-Save a print with X in Picture Letters or its turntable edition. Close the emulator so it finishes writing the battery, then work on a copy of the 2,048-byte `.srm`. An emulator save state contains more than battery RAM and will not work here.
+Save a print with X in Postcard Harbor or its turntable edition. Close the emulator so it finishes writing the battery, then work on a copy of the 2,048-byte `.srm`. An emulator save state contains more than battery RAM and will not work here.
 
 ```sh
 "$cli" save export picture.srm postcards
@@ -61,7 +61,7 @@ cmp 40-pulse-deck-jam.srm restored.srm
 - **reply.srm** contains only that melody at generation one on an otherwise zeroed battery. Open it alongside a separate copy of Jam under the same base name and press L.
 - **reply.t4s** is private. It holds the ASCII string `T4SNES-REPLY-1` and LF, the 32-byte SHA-256 digest and all 2,048 battery bytes including the older reply and unused space. Import checks the header, length, digest and journal before restoring the exact bytes.
 
-The [65816 journal](../src/song_journal.inc) uses the same page offsets, generation rule and CRC polynomial as Picture Letters. Its tag and payload identify this edition separately. Neither reader treats the other cartridge as a supported older version.
+The [65816 journal](../src/song_journal.inc) uses the same page offsets, generation rule and CRC polynomial as Postcard Harbor. Its tag and payload identify this edition separately. Neither reader treats the other cartridge as a supported older version.
 
 | Page offset | Bytes | Meaning |
 | --- | ---: | --- |

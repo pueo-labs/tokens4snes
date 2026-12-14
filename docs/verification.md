@@ -406,20 +406,20 @@ At curtain call the stage suite now holds A to open the trick with the most catc
 
 A second rehearsal sends one-field Right, bell, Left, reveal and encore inputs at boundaries 12, 24, 36, 48 and 60. The test reads all three caption rows on every completed field through five fields after each edge, and captures stereo PCM on the same run. Both cores first showed each complete change two fields after its input boundary (maximum and nearest-rank p95 both two across these five moves). Every sampled screen matched the old or new captions in full. The bell was active on both channels through the reveal and encore. These counts describe the emulator input and framebuffer callbacks on this route. Controller polling, television output and other games have separate timing.
 
-### Picture Letters, Vanishing Act and Museum battery profiles
+### Postcard Harbor, Vanishing Act and Museum battery profiles
 
 Use the profile for the cartridge being checked. Each builder runs the same check before writing its image.
 
 ```sh
 "$cli" build --target picture --prompt "a little sailboat at dusk" --out build/postcard.sfc
-"$cli" rom-check build/postcard.sfc --picture-letters
+"$cli" rom-check build/postcard.sfc --postcard-harbor
 "$cli" build --target vanishing-act --volunteer learned --out build/stage.sfc
 "$cli" rom-check build/stage.sfc --vanishing-act
 "$cli" build --target museum --out build/ferry-chest.sfc
 "$cli" rom-check build/ferry-chest.sfc --museum
 ```
 
-All three profiles check the exact game title, battery-backed board type, North American destination and zero maker code. Picture Letters and The Vanishing Act require 32 KiB SlowROM and release zero. The general ROM inspector trims trailing spaces and zero padding from titles and rejects non-printable bytes in the remaining text. Picture Letters declares 2 KiB of SRAM. Its two 1024-byte pages occupy the entire window at `$70:0000..07FF`. Each page uses 781 bytes for the commit marker, body and CRC. The stage declares 8 KiB of SRAM. Each volunteer reserves two 8-byte slots and uses six bytes in each. The learned, attentive and distracted builds reserve `$70:0000..000F`, `$70:0010..001F` and `$70:0020..002F` respectively.
+All three profiles check the exact game title, battery-backed board type, North American destination and zero maker code. Postcard Harbor and The Vanishing Act require 32 KiB SlowROM and release zero. The general ROM inspector trims trailing spaces and zero padding from titles and rejects non-printable bytes in the remaining text. Postcard Harbor declares 2 KiB of SRAM. Its two 1024-byte pages occupy the entire window at `$70:0000..07FF`. Each page uses 781 bytes for the commit marker, body and CRC. The stage declares 8 KiB of SRAM. Each volunteer reserves two 8-byte slots and uses six bytes in each. The learned, attentive and distracted builds reserve `$70:0000..000F`, `$70:0010..001F` and `$70:0020..002F` respectively.
 
 The Ferry Chest profile accepts the 32 KiB SlowROM authored build and the 512 KiB FastROM live build. Both reserve two 8-byte case files at `$70:0000..000F` on its 2 KiB battery board. Each legacy slot holds a commit marker, format version, generation, evidence and note bytes, and the three complements. The live release-1 profile additionally requires two 49-byte records with stride 64 at $70:0010, carrying the verified live IDs and model identity. Release 0 remains readable.
 
@@ -440,8 +440,8 @@ The README features six of the captures below. Mesen-S supplies the two watch lo
 | [cape-orion](screens/cape-orion.png) | Mesen-S | `57656cdca0da8e8dd64cc3d83de98a2dfcdd5db79ab0b1b22e8d81664e8009df` |
 | [cape-orion-ja](screens/cape-orion-ja.png) | Mesen-S | `0adc85a698c49fbe501242d6a75dcb2265a3d4fa658ee0267c99d999e4b7226c` |
 | [notices](screens/notices.png) | Mesen-S | `0ed17bd38a6063113b6b975004673395c948c5465bf83634cffb62af951a7a88` |
-| [picture-letters](screens/picture-letters.png) | Snes9x | `0e9f7e3b8b4859014b5c465099a3a72a3f7e65d59ef8162812717eee9522a25e` |
-| [picture-pair](screens/picture-pair.png) | Snes9x | `cceb8c1f889f4a5d884ee4f1759f41c405a66af82a459549a3afe8bf735cd4c1` |
+| [postcard-harbor](screens/postcard-harbor.png) | Snes9x | `dddffb0720ccd0af63e0706743ac71b98c4b62961400d4416f86974c39aab80e` |
+| [picture-pair](screens/picture-pair.png) | Snes9x | `5a795654f6a094926e7eef396b7395f8f3c2167598ba5c54cbb81b875d33862f` |
 | [vanishing-act](screens/vanishing-act.png) | Snes9x | `1bfeba96c05d96077299c589a268039e2a4071300347b41ef4cf4ab3f4b312e0` |
 | [intermission-matinee](screens/intermission-matinee.png) | Snes9x | `7e095c6ada518db3a6d98028d94a7bccf0f55b16fb957dfa2ba787200174935d` |
 | [turtle-dive](screens/turtle-dive.png) | Snes9x | `51f27794e353cf6b1f235f16ddbb094c66ddcce1305946c008bc8a8471daaf5f` |
@@ -455,10 +455,10 @@ The README features six of the captures below. Mesen-S supplies the two watch lo
 | [last-waltz](screens/last-waltz.png) | Snes9x | `26e261b4d6d1ecd8c02620b1c02dc5c9b2de3aa92ee8ca0b785a41c852695a88` |
 | [ferry-chest](screens/ferry-chest.png) | Snes9x | `7748db2b12f689a8bf882766b26842c1fa6bcc7d56158f4f3f7ef6fb4b554f17` |
 | [measure-cadence](screens/measure-cadence.png) | Snes9x | `740a92ff6cc0a4267cdc6c0f7c907570ac174cedefed5e6eb7292a3a5336fb0a` |
-| [picture-turntable](screens/picture-turntable.png) | Snes9x | `93e945eeb40a5ba36146f6fad76f7578ead93a30cef260ce9bdd9de14e204770` |
-| [wharf-lantern](screens/wharf-lantern.png) | Snes9x | `84ad4ff78beed853c4bda68dfdb230c3ea302393467eb40dddc7e2b2f91363b6` |
-| [signal-flags](screens/signal-flags.png) | Snes9x | `ed322209c6fbaddec527e0dbf5dc5fc9b0ffb8c7fee77ef91ecad41ef049a533` |
-| [gatehouse](screens/gatehouse.png) | Snes9x | `e9f2ce115026ac9f7cdcdcf32aeeda37b61a8141c8fb22e9ba044e4751d1b2d5` |
+| [picture-turntable](screens/picture-turntable.png) | Snes9x | `6727644e0764ef2daf71a4c57b8dff5388cc9aa67542656a09d4548329150f69` |
+| [wharf-lantern](screens/wharf-lantern.png) | Snes9x | `00718601960ef8e459cccf120c6ef59196eb6870897d31bbcdc394016edfb0bd` |
+| [signal-flags](screens/signal-flags.png) | Snes9x | `fda66622790173cfbe8bd2a4047932ad95587fcda0dab721fcf398501dd6fe31` |
+| [gatehouse](screens/gatehouse.png) | Snes9x | `e562997966bcf996728fecba8651c7f02401cb9dd132f8840dd23b17ef731c4e` |
 
 ```sh
 cli=tools/tokens4snes-cli/target/release/tokens4snes-cli

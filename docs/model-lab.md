@@ -131,9 +131,11 @@ A bounded read of bytes 0 through 65535 of the pinned V2 GPT-4 training file gav
 
 The same bounded inspection of NVIDIA's response-length-control JSONL yielded nine complete conversation records and 30 assistant turns. Visible answers and reasoning occupy separate fields. A future brevity experiment must extract only permitted visible answers, retokenize to the actual display budget and count rejects. The calibration above used original fixtures. Review the pinned card and upstream terms before adopting this data. [NVIDIA dataset card](https://huggingface.co/datasets/nvidia/Nemotron-SFT-Instruction-Following-Chat-v4/blob/53cb67a8ecb33dc445f9f3a2d23460d02ec7c3c6/README.md)
 
-## Picture Letters
+<a id="picture-letters"></a>
 
-Give the cartridge a short prompt. Rust fits a small image model from 16 original captions and four original prints, then stores the prompt and model in a 32 KiB LoROM. At boot the 65816 encodes the prompt, runs the learned decoder and writes the picture to the PPU. The build accepts up to 64 UTF-8 bytes. The build supplies a first print. Press Start on its picture to edit the prompt. Left and Right choose a letter or space, A writes, B erases, Select clears and Start prints again. The controller alphabet is A through Z and space. From a finished print, X saves a postcard and Y opens the gallery. X on a print that matches the newest card files nothing and shows ALREADY SAVED. Start or B on an empty caption shows THE CAPTION IS EMPTY. L browses newer cards, R browses older cards and B returns to the working print. All lettering stays inside tile columns 2 to 29 and rows 1 to 26. Status lines sit above the print and the controls below it. The gallery retains the three most recent saves. Richer color, finer detail and a substantially larger training set remain open. [Picture Letters production plan](https://github.com/pueo-labs/tokens4snes/issues/7)
+## Postcard Harbor
+
+Give the cartridge a short prompt. Rust fits a small image model from 16 original captions and four original prints, then stores the prompt and model in a 32 KiB LoROM. At boot the 65816 encodes the prompt, runs the learned decoder and writes the picture to the PPU. The build accepts up to 64 UTF-8 bytes. The build supplies a first print. Press Start on its picture to edit the prompt. Left and Right choose a letter or space, A writes, B erases, Select clears and Start prints again. The controller alphabet is A through Z and space. From a finished print, X saves a postcard and Y opens the gallery. X on a print that matches the newest card files nothing and shows ALREADY SAVED. Start or B on an empty caption shows THE CAPTION IS EMPTY. L browses newer cards, R browses older cards and B returns to the working print. All lettering stays inside tile columns 2 to 29 and rows 1 to 26. Status lines sit above the print and the controls below it. The gallery retains the three most recent saves. Richer color, finer detail and a substantially larger training set remain open. [Postcard Harbor production plan](https://github.com/pueo-labs/tokens4snes/issues/7)
 
 ```sh
 "$cli" build --target picture --prompt "a little sailboat" --out build/picture.sfc
@@ -144,7 +146,7 @@ The model predicts two palette-index bits at each of 16 by 12 positions. A signe
 
 Each saved card contains the exact prompt bytes (up to 64), palette selector and all 192 predicted ink indices. Opening an older card displays those stored indices. A fourth save asks before replacing the oldest card. Release X and press it again alone to confirm, or press B to keep all three cards. A plain LoROM with 2 KiB of battery SRAM holds two 1 KiB pages. The cartridge writes a new generation to the inactive page, computes a CRC16-CCITT over the version, generation, count and three card records, then writes its single-byte commit marker last. Each 258-byte record has fixed offsets. On load the cartridge checks length, palette and every ink before using a card. Supported ASCII letters appear in the editor on up to three rows of 28. The gallery shows the caption above the card and stops a longer caption at its last word break within 28 letters. Other bytes remain in the record and appear as blank glyphs.
 
-See the [capture table](verification.md#playable-scene-captures) for the current dusk sailboat ROM digest and the [save guide](save-format.md) for exporting, sharing and restoring prints. The benchmark saves four consecutive cards, cold-boots the gallery, checks the three retained cards against the host model and compares the native pixels, including each caption, status line and browsing controls. A repeated X on the same print must leave the battery unchanged. It verifies that browsing preserves both the working print and the battery. A cold boot from an emulator capture taken during an actual save recovered the preceding gallery. Separate cases cover a partial page, a corrupted ink byte and a CRC-valid record with an invalid length. The [published opening frame](screens/picture-letters.png) comes from Snes9x.
+See the [capture table](verification.md#playable-scene-captures) for the current dusk sailboat ROM digest and the [save guide](save-format.md) for exporting, sharing and restoring prints. The benchmark saves four consecutive cards, cold-boots the gallery, checks the three retained cards against the host model and compares the native pixels, including each caption, status line and browsing controls. A repeated X on the same print must leave the battery unchanged. It verifies that browsing preserves both the working print and the battery. A cold boot from an emulator capture taken during an actual save recovered the preceding gallery. Separate cases cover a partial page, a corrupted ink byte and a CRC-valid record with an invalid length. The [published opening frame](screens/postcard-harbor.png) comes from Snes9x.
 
 Run `picture-study` to compare the integer image model with its cheapest competitor: retrieving an original drawing using cosine similarity of the same caption features. Each case scores recall separately for each of the four inks, then averages the four values. A blank sheet earns 0.250. This measures agreement with one target drawing; other aesthetically valid interpretations can score poorly.
 
@@ -159,7 +161,7 @@ Run `picture-study` to compare the integer image model with its cheapest competi
 
 The final two subjects have no training drawing. The learned model beat the blank sheet but never beat retrieval on these six prompts. The next data collection should systematically vary shape, color, part placement and composition across independently drawn families. Keep these exposed prompts as regressions and create fresh held-out families for future selection. [Unseen drawings](../test/painter/unseen.txt)
 
-Picture Letters also learns a lighting choice directly from text. A separate 64-byte classifier selects one of two original four-color CGRAM palettes. It trains on 24 captions pairing four subjects with six lighting phrases. Change only the light in `a bell at dawn` and `a bell at dusk` to try it. The host test holds out the subjects bell, sailboat and moth and checks both members of six such pairs. This tests reuse of familiar lighting phrases with new subjects. Recognizing the subject itself and placing local colors within a scene are separate challenges.
+Postcard Harbor also learns a lighting choice directly from text. A separate 64-byte classifier selects one of two original four-color CGRAM palettes. It trains on 24 captions pairing four subjects with six lighting phrases. Change only the light in `a bell at dawn` and `a bell at dusk` to try it. The host test holds out the subjects bell, sailboat and moth and checks both members of six such pairs. This tests reuse of familiar lighting phrases with new subjects. Recognizing the subject itself and placing local colors within a scene are separate challenges.
 
 The same study measures how much the shape changes when only the caption's light changes. It compares six paired prompts, 1152 cell pairs in total. The original full-caption decoder preserved 1001 ink indices. Its foreground intersection covered 402 of the 478 cells marked in either version. Training with the same drawings under four additional lighting phrases preserved 1051 indices and increased foreground overlap to 328/374. That candidate also lost detail on two familiar subjects: per-ink recall fell from 0.824 to 0.388 for the fir and from 0.842 to 0.402 for the whale. The cartridge keeps the original shape weights and supplies the subject prefix to them when a caption ends in “at dawn”, “at dusk”, “in sunlight”, “in moonlight”, “in amber light” or “in blue light”. The learned palette selector still reads every byte. This preserved all 1152 paired ink indices and all 390 foreground cells in the six comparisons. For example, changing “a bell at dawn” to “a bell at dusk” changes the inks and keeps the bell in place. This suffix convention is authored. Other phrasing still passes through the full shape decoder. Reproduce all three comparisons with `picture-study`.
 
@@ -178,7 +180,7 @@ The build fits the signed cell classifiers on your computer and packs the distin
 
 ![The wharf training cartridge renders a copper lantern on cream paper](screens/wharf-lantern.png)
 
-The wharf model reproduced every cell for all six training captions. The Snes9x screenshot shows `lamp at the wharf` on ROM `dc1cd459365de599e24d18c0d8b2e7e83aa28695dd9ac0c4984a68794033cec9`. Compare a new subject or paraphrase with the intended drawing before drawing conclusions about recognition. The earlier held-out study still uses only the original four training prints.
+The wharf model reproduced every cell for all six training captions. The Snes9x screenshot shows `lamp at the wharf` on ROM `00718601960ef8e459cccf120c6ef59196eb6870897d31bbcdc394016edfb0bd`. Compare a new subject or paraphrase with the intended drawing before drawing conclusions about recognition. The earlier held-out study still uses only the original four training prints.
 
 Run the same scoring rule against your own evaluation file:
 
@@ -192,7 +194,7 @@ For the next visual corpus, vary the named shape, the object receiving a color a
 
 ### An unseen roof and door on one print
 
-![Picture Letters rendering a dome above a barred doorway on the stock cartridge](screens/gatehouse.png)
+![Postcard Harbor rendering a dome above a barred doorway on the stock cartridge](screens/gatehouse.png)
 
 The gatehouse study gives the same picture decoder six original drawings. Each has one of three roofs and one of three doors. Three pairings are held back completely, with two descriptions for every pairing. The roof and doorway occupy fixed regions by design. The prompts contain no panel conjunction or lighting suffix. All 192 cells come from the learned decoder. It uses 13 distinct signed rows (832 weight bytes) plus 384 row indices. [Training prints](../test/painter/gatehouses.txt) · [Held-out prints](../test/painter/gatehouses-eval.txt)
 
@@ -209,7 +211,7 @@ The gatehouse study gives the same picture decoder six original drawings. Each h
 
 The last column gives retrieval access to the **correct target image** to select the best possible whole training drawing. All six predictions differed from every training drawing. Four beat even that whole-drawing upper bound. The pointed arch was harder, and changing the word order affected both of its outputs. A hand-written builder could also combine these particular pieces. The experiment demonstrates learned reuse on three held-out combinations in a controlled drawing family. Unfamiliar objects, layouts and open-ended image quality still need independent evaluation.
 
-Snes9x and Mesen-S checked all six prompt builds, including all predicted cells, 57,344 displayed pixels per frame and gallery recovery. The screenshot is from Snes9x on stock LoROM `c63eeaf672765ac2667573a62f99c4a67dc04387e851eef777cc0f3487534496`. Reproduce it with `console-bench --suite picture` using the same prints and prompt, plus `--core` and `--capture`.
+Snes9x and Mesen-S checked all six prompt builds, including all predicted cells, 57,344 displayed pixels per frame and gallery recovery. The screenshot is from Snes9x on stock LoROM `e562997966bcf996728fecba8651c7f02401cb9dd132f8840dd23b17ef731c4e`. Reproduce it with `console-bench --suite picture` using the same prints and prompt, plus `--core` and `--capture`.
 
 ### A postcard on the turntable
 
@@ -248,7 +250,7 @@ operation after the Mode 0 restore, and their native cells and pixels
 match the ordinary cartridge.
 
 The sailboat turntable ROM has SHA-256
-`c508c51e31d1022ec5b40c59aa9fb70e1a929027841c8dc5d6ebc8923f8fc39b`.
+`6727644e0764ef2daf71a4c57b8dff5388cc9aa67542656a09d4548329150f69`.
 The replay checks nine complete displayed frames against an independent
 fixed-point transform, including reversals, held input and both angular
 limits. Both emulator lineages reproduce the exact 15-bit SNES
@@ -280,7 +282,7 @@ The training sheet shows eight ordered combinations on a two-flag mast. Four com
 "$cli" build --target picture --prints test/painter/signal-flags.txt --ordered-features --prompt "the diamond flag over the bars flag" --out build/signal-flags.sfc
 ```
 
-For each of the eight prompts, Snes9x and Mesen-S checked all 192 predicted cells, 57,344 displayed pixels and gallery recovery. Both also replayed a two-panel dusk prompt with the same model. The pictured cartridge has SHA-256 `565affe04d827319a5b2727fff39febbff077ffadbbc07644b54b76e885b5deb`. [Training sheet](../test/painter/signal-flags.txt) · [Held-out sheet](../test/painter/signal-flags-eval.txt)
+For each of the eight prompts, Snes9x and Mesen-S checked all 192 predicted cells, 57,344 displayed pixels and gallery recovery. Both also replayed a two-panel dusk prompt with the same model. The pictured cartridge has SHA-256 `fda66622790173cfbe8bd2a4047932ad95587fcda0dab721fcf398501dd6fe31`. [Training sheet](../test/painter/signal-flags.txt) · [Held-out sheet](../test/painter/signal-flags-eval.txt)
 
 ## The Vanishing Act
 

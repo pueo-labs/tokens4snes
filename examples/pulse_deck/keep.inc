@@ -1,4 +1,4 @@
-; One reply, two pages. Follow the Picture Letters invalidate-first
+; One reply, two pages. Follow the Postcard Harbor invalidate-first
 ; journal order and generation rule. No write occurs on boot or recall.
 BATTERY=$700000
 PAGE=$52

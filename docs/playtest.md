@@ -15,7 +15,7 @@ To check a copy, use the same CLI revision that built it. For the full 41-image 
 "$cli" playtest-check --out-dir build/playtest --authored-only --core /usr/lib/libretro/snes9x_libretro.so
 ```
 
-With a core, the check also cold-boots each of the 25 checkpoint-free images four times. It uses Start for Picture Letters and A Good Measure, X for the first two Pulse Deck editions, Y for Jam and A elsewhere. It compares idle against a button held from reset until field 80, then compares a one-field tap at field 90 with the same tap after that hold and release. The screens at fields 78, 89, 95 and 106 must agree within each pair. Image 25 shifts the release, tap and screen checks 60 fields later for the guitar sample upload. The tap must change at least one later screen. This tests one opening control per image. Later actions, live editions, sound and saves still need their own routes.
+With a core, the check also cold-boots each of the 25 checkpoint-free images four times. It uses Start for Postcard Harbor and A Good Measure, X for the first two Pulse Deck editions, Y for Jam and A elsewhere. It compares idle against a button held from reset until field 80, then compares a one-field tap at field 90 with the same tap after that hold and release. The screens at fields 78, 89, 95 and 106 must agree within each pair. Image 25 shifts the release, tap and screen checks 60 fields later for the guitar sample upload. The tap must change at least one later screen. This tests one opening control per image. Later actions, live editions, sound and saves still need their own routes.
 
 Every image is a plain LoROM cartridge. A flash cartridge reads the map mode, ROM speed and battery size from the header. FastROM images need a board and console that run FastROM. The manifest lists the speed and battery size of each image.
 
@@ -154,7 +154,11 @@ Images 17 to 19 have three volunteers: learned, attentive and distracted. Cue th
 
 **Battery** 8 KiB: the best catch count per volunteer, shown on the curtain call. **Waits** none.
 
-## Picture Letters
+<a id="picture-letters"></a>
+
+## Postcard Harbor
+
+This game was previously called Picture Letters. The kit keeps the original filenames for images 20 and 21 so existing batteries stay paired with the right edition.
 
 Images 20 and 21. A small image model on the console draws a four-ink print from your caption.
 

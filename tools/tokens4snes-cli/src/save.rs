@@ -1,4 +1,4 @@
-//! Picture Letters battery journal. Mirror gallery_read and gallery_init in
+//! Postcard Harbor battery journal. Mirror gallery_read and gallery_init in
 //! src/picture_gallery.inc, including the asymmetric sequence tie break.
 use crate::{emu, picture::INKS, ref_model::crc16_ccitt, rombuild, sfc};
 use std::{fs, path::Path};
@@ -33,13 +33,13 @@ fn page(bytes: &[u8]) -> Option<(u16, &[[u8; CARD]])> {
 
 fn gallery(bytes: &[u8]) -> Result<(u16, &[[u8; CARD]]), String> {
     if bytes.len() != 2 * PAGE {
-        return Err("expected a 2048-byte Picture Letters battery".into());
+        return Err("expected a 2048-byte Postcard Harbor battery".into());
     }
     match (page(&bytes[..PAGE]), page(&bytes[PAGE..])) {
         (Some(a), Some(b)) if a.0.wrapping_add(1) == b.0 => Ok(b),
         (Some(a), _) => Ok(a),
         (None, Some(b)) => Ok(b),
-        _ => Err("neither page has a complete Picture Letters gallery".into()),
+        _ => Err("neither page has a complete Postcard Harbor gallery".into()),
     }
 }
 
@@ -112,7 +112,7 @@ fn import(archive: &[u8], out: &Path) -> Result<String, String> {
         return reply::import(archive, out);
     }
     if archive.len() != BACKUP || !archive.starts_with(MAGIC) {
-        return Err("invalid Picture Letters archive header or length".into());
+        return Err("invalid Postcard Harbor archive header or length".into());
     }
     let (digest, bytes) = archive[MAGIC.len()..].split_at(32);
     if digest != sfc::sha256_bytes(bytes) {

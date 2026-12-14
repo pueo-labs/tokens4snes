@@ -42,7 +42,7 @@ fn pixels(frame: &emu::RgbImage, cells: &[u8], cool: u8, angle: i16) -> Result<(
     };
     let c = -b;
     let hud: [(usize, &[u8]); 3] = [
-        (8, b"PICTURE LETTERS"),
+        (8, b"POSTCARD HARBOR"),
         (200, b"LEFT RIGHT TURN"),
         (208, b"B BACK   START EDIT"),
     ];

@@ -235,7 +235,7 @@ fn image(repo: &Path, prompt: &str, weights: &ShapeModel, turn: bool, probe: boo
     }
     sfc::fix_lorom_checksum(&mut rom)?;
     sfc::preflight(&rom)?;
-    sfc::BoardProfile::PictureLetters.verify(&rom)?;
+    sfc::BoardProfile::PostcardHarbor.verify(&rom)?;
     Ok(rom)
 }
 
@@ -354,7 +354,7 @@ fn check_status(frame: &emu::RgbImage, cells: &[u8], cool: u8, status: Option<&[
 /// Editor lettering from column 2. A caption wraps every 28 letters.
 fn editor_labels<'a>(draft: &'a [u8], note: Option<&'a [u8]>) -> Vec<(usize, usize, &'a [u8])> {
     let mut labels: Vec<(usize, usize, &[u8])> = vec![
-        (4, 2, b"PICTURE LETTERS"),
+        (4, 2, b"POSTCARD HARBOR"),
         (8, 2, b"YOUR PROMPT"),
         (15, 2, b"LETTER"),
         (15, 10, b"A"),

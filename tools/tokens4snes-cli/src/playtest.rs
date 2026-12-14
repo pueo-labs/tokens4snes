@@ -52,7 +52,7 @@ const fn build(
 const TAPE: Option<BoardProfile> = Some(BoardProfile::Midnight(MidnightBoard::Tape));
 const LIVE: Option<BoardProfile> = Some(BoardProfile::Midnight(MidnightBoard::Live));
 const FAST: Option<BoardProfile> = Some(BoardProfile::Midnight(MidnightBoard::FastLive));
-const PICTURE: Option<BoardProfile> = Some(BoardProfile::PictureLetters);
+const PICTURE: Option<BoardProfile> = Some(BoardProfile::PostcardHarbor);
 const STAGE: Option<BoardProfile> = Some(BoardProfile::VanishingAct);
 const MUSEUM: Option<BoardProfile> = Some(BoardProfile::Museum);
 const TURTLE: Option<BoardProfile> = Some(BoardProfile::Turtle);
@@ -79,8 +79,8 @@ const CARTS: &[Cart] = &[
     build("17-vanishing-act-learned.sfc", "The Vanishing Act", "learned volunteer", &["vanishing-act", "--volunteer", "learned"], false, STAGE, "the-vanishing-act"),
     build("18-vanishing-act-attentive.sfc", "The Vanishing Act", "attentive volunteer", &["vanishing-act", "--volunteer", "attentive"], false, STAGE, "the-vanishing-act"),
     build("19-vanishing-act-distracted.sfc", "The Vanishing Act", "distracted volunteer", &["vanishing-act", "--volunteer", "distracted"], false, STAGE, "the-vanishing-act"),
-    build("20-picture-letters.sfc", "Picture Letters", "a little sailboat", &["picture", "--prompt", "a little sailboat"], false, PICTURE, "picture-letters"),
-    build("21-picture-letters-turntable.sfc", "Picture Letters", "Mode 7 turntable", &["picture", "--prompt", "a little sailboat", "--turntable"], false, PICTURE, "picture-letters"),
+    build("20-picture-letters.sfc", "Postcard Harbor", "a little sailboat", &["picture", "--prompt", "a little sailboat"], false, PICTURE, "postcard-harbor"),
+    build("21-picture-letters-turntable.sfc", "Postcard Harbor", "Mode 7 turntable", &["picture", "--prompt", "a little sailboat", "--turntable"], false, PICTURE, "postcard-harbor"),
     build("22-pulse-deck.sfc", "Super Pulse Deck", "four voices", &["pulse-deck"], false, None, "super-pulse-deck"),
     build("23-pulse-deck-echo.sfc", "Super Pulse Deck", "glass echo", &["pulse-deck", "--echo"], false, None, "super-pulse-deck"),
     build("24-afterimage-sessions.sfc", "Afterimage Sessions", "authored set", &["afterimage-sessions"], false, None, "afterimage-sessions"),
@@ -301,8 +301,8 @@ mod tests {
         }).collect();
         assert_eq!(built.len(), 25);
         let doc = manifest(&built, &[]);
-        assert_eq!(doc.matches("## Picture Letters\n").count(), 1);
-        assert_eq!(doc.matches("[Controls](#picture-letters)").count(), 2);
+        assert_eq!(doc.matches("## Postcard Harbor\n").count(), 1);
+        assert_eq!(doc.matches("[Controls](#postcard-harbor)").count(), 2);
         assert!(!doc.contains("## Super story terminal\n"));
         assert!(doc.contains("## Feedback form\n"));
         for b in built {

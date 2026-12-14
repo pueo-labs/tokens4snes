@@ -132,7 +132,7 @@ const SNES9X: &[Scene] = &[
         ],
     ),
     (
-        "picture-letters",
+        "postcard-harbor",
         &[
             "console-bench",
             "--suite",
@@ -140,7 +140,7 @@ const SNES9X: &[Scene] = &[
             "--prompt",
             "a little sailboat at dusk",
         ],
-        &[("--capture", "picture-letters.png")],
+        &[("--capture", "postcard-harbor.png")],
     ),
     (
         "picture-pair",
@@ -493,7 +493,7 @@ mod tests {
         let report = format!("training SHA-256 {hash}; ROM {hash}");
         check(&row, &report).unwrap();
         assert!(check(&format!("{row}\n{row}"), &report).is_err());
-        assert!(check(&row.replace("picture-pair", "picture-letters"), &report).is_err());
+        assert!(check(&row.replace("picture-pair", "postcard-harbor"), &report).is_err());
         assert!(
             check(
                 &row,

@@ -8,9 +8,9 @@ Machine-learning models running on a stock Super Nintendo, inside games worth pl
 
 Every model runs on the console's own 5A22 CPU in original 65816 assembly, on a plain LoROM cartridge with no added chip, and sound comes from native SPC700 code. The host tools that train, fit, pack and verify the models are Rust. Two independent emulators must match the Rust integer reference byte for byte before any result is claimed.
 
-| Super Midnight Signal | A Good Measure | Picture Letters |
+| Super Midnight Signal | A Good Measure | Postcard Harbor |
 | --- | --- | --- |
-| ![Night watch log at Cape Orion with a lighthouse beam and a clue about three pulses](docs/screens/cape-orion.png) | ![Matt, a bald red-bearded guitarist in glasses, plays for twelve neighbors under string lights with the chorus line lit gold](docs/screens/measure-yard.png) | ![A four-ink blue sailboat print drawn on the console from a typed caption](docs/screens/picture-letters.png) |
+| ![Night watch log at Cape Orion with a lighthouse beam and a clue about three pulses](docs/screens/cape-orion.png) | ![Matt, a bald red-bearded guitarist in glasses, plays for twelve neighbors under string lights with the chorus line lit gold](docs/screens/measure-yard.png) | ![A four-ink blue sailboat print drawn on the console from a typed caption](docs/screens/postcard-harbor.png) |
 | **Super Comet Dispatch** | **Super TURTLE** | **Intermission Club** |
 | ![Mode 7 orbital chart with three comet lanes and a ringed planet](docs/screens/comet-dispatch.png) | ![Under the fallen willow: fish over the pond floor with the model-off authored view](docs/screens/turtle-dive.png) | ![The matinee stage at Acorn Hall with the crowd asking for an encore](docs/screens/intermission-matinee.png) |
 
@@ -45,7 +45,7 @@ Open `build/midnight.sfc` or `build/good-measure.sfc` in any SNES emulator. To a
 | --- | --- | --- | --- |
 | Super Midnight Signal | Keep the night watch, investigate a transmission and file the logbook while the console writes the radio reply. English and Japanese. | `stories260K`, optional | [Guide](docs/midnight-signal.md) |
 | A Good Measure | Watch Matt write a full song page by page and play it in the backyard. Hand him a word or hum a lick if you like. | Rule writer, model next (#83) | [Guide](docs/good-measure.md) |
-| Picture Letters, Scene Composer | Type a caption and the console draws a four-ink print, or composes a scene with a painter's show. | Learned print model, rule planner | [Catalog](docs/games.md#scene-composer) |
+| Postcard Harbor, Scene Composer | Type a caption and the console draws a four-ink print, or composes a scene with a painter's show. | Learned print model, rule planner | [Catalog](docs/games.md#scene-composer) |
 | The Vanishing Act | Fool a volunteer whose gaze comes from a 32-byte learned policy. | Decision policy | [Model lab](docs/model-lab.md#the-vanishing-act) |
 | The Last Waltz and Moon Post | Choose a passenger for the ball, or deliver three parcels and unlock a [midnight tap dance](docs/audio/moon-post.wav). | None | [Board the ferry](docs/playtest.md#the-last-waltz) |
 | Comet Dispatch, Ferry Chest, Notice Board, Turtle, Intermission Club, Ferry Post | Orbital routing, a museum case, a village mystery, a pond walk, a comedy club and a harbor voyage. | Optional live lines | [Catalog](docs/games.md) |
@@ -54,7 +54,7 @@ Open `build/midnight.sfc` or `build/good-measure.sfc` in any SNES emulator. To a
 | Voice Workshop, Signal Voice | Type a phrase and hear it, with a portrait that follows the sound CPU. | Duration model | [Voice](docs/voice-and-portrait.md) |
 | Story terminal, Action Desk | The model as an instrument: decoding controls, a cache inspector and legal-action scoring. | `stories260K` | [Verification](docs/verification.md#playable-terminal-decoding-settings) |
 
-You can [export Picture Letters saves](docs/save-format.md) as PNG artwork, full captions and single-card batteries, or restore a complete backup.
+You can [export Postcard Harbor saves](docs/save-format.md) as PNG artwork, full captions and single-card batteries, or restore a complete backup.
 
 ## How it is verified
 

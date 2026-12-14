@@ -350,7 +350,7 @@ lettering:
     bra @letter
 @done:
     rts
-title: .asciiz "PICTURE LETTERS"
+title: .asciiz "POSTCARD HARBOR"
 rotate: .asciiz "LEFT RIGHT TURN"
 leave: .asciiz "B BACK   START EDIT"
 hud_color = $5f7b
