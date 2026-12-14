@@ -139,6 +139,25 @@ fn bind(route: Call, slots: &[Slot], choices: &[Proposal]) -> Option<Proposal> {
         .copied()
 }
 
+/// Offline candidates by label: no call, multiply, convert, dice.
+/// Slot shape and ranges establish availability only. No intent is inferred.
+pub(super) fn literal_proposals(request: &str) -> [Option<Call>; 4] {
+    let mut proposals = [None; 4];
+    let Ok(slots) = decimal_slots(request) else {
+        return proposals;
+    };
+    for Proposal { call, indices } in candidates(&slots) {
+        let label = match (call, slots.len(), indices) {
+            (Call::Multiply { .. }, 2, [Some(0), Some(1)]) => 1,
+            (Call::Convert { .. }, 1, [Some(0), None]) => 2,
+            (Call::Dice { .. }, 2, [Some(0), Some(1)]) => 3,
+            _ => continue,
+        };
+        proposals[label] = Some(call);
+    }
+    proposals
+}
+
 #[derive(Default)]
 struct Counts {
     exact: usize,
@@ -301,6 +320,42 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn offline_proposals_only_copy_ordered_explicit_slots_within_range() {
+        assert_eq!(
+            literal_proposals("Divide 3 by 8."),
+            [
+                None,
+                Some(Call::Multiply { a: 3, b: 8 }),
+                None,
+                Some(Call::Dice { count: 3, sides: 8 }),
+            ]
+        );
+        assert_eq!(
+            literal_proposals("37 x 2"),
+            [None, Some(Call::Multiply { a: 37, b: 2 }), None, None]
+        );
+        assert_eq!(
+            literal_proposals("Roll 2d100."),
+            [
+                None,
+                None,
+                None,
+                Some(Call::Dice {
+                    count: 2,
+                    sides: 100
+                })
+            ]
+        );
+        assert_eq!(
+            literal_proposals("Roll a 20-sided die."),
+            [None, None, Some(Call::Convert { metres: 20 }), None]
+        );
+        for request in ["No numbers", "601", "2 3 4", "02 3", "2.5 3"] {
+            assert_eq!(literal_proposals(request), [None; 4], "{request}");
+        }
+    }
 
     #[test]
     fn slots_preserve_order_offsets_values_and_repeated_arguments() {

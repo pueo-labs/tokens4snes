@@ -6,6 +6,7 @@ use crate::assistant_decode::{Reply, StopReason};
 use crate::assistant_tools::Call;
 use std::{collections::HashSet, fmt::Write};
 
+pub(crate) mod intent;
 pub(crate) mod slots;
 
 fn observed(call: Option<Call>, start: u16) -> Option<crate::assistant_tools::Outcome> {

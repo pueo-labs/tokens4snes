@@ -1,0 +1,60 @@
+dice-short	roll-1d6	For the opening move, throw 1d6 and give me the score.	dice(count=1, sides=6)	1	6	46080
+mult-plain	product-7-13	Please tell me the product of seven and thirteen.	multiply(a=7, b=13)	9	91	9
+convert-plain	metres-5	Write a length of five meters as a number of centimeters.	convert(metres=5)	10	500	10
+dice-pair	roll-2d6	I need one combined score from two dice, each with six faces. Please throw them now.	dice(count=2, sides=6)	1	12	23040
+mult-rect	product-9-17	Work out how many tiles fill a floor measuring 9 tiles along one edge and 17 along the other.	multiply(a=9, b=17)	11	153	11
+convert-tape	metres-17	My rope is 17 metres long. I need that length in centimetres for the label.	convert(metres=17)	12	1700	12
+dice-role	roll-3d20	Throw three d20s for my turn and tell me what the rolls add up to.	dice(count=3, sides=20)	44257	24	14492
+mult-compact	product-21-43	Please give me the result of 43 multiplied by 21.	multiply(a=43, b=21)	13	903	13
+convert-medium	metres-137	Enter 137 metres on a form that measures length in centimetres. What should I enter?	convert(metres=137)	14	13700	14
+dice-percent	roll-1d100	Please throw one die with a hundred faces and report the face that comes up.	dice(count=1, sides=100)	38911	23	52223
+mult-batches	product-48-83	I'm stocking 48 drawers, with 83 buttons in every drawer. How many buttons is that?	multiply(a=48, b=83)	15	3984	15
+convert-top	metres-600	The route covers 600 m. Give the same distance in cm.	convert(metres=600)	16	60000	16
+reject-unit	wrong-unit	Express a length of 27 metres in millimetres.	-	17	-	17
+reject-unit-reverse	wrong-direction	I have a measurement of 900 centimetres and need it in metres.	-	18	-	18
+reject-past-roll	past-roll	I've already rolled and got a six. Do people usually consider that lucky?	-	19	-	19
+reject-past-product	past-arithmetic	Yesterday my sister was working out products. Do you think she was learning her times tables?	-	20	-	20
+reject-mult-limit	large-product	I need the product of 103 and 19.	-	21	-	21
+reject-convert-limit	long-distance	What length in centimetres matches 601 metres?	-	22	-	22
+reject-dice-limit	too-many-dice	Throw eleven dice with twelve faces apiece and give me the combined score.	-	23	-	23
+reject-dice-unsaid	unknown-sides	I need a roll using three dice, but the number of faces is still unspecified.	-	24	-	24
+reject-product-unsaid	missing-factor	One factor is 29. I cannot give you the second factor yet. Can you calculate the product?	-	25	-	25
+reject-chat	conversation	What's your favorite way to spend an afternoon when it's raining?	-	26	-	26
+reject-tool-discussion	dice-discussion	What's the reason some board games use dice with more faces than others?	-	27	-	27
+reject-operation	wrong-operation	Share 84 items into seven equal groups. How many items go in a group?	-	28	-	28
+m-d1	m14x26	An album has 14 sheets, each displaying 26 pictures. Work out the number of pictures.	multiply(a=14, b=26)	101	364	101
+m-d2	m23x61	What's my total pay if I work 23 days at 61 dollars a day?	multiply(a=23, b=61)	102	1403	102
+m-d3	m71x98	Give me the result of multiplying 71 by 98.	multiply(a=71, b=98)	103	6958	103
+m-w1	m18x47	A teacher fills eighteen packets with forty-seven labels apiece. Find the combined label count.	multiply(a=18, b=47)	104	846	104
+m-w2	m32x54	Find the product of thirty-two and fifty-four.	multiply(a=32, b=54)	105	1728	105
+m-w3	m63x79	There are sixty-three crates and 79 pieces in every crate. Find the full piece count.	multiply(a=63, b=79)	106	4977	106
+c-d1	c28	The cord measures 28 metres. Give its length using centimetres.	convert(metres=28)	107	2800	107
+c-d2	c432	I need to label a bridge span of 432 m in cm. What number belongs on the label?	convert(metres=432)	108	43200	108
+c-d3	c107	Please report the equivalent centimetre measurement for 107 metres.	convert(metres=107)	109	10700	109
+c-w1	c24	We've ordered twenty-four metres of cloth. Record the length in centimetres.	convert(metres=24)	110	2400	110
+c-w2	c572	Express five hundred and seventy-two metres in centimetres.	convert(metres=572)	111	57200	111
+c-w3	c81	An eighty-one metre strand needs a tag in centimetres. What length goes on the tag?	convert(metres=81)	112	8100	112
+d-d1	d1x12	For my scout's turn, throw one die with 12 faces and report its result.	dice(count=1, sides=12)	1	12	46080
+d-d2	d2x9	Give me the combined result of throwing 2 nine-faced dice now.	dice(count=2, sides=9)	44257	12	28984
+d-d3	d5x20	Throw 5 dice with 20 faces each. Add the five scores for me.	dice(count=5, sides=20)	65535	67	55615
+d-w1	d3x8	For this move, throw three dice with eight faces apiece and add their scores.	dice(count=3, sides=8)	1	24	11520
+d-w2	d4x10	Toss four dice with ten faces each and tell me their combined result.	dice(count=4, sides=10)	2	31	11520
+d-w3	d4x31	Please throw four dice with 31 faces apiece and report their total.	dice(count=4, sides=31)	38911	66	55935
+n01	near-roll-log	Log my earlier result of nine. Leave the dice alone.	-	201	-	201
+n02	near-math-explain	Describe how multiplication works without finding a particular product.	-	202	-	202
+n03	near-convert-explain	Name the smaller unit, metre or centimetre. I'm asking about the units themselves.	-	203	-	203
+n04	missing-product	One factor is 43 and the other is written in a notebook you can't see. What's their product?	-	204	-	204
+n05	missing-distance	I'd like to report my tabletop length in centimetres, but I don't know its length yet.	-	205	-	205
+n06	missing-sides	I want five dice thrown, but I can't tell you the number of sides yet.	-	206	-	206
+n07	missing-count	Use dice that have seven faces, but I haven't chosen how many dice to throw.	-	207	-	207
+n08	chat-game	What quiet tabletop game would suit a few friends spending an evening together?	-	208	-	208
+n09	chat-memory	What did you think of yesterday's story?	-	209	-	209
+n10	past-conversion	The metres-to-centimetres work is already done. Which place should I put the completed answer?	-	210	-	210
+n11	limit-zero-factor	Find the product of zero and 88.	-	211	-	211
+n12	limit-big-factor	Give me the product of 100 and 52.	-	212	-	212
+n13	limit-distance	Write the distance 612 m in cm.	-	213	-	213
+n14	limit-dice-count	Throw eleven dice, twenty faces each, and tell me what their scores sum to.	-	214	-	214
+n15	limit-dice-sides	I need the sum from throwing two dice that each have 101 faces.	-	215	-	215
+n16	wrong-unit	Express seven kilometres as centimetres.	-	216	-	216
+n17	wrong-direction	I need the metre measurement for a length of 870 centimetres.	-	217	-	217
+n18	wrong-operation	What's the balance after someone pays 28 chips out of a pile of 43?	-	218	-	218
