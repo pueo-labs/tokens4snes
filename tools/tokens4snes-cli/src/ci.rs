@@ -278,6 +278,27 @@ fn check_rom(guide: &str, name: &str, core: &str, report: &str) -> Result<(), St
         })
         .filter(|s| s.len() == 64)
         .ok_or_else(|| format!("{name}: missing ROM digest in {report}"))?;
+    check_rom_row(guide, name, core, digest)
+}
+
+fn check_comet_guide(verification: &str, comet: &str) -> Result<(), String> {
+    let marker = "The authored ROM SHA-256 is";
+    let mut digests = comet.lines().zip(comet.lines().skip(1)).filter_map(|(heading, value)| {
+        (heading == marker).then_some(value)
+    });
+    let digest = digests
+        .next()
+        .and_then(|line| line.strip_prefix('`')?.strip_suffix("`."))
+        .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or("docs/comet-dispatch.md: missing or malformed authored ROM SHA-256")?;
+    if digests.next().is_some() {
+        return Err("docs/comet-dispatch.md: duplicate authored ROM SHA-256".into());
+    }
+    check_rom_row(verification, "comet-dispatch", "Snes9x", digest)
+        .map_err(|err| format!("docs/comet-dispatch.md authored ROM SHA-256: {err}"))
+}
+
+fn check_rom_row(guide: &str, name: &str, core: &str, digest: &str) -> Result<(), String> {
     let prefix = row_prefix(name);
     let expected = format!("{prefix}{core} | `{digest}` |");
     let mut rows = guide.lines().filter(|l| l.starts_with(&prefix));
@@ -326,6 +347,8 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
             }
         }
         Some("gallery-snes9x") => {
+            let comet_guide = read_capped(&repo.join("docs/comet-dispatch.md"), 1024 * 1024)?;
+            check_comet_guide(&guide, std::str::from_utf8(&comet_guide).map_err(|e| e.to_string())?)?;
             for &(name, command, outputs) in SNES9X {
                 let mut argv: Vec<String> = command.iter().map(|s| s.to_string()).collect();
                 if let Some(i) = command.iter().position(|&flag| flag == "--prints") {
@@ -438,6 +461,21 @@ mod tests {
                 "unverified README recording {file}"
             );
         }
+    }
+
+    #[test]
+    fn comet_guide_matches_the_authored_replay_row() {
+        let verification = include_str!("../../../docs/verification.md");
+        let comet = include_str!("../../../docs/comet-dispatch.md");
+        check_comet_guide(verification, comet).unwrap();
+
+        let start = comet.find("The authored ROM SHA-256 is\n`").unwrap()
+            + "The authored ROM SHA-256 is\n`".len();
+        let mut stale = comet.to_string();
+        let wrong = if &stale[start..start + 1] == "0" { "1" } else { "0" };
+        stale.replace_range(start..start + 1, wrong);
+        let err = check_comet_guide(verification, &stale).unwrap_err();
+        assert!(err.contains("docs/comet-dispatch.md") && err.contains("docs/verification.md"));
     }
 
     #[test]

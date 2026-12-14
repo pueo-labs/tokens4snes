@@ -43,8 +43,9 @@ Use the repository CLI and the path to a staged SNES libretro core.
 "$CLI" console-bench --suite comet --core "$CORE" --capture build/comet-approach.png
 ```
 
-Both Snes9x 1.63 and Mesen-S played the same image, SHA-256
-`f3aa8a7fb6095b060b200f368b8fac42c156999326224b61a3fe46dc2afe63bf`.
+At revision `7328fb5`, Snes9x and Mesen-S both replayed the authored image.
+The authored ROM SHA-256 is
+`0b1ab728d3bb3e0597416d94e98a2a5010d8cf27cfaed30f1172927a97000647`.
 The suite boots a fresh cartridge for each controller route. Nine routes
 check the magnified chart, first approach, early input, wrong lane, sustained
 traffic, three saves, three misses, recovery after a miss and a fresh shift.
