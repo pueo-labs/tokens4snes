@@ -4,8 +4,13 @@ use crate::{convert, projection, rombuild, scratch::Scratch, sfc};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-// Set to the release checkpoint digest once that checkpoint is frozen.
-const CHAT_MODEL_SHA256: Option<&str> = None;
+// Final scratch checkpoints in the order given in docs/models/chat-v1.md.
+// Explicit digests select a replay. They never authorize unrelated weights.
+const CHECKPOINTS: &[&str] = &[
+    "08b258323fdadbf72b13541a520121ff2fd6c785b5b42d1d60c6237bec6a2b5d",
+    "1d304ace27c31a5d134dbde1baefa26cbb502c7b9197072fe0444a0c3ede41ae",
+];
+const DEFAULT_CHECKPOINT: &str = CHECKPOINTS[1];
 const DEFAULT_POSITIONS: u16 = 64;
 const DEFAULT_ROM: &str = "build/chat-v1.sfc";
 const DEFAULT_MODEL: &str = "models/chat-v1.bin";
@@ -13,20 +18,21 @@ const DEFAULT_MODEL: &str = "models/chat-v1.bin";
 type ChatImage = (Vec<u8>, PathBuf, String, u16);
 
 fn options(args: &[String]) -> Result<BTreeMap<&str, &str>, String> {
-    let checking = match args.first().map(String::as_str) {
-        Some("build") => false,
-        Some("chat-check") => true,
-        _ => return Err("expected build --target chat or chat-check".into()),
+    let mode = match args.first().map(String::as_str) {
+        Some(mode @ ("build" | "chat-check" | "chat-eval")) => mode,
+        _ => return Err("expected build --target chat, chat-check or chat-eval".into()),
     };
     let mut opts = BTreeMap::new();
     let mut args = args.iter().skip(1).map(String::as_str);
     while let Some(flag) = args.next() {
         let value = match flag {
             "--slowrom" | "--json" => "",
-            "--force" if !checking => "",
+            "--force" if mode == "build" => "",
+            "--show" if mode == "chat-eval" => "",
+            "--probes" | "--core" if mode == "chat-eval" => value(&mut args, flag)?,
             "--model" | "--model-sha256" | "--count" | "--repo-root" => value(&mut args, flag)?,
-            "--core" | "--capture" | "--request" if checking => value(&mut args, flag)?,
-            "--target" | "--out" if !checking => value(&mut args, flag)?,
+            "--core" | "--capture" | "--request" if mode == "chat-check" => value(&mut args, flag)?,
+            "--target" | "--out" if mode == "build" => value(&mut args, flag)?,
             _ => return Err(format!("unexpected chat option {flag}")),
         };
         if opts.insert(flag, value).is_some() {
@@ -62,26 +68,15 @@ fn positions(value: Option<&str>) -> Result<u16, String> {
     })
 }
 
-fn expected_digest(pinned: Option<&str>, requested: Option<&str>) -> Result<String, String> {
-    let expected = pinned
-        .or(requested)
-        .ok_or("chat requires --model-sha256 until its checkpoint is pinned")?;
-    if expected.len() != 64
-        || !expected
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    {
-        return Err("chat requires a full lowercase SHA-256 digest".into());
-    }
-    if requested.is_some_and(|digest| digest != expected) {
-        return Err("--model-sha256 differs from the pinned chat checkpoint".into());
-    }
-    if expected == sfc::EXPECTED_MODEL_SHA256 {
-        return Err(
-            "chat requires the conversation checkpoint and rejects the lineage checkpoint".into(),
-        );
-    }
-    Ok(expected.to_owned())
+fn expected_digest(requested: Option<&str>) -> Result<&'static str, String> {
+    let expected = requested.unwrap_or(DEFAULT_CHECKPOINT);
+    CHECKPOINTS
+        .iter()
+        .copied()
+        .find(|&sha| sha == expected)
+        .ok_or_else(|| {
+            "chat requires a pinned scratch checkpoint from docs/models/chat-v1.md".into()
+        })
 }
 
 pub(crate) fn verify_image(
@@ -91,12 +86,12 @@ pub(crate) fn verify_image(
 ) -> Result<ChatImage, String> {
     let opts = options(args)?;
     let count = positions(opts.get("--count").copied())?;
-    let digest = expected_digest(CHAT_MODEL_SHA256, opts.get("--model-sha256").copied())?;
+    let digest = expected_digest(opts.get("--model-sha256").copied())?;
     let model = opts
         .get("--model")
         .map_or_else(|| repo.join(DEFAULT_MODEL), PathBuf::from);
     let tokenizer = repo.join("models/tok512.bin");
-    let receipt = convert::convert_candidate(&model, &tokenizer, tables, &digest)?;
+    let receipt = convert::convert_candidate(&model, &tokenizer, tables, digest)?;
     let fast = !opts.contains_key("--slowrom");
     let rom = projection::chat_image(repo, tables, fast, count)?;
     sfc::preflight(&rom)?;
@@ -136,18 +131,28 @@ mod tests {
     }
 
     #[test]
-    fn rejects_missing_truncated_wrong_and_lineage_digests() {
-        let pin = "1".repeat(64);
-        let other = "2".repeat(64);
-        assert!(expected_digest(None, None).is_err());
-        assert!(expected_digest(None, Some("a123")).is_err());
-        assert!(expected_digest(None, Some(&"A".repeat(64))).is_err());
-        assert!(expected_digest(None, Some(&"g".repeat(64))).is_err());
-        assert!(expected_digest(None, Some(sfc::EXPECTED_MODEL_SHA256)).is_err());
-        assert!(expected_digest(Some(&pin), Some(&other)).is_err());
-        assert_eq!(expected_digest(None, Some(&other)).unwrap(), other);
-        assert_eq!(expected_digest(Some(&pin), None).unwrap(), pin);
-        assert_eq!(expected_digest(Some(&pin), Some(&pin)).unwrap(), pin);
+    fn only_pinned_scratch_digests_are_valid() {
+        for invalid in [
+            "",
+            "a123",
+            &"A".repeat(64),
+            &"g".repeat(64),
+            &"2".repeat(64),
+            sfc::EXPECTED_MODEL_SHA256,
+        ] {
+            assert!(expected_digest(Some(invalid)).is_err());
+        }
+        let mut seen = std::collections::HashSet::new();
+        for &sha in CHECKPOINTS {
+            assert!(seen.insert(sha));
+            assert_eq!(sha.len(), 64);
+            assert!(
+                sha.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            );
+            assert_eq!(expected_digest(Some(sha)).unwrap(), sha);
+        }
+        assert_eq!(expected_digest(None).unwrap(), DEFAULT_CHECKPOINT);
     }
 
     #[test]
@@ -183,6 +188,12 @@ mod tests {
             &["build", "--core", "core.dll"],
             &["chat-check", "--out", "file.sfc"],
             &["chat-check", "--force"],
+            &["chat-check", "--show"],
+            &["chat-eval", "--core"],
+            &["chat-eval", "--request", "hey"],
+            &["chat-eval", "--probes"],
+            &["chat-eval", "--show", "--show"],
+            &["chat-eval", "--model-sha256"],
         ] {
             assert!(options(&args(malformed)).is_err(), "{malformed:?}");
         }
@@ -194,5 +205,7 @@ mod tests {
             "screen.png",
         ]);
         assert!(options(&check).is_ok());
+        assert!(options(&args(&["chat-eval", "--core", "core.dll"])).is_ok());
+        assert!(options(&args(&["chat-eval", "--show", "--probes", "my.tsv"])).is_ok());
     }
 }

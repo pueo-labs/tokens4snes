@@ -2,6 +2,9 @@
 use super::*;
 use crate::ref_model::Tokenizer;
 
+#[path = "chat_panel.rs"]
+pub(crate) mod panel;
+
 const LF_MARKER: &[u8] = b"TOKENS4SNES-CHAT-LF\0";
 const STARTER: &str = "HEY";
 

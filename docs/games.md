@@ -7,10 +7,11 @@ cargo build --release --manifest-path tools/tokens4snes-cli/Cargo.toml
 cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
 ```
 
-The flagship game has its own guide: [Super Midnight Signal](midnight-signal.md). `"$cli" playtest-kit` builds every image at once for a hardware playtest ([playtest guide](playtest.md)).
+The flagship game has its own guide for [Super Midnight Signal](midnight-signal.md). `"$cli" playtest-kit` builds the [hardware playtest lineup](playtest.md). Chat builds separately.
 
 | Build command after setting `cli` above | What to try |
 | --- | --- |
+| `"$cli" build --target chat` | With a [local T4S Chat v1 checkpoint](models/chat-v1.md), press Y and Start for a greeting or type a question with the controller. B interrupts generation and restores the draft. |
 | `"$cli" build --target picture --prompt "a little sailboat"` | Print a postcard, edit its caption with Start and save it with X. Add `--turntable` to rotate your print on its mount. To train from your own captioned drawings, add `--prints <training.txt>`. [Picture maker and example](model-lab.md#train-a-picture-cartridge-from-your-own-prints) |
 | `"$cli" build --target turtle` | Follow the reeds or clover to the fallen willow, listen for a two-note call and keep a line in your four-visit journal. Dive beneath the willow for a closer look at the pond floor, then return in autumn to see what changed. Add `--model-on` with the pinned inputs to ask for a thought about the order of your visits and keep walking while the cartridge computes. [Pond controls and screenshots](turtle.md) |
 | `"$cli" build --target vanishing-act` | Raise a silk, ring a bell and watch the volunteer before swapping the prop. Try the same cue twice across the three volunteer cartridges in a blind rehearsal. [Controls and volunteer comparison](model-lab.md#comparing-the-volunteers) |
