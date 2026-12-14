@@ -455,6 +455,8 @@ The README shows three games and one [chat transcript](models/chat-v1.md#control
 
 The [Quick calculator screen](models/chat-v1.md#quick-mode) uses local chat weights. Run `quick-check --core "$core" --request "SEVEN DIVIDED BY TWO" --capture division.png` with Snes9x. CI also checks the saved draft, labels and division result against font pixels without a checkpoint.
 
+For [Mara's calculator](models/chat-cast.md), run `cast-check --core "$core" --capture mara.png` with Snes9x and checkpoint D. This includes an interrupted turn, an independent draft per editor, calculator follow-ups and a separate full neural replay. The synthetic cartridge runs the controller tests in CI. An offline check covers the stored portrait, keyboard, question, tool label and result.
+
 The terminal gallery ROM uses the source-only fixture to reproduce [the editor](#playable-terminal-decoding-settings) before inference. It checks the FOG starter and all four decoding modes, capturing field 59. A second run captures [Rune](rune.md) at field 120 and checks his poses against prompt progress. Postcard Harbor captures his caption view at field 24. The stock-model reply checks still require the pinned files. Voice Workshop also runs in the separate pronunciation and listening checks.
 
 | Capture | Core | Cartridge SHA256 |
@@ -463,6 +465,7 @@ The terminal gallery ROM uses the source-only fixture to reproduce [the editor](
 | [cape-orion-ja](screens/cape-orion-ja.png) | Mesen-S | `0adc85a698c49fbe501242d6a75dcb2265a3d4fa658ee0267c99d999e4b7226c` |
 | [notices](screens/notices.png) | Mesen-S | `0ed17bd38a6063113b6b975004673395c948c5465bf83634cffb62af951a7a88` |
 | [terminal-reply](screens/terminal-reply.png) | Snes9x (local checkpoint) | `ac96375d340f446579ebac4141791a0280a5c5bcaac10c4be8aabfa60e3530e9` |
+| [chat-cast](screens/chat-cast.png) | Snes9x (local checkpoint) | `1b60c0cecb3c6bac07ed792053a18999b707643ac080a96b4c48e4a61a2b9c77` |
 | [chat-quick](screens/chat-quick.png) | Snes9x (local checkpoint) | `56eb38f7439be06d830afb45cc493ebbd2686903ea40a4f17e1ac2f79a922a4a` |
 | [chat-v1](screens/chat-v1.png) | Snes9x (local checkpoint) | `fcaabc0390a3409349d02638d243d5ebd166b6fd83eb1965256afdd46fdfa6cc` |
 | [terminal-decoding](screens/terminal-decoding.png) | Snes9x | `f3aff889e409425d16a05928df4847a813ae2f91a5709bd53653ea66daa3dd8e` |

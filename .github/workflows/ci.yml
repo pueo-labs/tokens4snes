@@ -123,6 +123,8 @@ jobs:
         run: |
           cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
           core="$HOME/.local/libretro/snes9x_libretro.so"
+          cargo run --locked --release --manifest-path tools/tokens4snes-train/Cargo.toml -- decide stage > "$RUNNER_TEMP/volunteers.md"
+          policy=$(awk '$1 == "playable_policy" {print $2}' "$RUNNER_TEMP/volunteers.md")
           # A console powers on with WRAM, VRAM and ARAM holding noise. Every
           # replay and published byte must be the same from all three starts.
           for power in zero random:1 random:2; do
@@ -145,6 +147,7 @@ jobs:
           run console-bench --suite comet --fixture-model --core "$core"
           run museum-check --fixture-model --core "$core"
           run console-bench --suite stage-policies --core "$core" --playset "$out/rehearsal"
+          run stage-trial --core "$core" --policy "$policy"
           for show in "$out"/rehearsal/show-{A,B,C}.sfc; do run rom-check "$show" --vanishing-act; done
           done
 

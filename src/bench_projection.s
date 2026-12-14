@@ -593,6 +593,19 @@ fast_editor:
     lda #0
     sta f:$7e3204
     stz a:$1f70
+.ifdef CHAT_CAST
+    ; Session only. A retry of the free writer enters at edit_entry.
+    sta f:$7e33f0
+    sta f:$7e33f2
+    sta f:$7e33f4
+    sta f:$7e33f6
+    ldx #238
+@cast_clear:
+    sta f:$7e3a00,x
+    dex
+    dex
+    bpl @cast_clear
+.endif
 .ifdef STATION_PLAY
     lda #0
     sta f:SHIFT_STAGE

@@ -68,6 +68,9 @@ jobs:
           export PATH="$prefix/bin:$PATH"
           core="$prefix/mesen-s_libretro.so"
           cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
+          cargo run --locked --release --manifest-path tools/tokens4snes-train/Cargo.toml -- decide stage > "$RUNNER_TEMP/volunteers.md"
+          policy=$(awk '$1 == "playable_policy" {print $2}' "$RUNNER_TEMP/volunteers.md")
+          "$cli" stage-trial --core "$core" --policy "$policy"
           "$cli" lifecycle --core "$core" --capture "$RUNNER_TEMP/fragment-card.png"
           cmp "$RUNNER_TEMP/fragment-card.png" docs/screens/fragment-card.png
           "$cli" museum-check --core "$core"

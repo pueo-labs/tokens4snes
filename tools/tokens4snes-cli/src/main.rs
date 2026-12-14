@@ -116,6 +116,11 @@ fn dispatch() -> Result<(), String> {
     if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
         return print_help();
     }
+    if args.iter().any(|a| a == "--cast")
+        && !(args[0] == "build" && flag_value(&args, "--target").as_deref() == Some("chat"))
+    {
+        return Err("--cast is only available for build --target chat".into());
+    }
     let json = args.iter().any(|a| a == "--json");
     if args[0] == "game-maker" {
         return finish("game-maker", json, maker::run(&args));
@@ -158,6 +163,7 @@ fn dispatch() -> Result<(), String> {
         "picture-codebook" => finish("picture-codebook",json,picture_tiles::run(&repo,&args)),
         "picture-study" => finish("picture-study",json,picture::evaluate(&args)),
         "console-bench" => finish("console-bench", json, console_bench::run(&repo, &args)),
+        "stage-trial" => finish("stage-trial",json,stage::trial::run(&repo,&args)),
         "student-refine" => finish("student-refine", json, student::refine(&repo, &args)),
         "student-train" => finish("student-train", json, ref_model::student_gradient::train::run(&repo, &args)),
         "student-gradient" => finish("student-gradient", json, ref_model::student_gradient::check(&repo)),
@@ -197,6 +203,7 @@ fn dispatch() -> Result<(), String> {
         "chat-check" => finish("chat-check",json,projection::chat_check::run(&repo,&args)),
         "chat-eval" => finish("chat-eval",json,projection::chat_check::panel::run(&repo,&args)),
         "quick-check" => finish("quick-check",json,projection::chat_check::quick::run(&repo,&args)),
+        "cast-check" => finish("cast-check",json,projection::chat_check::cast::run(&repo,&args)),
         "context-ring-check" => finish("context-ring-check",json,projection::context_ring::run(&repo,&args)),
         "saved-replay-check" => finish("saved-replay-check", json, projection::saved_replay::run(&repo, &args)),
         "station-head-check" => finish("station-head-check", json, projection::station_head::run(&repo, &args)),
@@ -347,7 +354,7 @@ fn cmd_rom_check(args: &[String], json: bool) -> Result<(), String> {
                     return Err("choose one canonical table directory".into());
                 }
             }
-            "--midnight-live" | "--midnight-tape" | "--midnight-fast" | "--picture-letters" | "--postcard-harbor" | "--vanishing-act" | "--museum" | "--museum-hdma" | "--turtle" | "--intermission" => {
+            "--midnight-live" | "--midnight-tape" | "--midnight-fast" | "--picture-letters" | "--postcard-harbor" | "--vanishing-act" | "--stage-trial" | "--museum" | "--museum-hdma" | "--turtle" | "--intermission" => {
                 museum_hdma = arg == "--museum-hdma";
                 let profile = match arg.as_str() {
                     "--museum" | "--museum-hdma" => sfc::BoardProfile::Museum,
@@ -356,6 +363,7 @@ fn cmd_rom_check(args: &[String], json: bool) -> Result<(), String> {
                     "--picture-letters" => sfc::BoardProfile::PictureLetters,
                     "--postcard-harbor" => sfc::BoardProfile::PostcardHarbor,
                     "--vanishing-act" => sfc::BoardProfile::VanishingAct,
+                    "--stage-trial" => sfc::BoardProfile::StageTrial,
                     "--midnight-fast" => sfc::BoardProfile::Midnight(sfc::MidnightBoard::FastLive),
                     "--midnight-live" => sfc::BoardProfile::Midnight(sfc::MidnightBoard::Live),
                     _ => sfc::BoardProfile::Midnight(sfc::MidnightBoard::Tape),
@@ -699,12 +707,14 @@ VERBS:
             past 2 MiB is rejected. A text symlink is rejected and not followed.
             A text fifo is rejected and not opened.
   build     --target terminal [--count 6..256] [--fastrom] [--dry] [--out <file.sfc>] [--force] [--dry-run]
-  build     --target chat [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 18..256] [--quick] [--slowrom] [--out <file.sfc>]
+  build     --target chat [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 18..256] [--quick | --cast] [--slowrom] [--out <file.sfc>]
   chat-check --core <libretro.so> [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 18..256] [--quick [--prefix-miss]] [--request <letters and spaces>] [--slowrom] [--capture <file.png>]
   chat-eval [--probes <chat-pad.tsv>] [--core <libretro.so>] [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 18..256] [--quick] [--slowrom] [--show]
   quick-check --core <libretro.so> [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 40..256] [--slowrom] [--card-probes <tsv> | --request <letters and spaces> [--capture <file.png>]]
+  cast-check --core <libretro.so> [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 40..256] [--slowrom] [--capture <file.png>]
   build     --target picture --prompt <text> [--prints <training.txt>] [--ordered-features] [--turntable] [--out <file.sfc>] [--force]
   build     --target vanishing-act [--volunteer learned|attentive|distracted] [--out <file.sfc>] [--force]
+  stage-trial --core <libretro.so> --policy <32 decisions from decide stage> [--out <file.sfc>]
   build     --target action-desk|good-measure|museum|notice-board|signal-voice|station-sound|voice-workshop [--out <file.sfc>] [--force] [--dry-run]
   build     --target fragment-card [--fastrom] [--out <file.sfc>] [--force] [--dry-run]
   build     --target afterimage-sessions [--out <file.sfc>] [--force] [--dry-run]
@@ -723,7 +733,7 @@ VERBS:
   build     --target blank [--out <file.sfc>] [--force] [--dry-run] [--json]
             Assemble the blank SlowROM LoROM and patch its checksum.
   build     --target turtle [--model-on | --fixture-model] [--out <file.sfc>]
-  rom-check <file.sfc> [--packed-tables <dir>] [--midnight-live | --midnight-fast | --midnight-tape | --postcard-harbor | --picture-letters | --vanishing-act | --museum | --museum-hdma | --turtle | --intermission] [--json]
+  rom-check <file.sfc> [--packed-tables <dir>] [--midnight-live | --midnight-fast | --midnight-tape | --postcard-harbor | --picture-letters | --vanishing-act | --stage-trial | --museum | --museum-hdma | --turtle | --intermission] [--json]
             Check LoROM geometry, header, checksum, and the SEI/CLC/XCE reset.
             The fourth byte must be CLD.
             The stock map byte is $20 or $30. A low nibble of 0 is not enough.

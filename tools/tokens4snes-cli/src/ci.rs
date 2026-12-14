@@ -385,9 +385,14 @@ mod tests {
             .unwrap()
             .0;
         let rows: Vec<_> = table.lines().skip(2).collect();
-        // Three Mesen-S routes plus three local checkpoint screens.
-        // All three have offline pixel tests in previews.
-        assert_eq!(rows.len(), SNES9X.len() + 3 + 3);
+        // Three Mesen-S routes plus four local checkpoint screens.
+        // All four have offline pixel tests in previews.
+        assert_eq!(rows.len(), SNES9X.len() + 3 + 4);
+        assert!(
+            rows.iter()
+                .any(|row| row.starts_with(&row_prefix("chat-cast"))
+                    && row.contains("Snes9x (local checkpoint)"))
+        );
         assert!(
             rows.iter()
                 .any(|row| row.starts_with(&row_prefix("chat-quick"))
@@ -509,6 +514,7 @@ mod tests {
         assert!(workshop_audition, "missing workshop audition capture");
         // These scenes require the pinned weights and run locally.
         let local = BTreeSet::from([
+            "chat-cast.png",
             "chat-quick.png",
             "chat-v1.png",
             "comet-signoff.png",

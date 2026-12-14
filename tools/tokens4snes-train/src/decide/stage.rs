@@ -553,6 +553,67 @@ impl Search {
         best.unwrap().1
     }
 
+    /// Exact search under a full-show catch budget. For each (shared, solo)
+    /// pair, the least costly half dominates all others with those lengths.
+    fn playable_challenger(&self) -> Table {
+        const CATCH_BUDGET: f64 = 12.0;
+        const MIN_SOLO: u32 = 9;
+        let near = learned();
+        let shipped = [near, attentive(), distracted()];
+        let halves = [false, true].map(|high| {
+            let mut frontier = std::collections::BTreeMap::new();
+            let target = half_bits(&near, high);
+            for b in 0..=u16::MAX {
+                let Some(solo) = self.halves[usize::from(high)][usize::from(b)].presses else {
+                    continue;
+                };
+                let candidate = with_half(&near, high, b);
+                if !acts(high).all(|act| {
+                    let clean = |h| run_act(&candidate, act, &habit(h, act)) == (true, 0);
+                    clean(Habit::LessonSilk) && !clean(Habit::PropSilk) && !clean(Habit::PropSilkTwice)
+                }) {
+                    continue;
+                }
+                let catches: Option<f64> = acts(high).map(|act| random_player(&candidate, act).1).sum();
+                let Some(catches) = catches.filter(|&c| c <= CATCH_BUDGET) else {
+                    continue;
+                };
+                let set = [shipped[0], shipped[1], shipped[2], candidate];
+                let shared = acts(high).try_fold(0usize, |total, act| {
+                    common_act(&set, act, &PRESSES).map(|route| total + route.len())
+                });
+                let entry = (catches, (b ^ target).count_ones(), b);
+                let current = frontier.entry((shared.unwrap_or(usize::MAX), solo)).or_insert(entry);
+                if entry < *current {
+                    *current = entry;
+                }
+            }
+            frontier
+        });
+
+        let mut best = None;
+        for (&(shared_lo, solo_lo), &(catch_lo, diff_lo, lo)) in &halves[0] {
+            for (&(shared_hi, solo_hi), &(catch_hi, diff_hi, hi)) in &halves[1] {
+                let catches = catch_lo + catch_hi;
+                let solo = solo_lo + solo_hi;
+                if catches <= CATCH_BUDGET && solo >= MIN_SOLO {
+                    let score = (
+                        shared_lo.saturating_add(shared_hi),
+                        solo,
+                        -catches,
+                        std::cmp::Reverse(diff_lo + diff_hi),
+                        std::cmp::Reverse((lo, hi)),
+                    );
+                    if best.is_none_or(|current| score > current) {
+                        best = Some(score);
+                    }
+                }
+            }
+        }
+        let (_, _, _, _, std::cmp::Reverse((lo, hi))) = best.expect("attentive meets the constraints");
+        with_half(&with_half(&near, false, lo), true, hi)
+    }
+
     /// Exact expectation over all 2^32 tables drawn uniformly (halves are
     /// independent): (P beatable, mean exploit presses | beatable,
     /// mean random-player clean show | beatable).
@@ -630,13 +691,15 @@ pub fn report() -> String {
     let regularized = search.regularized(&learned);
     let greedy = greedy(&attentive());
     let contrast = search.contrast(&attentive(), &[learned, distracted()]);
-    let rows: [(&str, Table); 7] = [
+    let playable = search.playable_challenger();
+    let rows: [(&str, Table); 8] = [
         ("learned (shipped)", learned),
         ("attentive", attentive()),
         ("distracted", distracted()),
         ("greedy flips", greedy),
         ("optimal", optimal),
         ("regularized", regularized),
+        ("challenger (playability constrained)", playable),
         ("contrast (attentive, minimal edit)", contrast),
     ];
     let mut out = String::new();
@@ -672,6 +735,8 @@ pub fn report() -> String {
     };
     writeln!(out, "Exploit analyzer (product search over every volunteer in the set):").unwrap();
     writeln!(out, "{}", set_line("learned, attentive, distracted (shipped playset)", &shipped, &PRESSES)).unwrap();
+    writeln!(out, "{}", set_line("shipped playset plus playable challenger", &[learned, attentive(), distracted(), playable], &PRESSES)).unwrap();
+    writeln!(out, "- Playable challenger: silk lesson clean on all acts, both prop shortcuts defeated in every act, at least nine solo presses and at most 12 expected random catches. The ranking uses exact single-button route lengths and double-precision expected catches. It maximizes shortest shared script length, then solo length, then minimizes catches and changed cells, then prefers the lower (low half, high half) bit pattern. This challenger keeps the silk lesson and defeats the bell lesson on every act. Its solo route ties the shipped learned volunteer and is one press shorter than the other two. Random play gets caught less often but also finishes cleanly more often.").unwrap();
     writeln!(out, "{}", set_line("learned, attentive", &shipped[..2], &PRESSES)).unwrap();
     writeln!(out, "{}", set_line("learned, attentive, silk only (an instruction-only playset change)", &shipped[..2], &no_bell)).unwrap();
     writeln!(out, "{}", set_line("learned, contrast, distracted (attentive cartridge replaced)", &[learned, contrast, distracted()], &PRESSES)).unwrap();
@@ -681,13 +746,15 @@ pub fn report() -> String {
     writeln!(out, "{}", set_line("learned, optimal", &[learned, optimal], &PRESSES)).unwrap();
     writeln!(out, "{}", set_line("attentive, optimal", &[attentive(), optimal], &PRESSES)).unwrap();
     writeln!(out, "\nCompiled tables, 32 bytes each, same index layout as `stage.rs` (each line parsed back and compared before printing):").unwrap();
-    for (name, t, from) in [("optimal", optimal, learned), ("regularized", regularized, learned), ("contrast", contrast, attentive())] {
+    for (name, t, from) in [("optimal", optimal, learned), ("regularized", regularized, learned), ("contrast", contrast, attentive()), ("playable challenger", playable, learned)] {
         let line = to_ca65(&compile(&t));
         assert_eq!(from_ca65(&line).as_ref(), Ok(&t), "table round trip");
         let changed: Vec<String> = (0..32).filter(|&i| t[i] != from[i]).map(|i| i.to_string()).collect();
         let base = if from == learned { "learned" } else { "attentive" };
         writeln!(out, "- {name}: `{line}` (cells changed from {base}: {})", changed.join(", ")).unwrap();
     }
+    writeln!(out, "playable_policy	{}", bits(&playable)).unwrap();
+    writeln!(out, "playable_policy_sha256	{}", crate::ckpt::sha256_hex(&compile(&playable))).unwrap();
     writeln!(out, "\nCost on the console: one indexed load per cue (the shipped `lda policy,x`), 32 bytes of ROM; no change to code or timing.").unwrap();
     out
 }
@@ -773,6 +840,34 @@ mod tests {
         // The lesson beats both shipped followers, as the prototype found.
         assert_eq!(habit_clean(&t, Habit::LessonSilk), 3);
         assert!(common_show(&[t, attentive()], &PRESSES).is_some());
+    }
+
+    #[test]
+    fn challenger_preserves_cues_and_extends_the_common_script() {
+        let t = search().playable_challenger();
+        assert_eq!(t, search().playable_challenger());
+        assert_eq!(
+            crate::ckpt::sha256_hex(&compile(&t)),
+            "90a8e9b5dd95e77365dbfabf2dc550b1920bf41a0588ad0431d0f0d68945325a",
+        );
+        assert_eq!(from_ca65(&to_ca65(&compile(&t))), Ok(t));
+
+        let shipped = [learned(), attentive(), distracted()];
+        let old = common_show(&shipped, &PRESSES).unwrap();
+        let playset = [shipped[0], shipped[1], shipped[2], t];
+        let new = common_show(&playset, &PRESSES).unwrap();
+        assert_eq!((old.len(), new.len()), (10, 21));
+        assert_eq!(script(&new), "RYLARALBRYLYRBYLARALB");
+        assert_eq!(best_show(&t).unwrap().len(), 9);
+        let catches = (0..3).map(|act| random_player(&t, act).1).sum::<Option<f64>>();
+        assert!(catches.is_some_and(|c| c <= 12.0));
+
+        for act in 0..3 {
+            assert_eq!(run_act(&t, act, &habit(Habit::LessonSilk, act)), (true, 0));
+            for h in [Habit::LessonBell, Habit::PropSilk, Habit::PropSilkTwice] {
+                assert_ne!(run_act(&t, act, &habit(h, act)), (true, 0));
+            }
+        }
     }
 
     #[test]

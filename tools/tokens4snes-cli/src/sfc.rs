@@ -303,6 +303,7 @@ pub enum BoardProfile {
     PostcardHarbor,
     Intermission,
     VanishingAct,
+    StageTrial,
     Museum,
     Turtle,
 }
@@ -322,6 +323,7 @@ impl BoardProfile {
             Self::PictureLetters => ("Picture Letters", b"PICTURE LETTERS      ", 1, 1, 1024, 781, &[0][..]),
             Self::PostcardHarbor => ("Postcard Harbor", b"POSTCARD HARBOR      ", 1, 1, 1024, 781, &[0][..]),
             Self::VanishingAct => ("The Vanishing Act", b"THE VANISHING ACT    ", 2, 3, 8, 6, &[0, 16, 32][..]),
+            Self::StageTrial => ("The Vanishing Act challenger", b"THE VANISHING ACT    ", 2, 3, 8, 6, &[48][..]),
         };
         let report = inspect(rom)?;
         // The linker fixes the address. The assembly emits the base, stride
@@ -1021,6 +1023,7 @@ mod tests {
             (BoardProfile::PictureLetters, b"PICTURE LETTERS      ", 1, 1, 1024u16, 781u16, &[0u16][..]),
             (BoardProfile::PostcardHarbor, b"POSTCARD HARBOR      ", 1, 1, 1024u16, 781u16, &[0u16][..]),
             (BoardProfile::VanishingAct, b"THE VANISHING ACT    ", 2, 3, 8, 6, &[0, 16, 32][..]),
+            (BoardProfile::StageTrial, b"THE VANISHING ACT    ", 2, 3, 8, 6, &[48][..]),
         ] {
             let mut rom = base_rom();
             rom[LOROM_HEADER..LOROM_HEADER + 21].copy_from_slice(title);

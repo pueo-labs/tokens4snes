@@ -2,6 +2,9 @@
 use crate::{emu, flag_path, rombuild, scene_tiles, sfc};
 use std::{collections::BTreeMap, fmt::Write, path::Path};
 
+#[path = "stage_trial.rs"]
+pub(crate) mod trial;
+
 const COLORS: [u16; 16] = [
     0x1083u16, 0x14a6, 0x10a9, 0x19cd, 0x2a53, 0x431d, 0x1910, 0x24ac, 0x2129, 0x39ae, 0x367b,
     0x677e, 0, 0, 0, 0,
@@ -44,6 +47,7 @@ pub(crate) enum Volunteer {
     Learned,
     Attentive,
     Distracted,
+    Challenger([u8;32]),
 }
 
 impl Volunteer {
@@ -52,6 +56,7 @@ impl Volunteer {
             Self::Learned => "learned",
             Self::Attentive => "attentive",
             Self::Distracted => "distracted",
+            Self::Challenger(_) => "challenger",
         }
     }
 
@@ -61,6 +66,7 @@ impl Volunteer {
             Self::Attentive => state & 1,
             Self::Distracted if state & 4 == 0 => state >> 1 & 1,
             Self::Distracted => state & 1,
+            Self::Challenger(cells) => cells[usize::from(state)],
         }
     }
 }
@@ -186,6 +192,7 @@ fn image_with_flags(repo: &Path, volunteer: Volunteer, flags: &[&str]) -> Result
         Volunteer::Learned => &[],
         Volunteer::Attentive => &["SAVE_START=16"],
         Volunteer::Distracted => &["SAVE_START=32"],
+        Volunteer::Challenger(_) => &["SAVE_START=48"],
     };
     let defines = [save_flags, flags].concat();
     let mut rom = rombuild::diagnostic(repo, "examples/vanishing_act/stage.s", &defines, MARKER)?;
@@ -255,7 +262,11 @@ fn image_with_flags(repo: &Path, volunteer: Volunteer, flags: &[&str]) -> Result
     crate::sound::install(repo, &mut rom)?;
     sfc::fix_lorom_checksum(&mut rom)?;
     sfc::preflight(&rom)?;
-    sfc::BoardProfile::VanishingAct.verify(&rom)?;
+    if matches!(volunteer, Volunteer::Challenger(_)) {
+        sfc::BoardProfile::StageTrial.verify(&rom)?;
+    } else {
+        sfc::BoardProfile::VanishingAct.verify(&rom)?;
+    }
     Ok(rom)
 }
 
