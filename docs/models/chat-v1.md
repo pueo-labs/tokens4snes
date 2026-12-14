@@ -2,7 +2,7 @@
 
 Type a short message on a controller. The SNES tokenizes it, runs five transformer layers on the 5A22 and writes a reply one piece at a time. A plain 512 KiB LoROM holds the code, weights and vocabulary. No server, coprocessor or saved response is involved. This is a single-turn experiment. It often loses the question, invents an answer or runs out of room.
 
-![The chat cartridge replies to Hey](../previews/chat-v1.png)
+![The chat cartridge replies to HELLO](../previews/chat-v1.png)
 
 The screenshot shows a successful greeting from the default model, candidate D. On the same cartridge, asking how plants get their energy produced "Bot: Alice's brother has 3 sisters." See the [controller replays](#controller-replays) before judging answer quality.
 
@@ -26,7 +26,7 @@ FastROM and 64 total positions are the defaults. Use `--slowrom` for the slower 
 
 One RTX 4090 ran one CUDA training job at a time. Each student starts from random weights with tied embeddings, width 64, feed-forward width 172, five layers, eight query heads and four KV heads. The 260,032 parameters use the existing int8 cartridge format. Context 512 describes the checkpoint template. The training sequences and native cache each cap at 256.
 
-The [corrected conversation export](assistant.md#prompt-weight-experiment) has 72,630 training documents and 12,679,467 training IDs. Repeated passes count input tokens again. The corpus manifest SHA-256 is `c471296885cb8cdf721e1630ddb3d8d2ea33fafb2bb1caec47641a7d436ba3cb`. Its five local NVIDIA dataset inputs list OpenMDW-1.1 and CC BY 4.0. There is no teacher and no pre-mix1 pretraining. Release review is still open.
+The [corrected conversation export](assistant.md#prompt-weight-experiment) has 72,630 training documents and 12,679,467 training IDs. Repeated passes count input tokens again. The corpus manifest SHA-256 is `c471296885cb8cdf721e1630ddb3d8d2ea33fafb2bb1caec47641a7d436ba3cb`. Its five local NVIDIA dataset inputs list OpenMDW-1.1 and CC BY 4.0. These runs used no local teacher inference, distillation or pre-mix1 pretraining. Release review is still open.
 
 With the CUDA trainer in `$trainer`, set `$corpus` to the corrected corpus, `$run` to a fresh directory per trial, `$seed` to 1 or 2 and `$weight` to 0.3 or 0.1.
 
@@ -39,7 +39,7 @@ With the CUDA trainer in `$trainer`, set `$corpus` to the corrected corpus, `$ru
 
 The selection rule was fixed before training. Use only the final step. Minimize mean integer reply bits per byte (BPB) across both seeds for each prompt weight, then take the lower BPB seed in the winning pair. Require both emulator replays. The 639 development documents include 55,644 reply targets over 86,679 bytes. The lexical checks and sample replies do not select the model. These are development results, with no sealed score.
 
-| Candidate | Prompt weight | Seed | Training IDs | Float reply BPB | Integer reply BPB | Lexical passes / 26 | Complete / 20 | Keyword hits / 20 | Capped / 20 |
+| Candidate | Prompt weight | Seed | Training IDs | Host float reply BPB | Integer reply BPB | Lexical passes / 26 | Complete / 20 | Keyword hits / 20 | Capped / 20 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | A | 0.3 | 1 | 100,872,081 | 1.64094 | 1.65664 | 1 | 11 | 1 | 9 |
 | B | 0.3 | 2 | 100,863,548 | 1.61177 | 1.62425 | 3 | 10 | 1 | 10 |
