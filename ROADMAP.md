@@ -37,7 +37,7 @@ Each family has a baseline that already ships, a target, a sealed set and a game
 | Pictures | Keyword planner, seeded tile solver, exact critic | Fast caption-to-plan planner, learned critic, shape-program writer | #73, #75, #74, #7 | Scene Composer, Postcard Harbor |
 | Speech | BRR units with a 128-byte duration model | Text to phones, stress and timing for any English word, then kana | #77, #8, #80 | Voice Workshop, Signal Voice |
 | Music | Rule songwriter, learned bass answer | Song writer model that fills the same recipe fields | #83, #42, #52, #13 | A Good Measure, Pulse Deck, Afterimage |
-| Decisions | 32-byte gaze policy, legal-action scoring | Small policies for opponents and helpers; logic-gate networks with no multiplies | #78, #27, #55, #151 | Vanishing Act, Station Shift, Comet Dispatch, Riposte |
+| Decisions | 32-byte gaze policy with a [fourth volunteer trial](docs/model-lab.md#a-fourth-volunteer-for-rehearsal), legal-action scoring | Small policies for opponents and helpers; logic-gate networks with no multiplies | #78, #27, #55, #151 | Vanishing Act, Station Shift, Comet Dispatch, Riposte |
 | On-console learning | None | Learners that update in SRAM, replayed to the same bytes by the Rust reference (training parity) | #151 | Jackdaw |
 | Pitches | None | Idea Machine pitch model | #79, #69 | Idea Machine |
 

@@ -297,6 +297,32 @@ The SNES policy consumes five visible state bits: selected wing, previous gaze, 
 
 The native replay asks for a swap too early, gets caught, recovers, completes three acts and starts an encore. It checks the stage framebuffer against the original art including pupils, props and their final reveal. A cold replay boots from every byte boundary of an interrupted improvement, checks all 8192 save bytes around the two versioned records and verifies a later worse show preserves the clean one. That worse show's curtain call reports its own recovery above the clean best. The SPC700 plays a timed bell with a visual equivalent. Full production still includes distinct volunteer personalities, more trick choreography, replayable encore seeds and blind player comparison. [Production issue and additional concepts](https://github.com/pueo-labs/tokens4snes/issues/55)
 
+### A fourth volunteer for rehearsal
+
+Try a different question in The Vanishing Act. Can you make the shortest sequence that works on **every** volunteer harder to memorize, while a player watching the eyes can still learn the trick? The [trainer](../tools/tokens4snes-train/src/decide/stage.rs) searches the gaze decisions under a playability constraint. The [cartridge check](../tools/tokens4snes-cli/src/stage_trial.rs) independently finds routes, then presses the buttons on unmodified game code. The 32-byte policy controls only where the volunteer looks.
+
+```sh
+cargo run --locked --release --manifest-path tools/tokens4snes-train/Cargo.toml -- decide stage > volunteers.md
+policy=$(awk '$1 == "playable_policy" {print $2}' volunteers.md)
+"$cli" stage-trial --core "$core" --policy "$policy" --out challenger.sfc
+"$cli" rom-check challenger.sfc --stage-trial
+```
+
+The command accepts the pinned search result. It releases the cartridge only after the selected core matches the expected hand, gaze, cue history, act, message and catches after each press. The challenger has its own score slots starting at SRAM bytes 48 and 56. The three existing editions and their blind playset stay unchanged.
+
+| What to try | T0 result on Snes9x and Mesen-S |
+| --- | --- |
+| Previous shortest shared sequence `RYLBYRBYLB` | Clears each original cartridge. The challenger catches it. |
+| New shortest shared sequence `RYLARALBRYLYRBYLARALB` | Clears all four in 21 presses with no catches. |
+| Challenger alone `AYBRYBLYB` | Clears it in nine presses, the same length as the learned volunteer's own best route. |
+| Silk lesson `RALBLARBRALB` | Clears the three challenger acts. Using the bell for the first trick gets caught. |
+
+L and R here mean D-pad left and right. Each letter is a separate press and release. The [search bounds](math.md#searching-for-a-stage-volunteer) exclude simultaneous buttons. The ordinary game still accepts them. The cartridge SHA-256 is `93e7268cc61f2134c951501097765337ee8f535234cba3a1e2b8f07ce788cdef`.
+
+The CLI repeats its search allowing movement and an action together. With these combined inputs, the shortest shared route grows from six to eleven controller edges, and the challenger alone needs six. The emulator check sends the combined buttons together and verifies state after every edge. This comparison uses the candidate selected on the separate-button task.
+
+Longer shared scripts do not establish a better game. In the host model a uniformly random player finishes cleanly 12.8 percent of the time against this volunteer, compared with 5.95 percent against the learned one. The challenger averages 3.759 catches per random show. It remains a trial pending blind playtesting of the cue, recovery and desire to replay.
+
 ### Comparing the volunteers
 
 Run `console-bench --suite stage-policies --core <core>`. To play an authored comparison cartridge, build with `build --target vanishing-act --volunteer attentive --out build/attentive.sfc` or select `distracted` and another output path. The default is `learned`. Each cartridge uses the same input loop, timing, artwork, sound and rules. The 32-byte gaze table supplies the behavioral difference. The attentive volunteer follows either cue. The distracted volunteer follows a bell and holds their gaze through a silk cue.
