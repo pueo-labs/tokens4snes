@@ -137,11 +137,27 @@ mod tests {
             height: image.height,
             rgb: image.rgb,
         };
-        let check = |frame: &crate::emu::EmuFrame| crate::emu::chat_picture(
+        let check = |frame: &crate::emu::EmuFrame| crate::emu::legacy_chat_picture(
             frame, "HELLO", "Bot: Hello! How can I help you today?", 30, 64,
         );
         check(&frame).unwrap();
         frame.rgb[48 * 256 + 9] = [0, 0, 0];
+        assert!(check(&frame).is_err());
+    }
+
+    #[test]
+    fn chat_desk_matches_the_recorded_controller_turn() {
+        let image = decode(include_bytes!("../../../docs/screens/rune-chat.png")).unwrap();
+        let mut frame = crate::emu::EmuFrame {
+            width: image.width,
+            height: image.height,
+            rgb: image.rgb,
+        };
+        let check = |frame: &crate::emu::EmuFrame| crate::emu::chat_picture(
+            frame, "HELLO", "Bot: Hello! How can I help you today?", 30, 64,
+        );
+        check(&frame).unwrap();
+        frame.rgb[56 * 256 + 9] = [0, 0, 0];
         assert!(check(&frame).is_err());
     }
 

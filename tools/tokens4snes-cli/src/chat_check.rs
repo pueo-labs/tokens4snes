@@ -271,6 +271,74 @@ impl Timeline {
     }
 }
 
+/// Exercise the display with the HELLO transcript recorded on candidate D.
+/// This diagnostic links only the pad bank, without weights or inference.
+pub(crate) fn display_replay(repo: &Path, core: &Path, out: &Path) -> Result<String, String> {
+    let mut rom = crate::padbench::link_screen(
+        repo,
+        &[
+            "LIVE_PAD",
+            "LIVE_COMPOSE",
+            "TERMINAL_INPUT",
+            "CHAT_V1",
+            "CHAT_DISPLAY_REPLAY",
+            "CHAT_DRAFT_CAP=30",
+            "LONG_TERMINAL",
+            "WIDE_DRAFT",
+            "TERMINAL_CAPACITY=64",
+        ],
+    )?;
+    let mut tok = fixture_tokenizer();
+    let text = "Bot: Hello! How can I help you today?";
+    tok.vocab[3] = b"Bot: Hello! How can I help you".to_vec();
+    tok.vocab[4] = b" ".to_vec();
+    tok.vocab[5] = b"today?".to_vec();
+    let long = "Harbor bells! ".repeat(18);
+    tok.vocab[6] = long.as_bytes().to_vec();
+    crate::chat_font::install(&mut rom)?;
+    crate::padbench::install_piece_tiles(&mut rom, &tok, crate::chat_font::tile)?;
+    sfc::fix_lorom_checksum(&mut rom)?;
+    let keys = script("HELLO", 64)?;
+    let submit = 12 * keys.len() as u32;
+    emu::drive_pad_checkpoints(
+        core,
+        &rom,
+        |f| key_at(&keys, f),
+        &[submit - 3, submit + 6, submit + 25, submit + 70],
+        0x32b0,
+        |run| {
+            let frame = run
+                .frame
+                .as_ref()
+                .ok_or("missing chat display replay frame")?;
+            if run.frames == submit + 6 {return crate::chat_desk::check_pose(frame,1);}
+            if run.frames == submit + 70 {
+                return emu::chat_picture(frame, "HELLO", &format!("{text}{long}{long}"), 32, 64);
+            }
+            if run.frames == submit + 25 {
+                emu::chat_picture(frame, "HELLO", text, 30, 64)?;
+            }
+            if run.frames < submit {
+                crate::chat_desk::check_pose(frame, 0)?;
+            }
+            let name = if run.frames < submit {
+                "rune-keys.png"
+            } else {
+                "rune-chat.png"
+            };
+            crate::scene_tiles::publish_capture(&emu::crop_black(frame), &out.join(name))?;
+            if run.frames > submit && run.wram[0x3290..0x3295] != *b"HELLO" {
+                return Err("chat display replay lost HELLO".into());
+            }
+            Ok(())
+        },
+    )?;
+    Ok(format!(
+        "Chat display {}. Recorded HELLO text only.",
+        sfc::sha256_hex(&rom)
+    ))
+}
+
 fn compare(
     core: &Path,
     rom: &[u8],
@@ -414,6 +482,8 @@ pub(super) fn synthetic(
     let prompt = tok.encode(&framed(request), true, false);
     emu::drive_pad_checkpoints(core, &wide, input, &fields, 0x32af, |run| {
         let w = run.wram_prefix(0x32af)?;
+        let pose = if run.frames == fields[1] { 0 } else { 1 + usize::from(w[0x3206] & 1) };
+        crate::chat_desk::check_pose(run.frame.as_ref().ok_or("missing composer")?, pose)?;
         if w[0x3290..0x32ae] != *request.as_bytes() || w[0x32ae] != 0 || w[0x10] != 0 {
             return Err(format!("chat draft lost at field {}", run.frames));
         }

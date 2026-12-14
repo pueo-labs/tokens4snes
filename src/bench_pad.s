@@ -965,6 +965,13 @@ punctuation_glyphs:
     .i8
     stz CGADD
     jsr upload_palette
+.ifdef CHAT_V1
+    rep #$10
+    .i16
+    jsr chat_load
+    sep #$10
+    .i8
+.endif
 .ifdef TERMINAL_SETTINGS
     rep #$10
     .i16
@@ -982,6 +989,9 @@ punctuation_glyphs:
 .if ::TERMINAL_CAPACITY >= 32
     lda #3
 .endif
+.endif
+.ifdef CHAT_V1
+    lda #$13
 .endif
     sta TM
     sta a:$0413
@@ -1080,6 +1090,11 @@ punctuation_glyphs:
     plb
     rep #$20
     .a16
+.ifdef CHAT_DISPLAY_REPLAY
+    stz a:$1f70
+    stz a:$1f42
+    sta f:$7e3204
+.endif
     lda #script
     sta a:SCRIPT
     jmp bench_main
@@ -1143,6 +1158,9 @@ bench_main:
 .if ::TERMINAL_CAPACITY >= 32
     jsr show_opening
 .endif
+.endif
+.ifdef CHAT_DISPLAY_REPLAY
+    jmp chat_replay
 .endif
     jml f:$0f8000
 .else
@@ -1332,6 +1350,12 @@ pad_fault:
 .ifdef TERMINAL_SETTINGS
 .include "rune.inc"
 .include "reading_room.inc"
+.endif
+.ifdef CHAT_V1
+.include "rune.inc"
+.include "transcript.inc"
+.include "transcript_spacing.inc"
+.include "chat_desk.inc"
 .endif
 .include "terminal_output.inc"
 .ifndef ACTION_PANEL

@@ -2,9 +2,12 @@
 
 Type a short message on a controller. The SNES tokenizes it, runs five transformer layers on the 5A22 and writes a reply one piece at a time. A plain 512 KiB LoROM holds the code, weights and vocabulary. No server, coprocessor or saved response is involved. This is a single-turn experiment. It often loses the question, invents an answer or runs out of room.
 
-![The chat cartridge replies to HELLO](../previews/chat-v1.png)
+![The controller keyboard and Rune](../previews/rune-keys.png)
+![The recorded HELLO reply above a moonlit fjord](../previews/rune-chat.png)
 
-The screenshot shows a successful greeting from the default model, candidate D. On the same cartridge, asking how plants get their energy produced "Bot: Alice's brother has 3 sisters." See the [controller replays](#controller-replays) before judging answer quality.
+The new screen replays a greeting recorded from candidate D. It shows how the reply fits on screen. The weights are needed to generate a fresh answer. On the same cartridge, asking how plants get their energy produced "Bot: Alice's brother has 3 sisters." See the [controller replays](#controller-replays) before judging answer quality.
+
+Rune changes pose as the console reads each piece of your prompt. Short replies get extra space between lines. Longer replies use the whole window, up to 16 lines before scrolling. Press B to return to your draft.
 
 ## Build and play
 
@@ -52,6 +55,8 @@ The [older 260K fine-tunes](assistant.md#prompt-weight-experiment) reached 1.779
 
 ## Controller replays
 
+The original model measurements and ROM hashes below refer to the v0.10.0 display. Changing the artwork changes the ROM hash. To check the current screen without weights, run `"$cli" ci chat-display --core "$core" --out-dir build/chat-display`. This diagnostic types HELLO, plays the recorded reply through the cartridge renderer and then forces a long transcript to scroll. Only the diagnostic contains that text.
+
 | Candidate | Checkpoint SHA-256 | FastROM SHA-256 at 64 positions |
 | --- | --- | --- |
 | A | `08b258323fdadbf72b13541a520121ff2fd6c785b5b42d1d60c6237bec6a2b5d` | `96538ddf58cc5c2e81cc9ab339a7322a7fa8ebc9aeff5a5a1965e46571ae365b` |
@@ -89,7 +94,7 @@ T1/T2 parity passed on Snes9x and Mesen-S for these FastROM turns. Counts are em
 | D | Plants | 47 | LF | 24B2 | 40,557 | 40,558 |
 | D | HELLO | 30 | EOS | 6BDF | 22,140 | 22,140 |
 
-The [README capture](../screens/chat-v1.png) is the HELLO turn on D. To reproduce it with the default files installed, run `"$cli" chat-check --core "$core" --request HELLO --capture build/hello.png` with Snes9x. The separate HEY replay uses the starter shortcut.
+The [original capture](../screens/chat-v1.png) is the HELLO turn on D. To test a fresh turn on the current display with the default files installed, run `"$cli" chat-check --core "$core" --request HELLO --capture build/hello.png` with Snes9x. The separate HEY replay uses the starter shortcut.
 
 ### Where the wait goes
 

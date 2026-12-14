@@ -19,6 +19,7 @@ const MESEN: [(&str, Option<Language>); 3] = [
 ];
 const DIAGNOSTICS: [&str; 4] = ["boot.png", "pad.png", "title.png", "cursor.png"];
 const SNES9X: &[Scene] = &[
+    ("rune-chat", &["chat-display"], &[("--out-dir", "rune-chat.png"), ("--out-dir", "rune-keys.png")]),
     (
         "terminal-decoding",
         &["terminal-editor"],
@@ -248,6 +249,7 @@ fn row_prefix(name: &str) -> String {
 fn check_rom(guide: &str, name: &str, core: &str, report: &str) -> Result<(), String> {
     // Picture receipts also contain training and cell digests. Only accept the ROM field.
     let field = match name {
+        "rune-chat" => "Chat display ",
         "terminal-decoding" => "Terminal editor ",
         "voice-workshop" => "Voice Workshop ",
         "cape-orion" | "cape-orion-ja" => "Midnight Signal ",
@@ -298,6 +300,7 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     .map_err(|e| e.to_string())?;
     let mut reports = Vec::new();
     match args.get(1).map(String::as_str) {
+        Some("chat-display") => return crate::projection::chat_check::display_replay(repo,&core,&crate::flag_path(args,"--out-dir").ok_or("missing --out-dir")?),
         Some("gallery-mesen") => {
             let keep = crate::flag_path(args, "--diagnostic-dir");
             if let Some(path) = &keep {
@@ -338,6 +341,7 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
                     }
                 }
                 let report = match command[0] {
+                    "chat-display" => crate::projection::chat_check::display_replay(repo, &core, out),
                     "terminal-editor" => crate::projection::synthetic_editor_capture(
                         repo,
                         &core,

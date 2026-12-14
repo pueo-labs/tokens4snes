@@ -29,9 +29,30 @@
     ldx #768
     stx a:$4305
     sta a:$420b
+.ifdef CHAT_V1
+    ; Hide unused objects in forced blank without reserving 544 ROM bytes.
+    stz OAMADDL
+    stz OAMADDH
+    ldx #128
+@hide:
+    stz a:$2104
+    lda #240
+    sta a:$2104
+    stz a:$2104
+    stz a:$2104
+    dex
+    bne @hide
+    ldx #32
+@small:
+    stz a:$2104
+    dex
+    bne @small
+    rts
+.else
     ldx #rune_hidden
     ldy #544
     bra rune_oam
+.endif
 .endproc
 .proc rune_show
     .a8
@@ -64,10 +85,12 @@ rune_ready: rune_pose 0, 208, 40
 rune_read:  rune_pose 8, 208, 40
 rune_ink:   rune_pose 16, 208, 40
 rune_hidden:
+.ifndef CHAT_V1
     .repeat 128
         .byte 0,240,0,0
     .endrepeat
     .res 32,0
+.endif
 .byte "RUNE-ART",0
 rune_palette: .res 32
 rune_tiles: .res 768

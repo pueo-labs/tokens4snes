@@ -29,7 +29,11 @@ INSPECT_LAYER = $0546
     sta a:INSPECT_PREV
 @result:
     jsr wait_inspect_blank
+.ifdef CHAT_V1
+    lda #26*32+9
+.else
     lda #32+9
+.endif
     sta VMADD
     ldx #0
 @hint:
@@ -79,7 +83,7 @@ INSPECT_LAYER = $0546
 @show:
     sep #$20
     .a8
-.ifdef TERMINAL_SETTINGS
+.if .defined(TERMINAL_SETTINGS) .or .defined(CHAT_V1)
     lda #1
     sta TM
 .endif
@@ -91,7 +95,7 @@ INSPECT_LAYER = $0546
     sep #$20
     .a8
     stz BG1SC
-.ifdef TERMINAL_SETTINGS
+.if .defined(TERMINAL_SETTINGS) .or .defined(CHAT_V1)
     lda #$13
     sta TM
 .endif

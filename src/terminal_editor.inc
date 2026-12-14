@@ -386,6 +386,24 @@
     .a16
 .ifdef CHAT_V1
     lda #5*32
+    sta VMADD
+    ; Blank the inactive keys and footer with a fixed source.
+    lda #footer_zero
+    sta a:$4302
+    lda #21*64
+    sta a:$4305
+    lda #$1809
+    sta a:$4300
+    sep #$20
+    .a8
+    phk
+    pla
+    sta a:$4304
+    lda #1
+    sta a:$420b
+    rep #$20
+    .a16
+    lda #15*32
 .else
     lda #13*32
 .endif
@@ -411,6 +429,13 @@
     lda #0
     sta f:PROGRESS_COUNT
     sep #$20
+.ifdef CHAT_V1
+    rep #$10
+    .i16
+    jsr chat_wait
+    sep #$10
+    .i8
+.endif
     .a8
 .ifdef TERMINAL_SETTINGS
     rep #$10
@@ -508,6 +533,9 @@ PROGRESS_COUNT = $7e3206
 .else
     stz VMDATAL+1
 .endif
+.ifdef CHAT_V1
+    jsr chat_wait
+.endif
 .ifdef TERMINAL_SETTINGS
     ; Change pose only at a real prompt-position boundary.
     lda f:PROGRESS_COUNT
@@ -550,16 +578,19 @@ empty_note_end:
 .endif
 .ifndef ACTION_PANEL
 ; Rows 13 to 19 while the model writes. Row 15 says how to stop.
-writing_footer:
 .ifdef CHAT_V1
-    ; Clear the now-inactive key grid as well as the starter footer.
-    .res 8*32*2,0
-.endif
+footer_zero: .byte 0
+writing_footer:
+    .word 0,2,0,19,20,15,16,19,0,1,14,4,0,11,5,5,16,19,0,20,8,5,0,4,18,1,6,20
+writing_footer_end:
+.else
+writing_footer:
     .res 2*32*2,0
     .word 0,2,0,19,20,15,16,19,0,1,14,4,0,11,5,5,16,19,0,20,8,5,0,4,18,1,6,20
     .res 2*(32-28),0
     .res 2*32*4,0
 writing_footer_end:
+.endif
 .endif
 .if .defined(ACTION_PANEL) .and (.not .defined(STATION_PLAY))
 desk_title: .byte 19,20,1,20,9,15,14,0,1,3,20,9,15,14,0,4,5,19,11
