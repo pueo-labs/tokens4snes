@@ -214,6 +214,12 @@ Weight bytes are matrix weights only, with one 2-byte scale per output row, the 
 
 The 32,000-entry token embedding, which is also the classifier, is 61% of `stories15M`'s matrix weights (9,216,000 of 15,187,968). The 6 MB commercial maximum is from [research.md](research.md) section 2.2 (Tales of Phantasia and Star Ocean). SA-1 cartridges can address up to 8 MB ([source] fullsnes), which still does not fit `stories15M` at int4.
 
+#### Picture planner tensor sizes
+
+The host picture planner (`tokens4snes-train planner`, #73) exports int8 and ternary weights as signed bytes. For B buckets, embedding width d and v vote pairs, the tables occupy `B(d + v) + 4 + 4v + 8` bytes. The embedding scale and vote multiplier are present even with no votes. Each dense matrix with r outputs and c inputs adds `r(c + 12)` bytes, including a 4-byte bias and an 8-byte fixed-point multiplier per output. The optional wide path has zero rows when disabled. Add the four matrices and the tables to reproduce the tensor bytes in the manifest for one model.
+
+For ternary estimates only, replace c by `ceil(c / g)` for g of 3, 4 or 5 weights per byte. Row alignment wastes at most `g - 1` weight slots per row. The bucket and vote tables and row metadata stay unchanged. Five is an experimental storage bound (#133). These counts exclude native lookup tables, packaging, bank padding, feature vocabulary, code and art. They give neither native parity nor a cartridge fit guarantee.
+
 ### 5.3 KV cache and maximum context
 
 KV bytes per position = 2 (K and V) x layers x (KV heads x head size) x 1 byte, int8 cache. The budget is 128 KiB WRAM minus a 16 KiB reserve = 112 KiB, plus an optional 32 KiB cartridge SRAM.

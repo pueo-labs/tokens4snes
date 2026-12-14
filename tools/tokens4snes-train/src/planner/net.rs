@@ -1,6 +1,6 @@
 //! Hashed-bag MLP with masked softmax heads, trained in plain f32 on the
 //! CPU, and its integer form (int8 or ternary weights, int8 activations,
-//! i32 accumulators, fixed-point requantization).
+//! i64 dense accumulators, fixed-point requantization).
 //!
 //! Layout: `e` is the bucket table [buckets][d]. The dense block `p`
 //! holds W1 [h][d], b1 [h], W2 [h][h], b2 [h], Wh [o][h], bh [o], all
@@ -627,15 +627,30 @@ impl IntNet {
         logits
     }
 
-    /// ROM bytes: bucket table, weights (int8 one byte each, ternary five
-    /// trits per byte), and per row a 4-byte bias and 4-byte multiplier.
-    pub fn rom_bytes(&self) -> (usize, usize) {
-        let w = |l: &IntLayer| -> usize {
-            let n = l.w.len();
-            let packed = if self.q == Quant::Ternary { n.div_ceil(5) } else { n };
-            packed + 8 * l.bias.len()
-        };
-        (self.e.len() + 4 + self.vt.len() + 4 * self.vbias.len() + 8, w(&self.l1) + w(&self.l2) + w(&self.lh) + w(&self.ls))
+    /// Match tensors() without allocating another copy. Both exports store
+    /// one byte per weight. Only dense ternary weights could be packed.
+    pub fn storage_report(&self) -> String {
+        use std::mem::size_of_val;
+        let tables = self.e.len()
+            + size_of_val(&self.escale)
+            + self.vt.len()
+            + size_of_val(self.vbias.as_slice())
+            + size_of_val(&self.vmult);
+        let layers = [&self.l1, &self.l2, &self.lh, &self.ls];
+        let metadata: usize =
+            layers.iter().map(|l| size_of_val(l.bias.as_slice()) + size_of_val(l.mult.as_slice())).sum();
+        let dense = metadata + layers.iter().map(|l| l.w.len()).sum::<usize>();
+        let mut report = format!("unpacked tensor payload {} B (tables {tables} B, dense {dense} B)", tables + dense);
+        if self.q == Quant::Ternary {
+            // Every row starts on a fresh byte, including the wide path.
+            let [p3, p4, p5] = [3, 4, 5].map(|group| {
+                tables + metadata + layers.iter().map(|l| l.bias.len() * l.cols.div_ceil(group)).sum::<usize>()
+            });
+            report.push_str(&format!(
+                ", estimated row-packed totals at 3/4/5 trits per byte {p3}/{p4}/{p5} B (5 experimental)"
+            ));
+        }
+        report
     }
 
     /// Multiply-accumulates per caption with `nfeat` active buckets
@@ -666,6 +681,35 @@ impl IntNet {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sizes_match_unpacked_exports_and_charge_each_row_tail() {
+        for wide in [false, true] {
+            let votes = if wide { vec![(2, 3)] } else { vec![] };
+            let net = Net::new(7, 7, 5, 4, Extras { wide, votes, ..Extras::default() }, 3);
+            for q in [Quant::Int8, Quant::Ternary] {
+                let int = IntNet::new(&net, q, &[vec![0, 3]]);
+                let bytes = int.tensors().iter().map(|(_, data)| data.len()).sum::<usize>();
+                let report = int.storage_report();
+                assert!(report.starts_with(&format!("unpacked tensor payload {bytes} B ")));
+                assert_eq!(report.contains("row-packed"), q == Quant::Ternary);
+                if wide {
+                    // 72 table bytes, 18 rows of 12 B each, 108 unpacked weights.
+                    assert_eq!(bytes, 396);
+                    // Padded weights occupy 45, 36 or 27 B respectively.
+                    if q == Quant::Ternary {
+                        assert!(report.contains("333/324/315 B"));
+                    }
+                } else {
+                    // With no votes the scalar multiplier is still exported.
+                    assert_eq!(bytes, 309);
+                    if q == Quant::Ternary {
+                        assert!(report.contains("262/257/248 B"));
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn int8_round_trip_is_within_half_a_step() {

@@ -1652,15 +1652,14 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
     // Sizes against the issue's budgets.
     for (name, q) in [("int8", Some(&int8)), ("ternary", tern.as_ref().map(|t| &t.1))] {
         let Some(q) = q else { continue };
-        let (rom_e, rom_w) = q.rom_bytes();
+        let storage = q.storage_report();
         let (adds, macs) = q.macs(nfeat.round() as usize);
         let wram = 2 * dim + 2 * hidden + 4 * outputs + 2 * 64;
         let nz = q.l1.nonzero() + q.l2.nonzero() + q.lh.nonzero() + q.ls.nonzero();
         say(
             &mut report,
             format!(
-                "{name}: bucket table {rom_e} B, MLP and heads {rom_w} B ({} KiB; nonzero weights {nz} of {macs}), {adds} bucket adds and {macs} weight MACs per caption, about {wram} B of WRAM activations",
-                rom_w.div_ceil(1024)
+                "{name}: {storage}, about {adds} bucket adds and {macs} dense weights ({nz} nonzero) per caption, proposed activation budget {wram} B"
             ),
         );
     }
@@ -1687,6 +1686,32 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn report_matches_the_files_for_each_quantization() {
+        let dir = std::env::temp_dir().join(format!("t4s-planner-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let flags = "planner --plans 32 --epochs 1 --ternary-epochs 1 --threads 1 --buckets 32 --dim 7 --hidden 5 --votes --out";
+        let mut args: Vec<String> = flags.split_whitespace().map(String::from).collect();
+        args.push(dir.to_str().unwrap().to_string());
+        run(&args).unwrap();
+        let report = std::fs::read_to_string(dir.join("report.md")).unwrap();
+        let manifest = std::fs::read_to_string(dir.join("manifest.tsv")).unwrap();
+        for q in ["int8", "ternary"] {
+            let mut bytes = 0;
+            for row in manifest.lines().filter(|r| r.starts_with(&format!("{q}."))) {
+                let mut fields = row.split('\t');
+                let file = dir.join(fields.next().unwrap());
+                let len = std::fs::metadata(file).unwrap().len();
+                assert_eq!(len, fields.next().unwrap().parse::<u64>().unwrap());
+                bytes += len;
+            }
+            let line = report.lines().find(|s| s.starts_with(&format!("{q}:"))).unwrap();
+            assert!(bytes > 0 && line.contains(&format!("unpacked tensor payload {bytes} B ")));
+            assert_eq!(line.contains("row-packed"), q == "ternary");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn composer_captions_are_legal_plans_and_records_round_trip() {
