@@ -233,6 +233,7 @@ fn image(repo: &Path, prompt: &str, weights: &ShapeModel, turn: bool, probe: boo
     for (index, glyph) in scene_tiles::lettering().iter().enumerate() {
         rom[font_offset + index * 16..font_offset + (index + 1) * 16].copy_from_slice(glyph);
     }
+    crate::rune::install(&mut rom)?;
     sfc::fix_lorom_checksum(&mut rom)?;
     sfc::preflight(&rom)?;
     sfc::BoardProfile::PostcardHarbor.verify(&rom)?;
@@ -319,6 +320,12 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
         return Err("native lighting differs from host".into());
     }
     check_view(&frame, &cells, cool(&prompt), turn)?;
+    let draft = emu::drive_pad(&core, &rom, None, 24, buttons)?;
+    let editor = emu::crop_black(draft.frame.as_ref().ok_or("missing caption editor")?);
+    check_layout(&editor, None, cool(&prompt), &editor_labels(prompt.as_bytes(), None))?;
+    if let Some(path) = flag_path(args, "--scribe-capture") {
+        scene_tiles::publish_capture(&editor, &path)?;
+    }
     gallery_replay(&core, &rom, &weights, &prompt, turn)?;
     if turn {
         turntable::check(repo, &core, &rom, &weights, &prompt, args)?;
@@ -389,9 +396,17 @@ fn check_layout(
     }
     let font = scene_tiles::lettering();
     let colors = INKS[usize::from(cool)];
+    let length: usize = labels
+        .iter()
+        .filter(|(row, _, _)| (10..=12).contains(row))
+        .map(|(_, _, text)| text.len())
+        .sum();
+    let pose = if length == 0 { 0 } else { 1 + length % 2 };
     for y in 0..224 {
         for x in 0..256 {
-            let ink = if let Some(cells) = cells && (16..208).contains(&y) {
+            let ink = if let Some(cells) = cells
+                && (16..208).contains(&y)
+            {
                 cells[(y - 16) / 16 * 16 + x / 16]
             } else if let Some(ch) = labels.iter().find_map(|(row, col, text)| {
                 let at = (y / 8 * 32 + x / 8).checked_sub(row * 32 + col)?;
@@ -405,7 +420,11 @@ fn check_layout(
             } else {
                 0
             };
-            let color = colors[ink as usize];
+            let color = if cells.is_none() {
+                crate::rune::color(pose, x, y).unwrap_or(colors[ink as usize])
+            } else {
+                colors[ink as usize]
+            };
             let pixel = frame.rgb[y * 256 + x];
             for (i, channel) in pixel.into_iter().enumerate() {
                 let expected = (((color >> (i * 5)) & 31) * 255 / 31) as u8;

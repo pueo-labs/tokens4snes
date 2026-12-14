@@ -188,6 +188,8 @@ MAP = $0800
 @live_blank:
     lda a:$4212
     bpl @live_blank
+    lda #1
+    sta TM
     stz CGADD
     ldx #0
     lda a:COOL
@@ -206,6 +208,7 @@ MAP = $0800
 @cold:
     lda #$8f
     sta INIDISP
+    jsr rune_load
     stz BGMODE
 .ifdef POSTCARD_TURN
     stz a:T_MODE
@@ -513,6 +516,15 @@ MAP = $0800
     sep #$20
     .a8
     jsr upload_map
+    ldx #rune_ready
+    lda a:LENGTH
+    beq :+
+    ldx #rune_read
+    and #1
+    beq :+
+    ldx #rune_ink
+:
+    jsr rune_show
     rep #$20
     .a16
     rts
@@ -618,6 +630,7 @@ MAP = $0800
     rts
 .endproc
 .endif
+.include "rune.inc"
 .include "picture_pair.inc"
 .include "pad_map.inc"
 .include "picture_gallery.inc"

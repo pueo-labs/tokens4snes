@@ -45,6 +45,8 @@ mod measure;
 mod afterimage;
 mod night_bus;
 mod pulse;
+mod rune;
+mod reading_room;
 mod composer;
 mod layout;
 mod lifecycle;

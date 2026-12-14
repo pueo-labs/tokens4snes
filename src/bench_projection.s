@@ -586,6 +586,7 @@ fast_editor:
 .endif
     lda #0
     sta f:TERMINAL_DECODE_MODE
+    sta f:OPENING_MODE
 .endif
     ; Power-on WRAM is not zero on a console. Clear the cancel flag so the
     ; first editor does not report an interrupted turn.
@@ -958,7 +959,15 @@ phase:
 .else
     ldy #TOKEN_POSITION
 .endif
+.ifdef TERMINAL_SETTINGS
+    ; Service a pending B between foreground stages, even when the
+    ; row loops finish just before the controller latch.
+    check_edit
+.endif
     jsr rotate_qk
+.ifdef TERMINAL_SETTINGS
+    check_edit
+.endif
     jsr pack_attention
 .if ::TOKEN_POSITION = 0
     rep #$20

@@ -20,7 +20,12 @@ fn pad(f: u32, mode: usize) -> u16 {
     if (80..86).contains(&f) { 1 << 3 } else { 0 }
 }
 
-pub(super) fn controls(core: &Path, rom: &[u8], capture: Option<&Path>) -> Result<(), String> {
+pub(super) fn controls(
+    core: &Path,
+    rom: &[u8],
+    capture: Option<&Path>,
+    scribe: Option<&Path>,
+) -> Result<(), String> {
     emu::drive_pad_checkpoints(
         core,
         rom,
@@ -55,7 +60,31 @@ pub(super) fn controls(core: &Path, rom: &[u8], capture: Option<&Path>) -> Resul
             }
             Ok(())
         },
-    )
+    )?;
+    let mut saw_ink = false;
+    emu::drive_pad_checkpoints(
+        core,
+        rom,
+        |f| pad(f, 0),
+        &[120, 520, 820, 1150, 1450],
+        0x3208,
+        |run| {
+            let frame = emu::crop_black(run.frame.as_ref().ok_or("missing writing screen")?);
+            let count = run.wram[0x3206];
+            saw_ink |= count % 2 == 1;
+            crate::rune::check(&frame, 1 + usize::from(count % 2))?;
+            if run.frames == 120
+                && let Some(path) = scribe
+            {
+                crate::scene_tiles::publish_capture(&frame, path)?;
+            }
+            Ok(())
+        },
+    )?;
+    if !saw_ink {
+        return Err("no completed odd prompt position in writing replay".into());
+    }
+    Ok(())
 }
 
 struct Expected {
@@ -149,7 +178,7 @@ pub(super) fn fixture(
     tok: &crate::ref_model::Tokenizer,
     tables: &Path,
 ) -> Result<(), String> {
-    controls(core, rom, None)?;
+    controls(core, rom, None, None)?;
     let prompt = tok.encode("FOG", true, false);
     let expected = reference(
         &mut IntTransformer::load(tables)?,
@@ -192,10 +221,10 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         },
     )?;
     sfc::preflight(&rom)?;
-    controls(&core, &rom, flag_path(args, "--capture").as_deref())?;
+    controls(&core, &rom, flag_path(args, "--capture").as_deref(), flag_path(args, "--scribe-capture").as_deref())?;
     if std::env::var_os("TOKENS4SNES_SHOT_DIR").is_some() {
         terminal_starters::preview(&core, &rom, true)?;
-        terminal_starters::check_phrase(&core, &rom, None)?;
+        terminal_starters::check_phrase(&core, &rom, None, false)?;
     }
     let prompt = tok.encode("FOG", true, false);
     let mut model = IntTransformer::load(scratch.path())?;

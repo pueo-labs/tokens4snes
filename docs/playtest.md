@@ -8,7 +8,7 @@ This guide goes with the playtest kit. One command builds and checks every playa
 
 The kit writes numbered images, `MANIFEST.md` and `SHA256SUMS` to `build/playtest/`. Take the manifest with you. It includes the controls for the games in the kit, the feedback form and the board settings. Live editions need `models/stories260K.bin` and `models/tok512.bin`. Without them, or with `--authored-only`, the kit builds the 25 editions that need no external checkpoint. Use `--force` to replace an earlier kit. A failed build or preflight leaves the earlier kit intact. Files are replaced individually, so recheck the kit after an interrupted copy. The kit refuses to delete an unrecognized file.
 
-To check a copy, use the same CLI revision that built it. For the full 41-image kit, omit `--authored-only`. This reads the images without rebuilding them and compares their preflight results and digests with both files. Keep a trusted original of the checksums for comparison. A matching kit alone cannot establish its origin.
+To check a copy, use the same CLI revision that built it. For the full 42-image kit, omit `--authored-only`. This reads the images without rebuilding them and compares their preflight results and digests with both files. Keep a trusted original of the checksums for comparison. A matching kit alone cannot establish its origin.
 
 ```sh
 "$cli" playtest-check --out-dir build/playtest --authored-only
@@ -213,13 +213,15 @@ Image 25. A guitarist writes a song in his notebook, then plays it for the neigh
 
 ## Super story terminal
 
-Images 27 to 29. Type a short prompt and the console continues it with the stock model.
+Watch [Rune](rune.md) open his book when you submit a prompt. He swaps book and quill as the marks on row 17 advance. Press B to keep the draft or wait for the first piece to take over the screen.
+
+Images 27 to 29 and 42. Start with image 42, Rune's Desk. Press R once to choose OWL, Y to copy it, then press L and R together to choose Dialogue. Press Start. The line above the reply shows the exact opening supplied to the model. Cycle the same chord for Night and Free. Image 29 has the same controls and room for a longer reply.
 
 | Screen | Buttons |
 | --- | --- |
 | Editor | D-pad moves on the keyboard. A gold arrow marks the selected key. A types, Select inserts a space, B erases. L and R browse FOG, OWL and KEY, and Y copies one. X cycles GREEDY and TOP TWO at temperatures HALF, ONE and TWO. Start runs. |
-| Writing | The footer reads B STOPS AND KEEPS THE DRAFT. One arrow appears on the row below it as each prompt position is read, before the first piece. B stops and returns to the draft with the decoding choice and the note STOPPED  DRAFT KEPT. |
-| Transcript | Commas, periods and apostrophes print as themselves. Other symbols print as a question mark. FULL appears beside the context gauge when every position of the cartridge is used: eleven on images 27 and 28, 256 on image 29. B returns to the editor. Y opens the cache inspector, and B returns. |
+| Writing | The short editions show B STOPS AND KEEPS THE DRAFT. Rune's Desk shows the topic and opening. One arrow appears on row 17 as each prompt position is read, before the first piece. B stops and returns to the draft with the decoding choice and the note STOPPED  DRAFT KEPT. |
+| Transcript | The page keeps mixed case, commas, periods, apostrophes, quotes, hyphens, question marks and exclamation marks. Other symbols print as a question mark. FULL appears beside the context gauge when every position of the cartridge is used: eleven on images 27 and 28, 47 on image 42 and 256 on image 29. B returns to the editor. Y opens the cache inspector, and B returns. |
 
 **Try this:** copy FOG and run it greedy. Watch the arrows while the prompt is read. Open the inspector. Choose TEMP TWO, press B partway, then run it again to the end. Type your own eight cells.
 

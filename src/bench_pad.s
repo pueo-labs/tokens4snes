@@ -709,6 +709,11 @@ ROW_N    = 3
     adc a:CI
     tax
     lda KEYS, x
+.ifdef TERMINAL_SETTINGS
+.if ::TERMINAL_CAPACITY >= 32
+    ora #64
+.endif
+.endif
     sta a:TILE
     lda #$00
     sta a:PAL
@@ -745,7 +750,11 @@ ROW_N    = 3
     bra @col
 @next_row:
     inc a:GI
+.ifdef TERMINAL_SETTINGS
+    jmp @row
+.else
     bra @row
+.endif
 @done:
     rts
 .endproc
@@ -924,11 +933,24 @@ punctuation_glyphs:
     .i8
     stz CGADD
     jsr upload_palette
+.ifdef TERMINAL_SETTINGS
+    rep #$10
+    .i16
+    jsr rune_load
+    jsr reading_load
+    sep #$10
+    .i8
+.endif
     jsr latch_close
     sep #$30
     .a8
     .i8
     lda #$01
+.ifdef TERMINAL_SETTINGS
+.if ::TERMINAL_CAPACITY >= 32
+    lda #3
+.endif
+.endif
     sta TM
     sta a:$0413
     stz TS
@@ -1075,6 +1097,12 @@ bench_main:
     bcc :+
     jmp station_panel
 :
+.endif
+.ifdef WIDE_DRAFT
+    jsr compose_opening
+.if ::TERMINAL_CAPACITY >= 32
+    jsr show_opening
+.endif
 .endif
     jml f:$0f8000
 .else
@@ -1258,6 +1286,13 @@ pad_fault:
 .endif
 .endif
 .include "terminal_editor.inc"
+.ifdef WIDE_DRAFT
+.include "terminal_opening.inc"
+.endif
+.ifdef TERMINAL_SETTINGS
+.include "rune.inc"
+.include "reading_room.inc"
+.endif
 .include "terminal_output.inc"
 .ifndef ACTION_PANEL
 .include "terminal_inspector.inc"

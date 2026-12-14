@@ -68,7 +68,11 @@ T_BUF   = $0400
     and #255
     sta a:T_BYTE
     .ifdef TERMINAL_INPUT
-        lda a:$1f72,y
+        .ifdef WIDE_DRAFT
+            lda a:INPUT_TEXT,y
+        .else
+            lda a:$1f72,y
+        .endif
     .else
         lda prompt,y
     .endif
@@ -93,7 +97,11 @@ T_BUF   = $0400
 @fallback:
     ldy a:T_POS
     .ifdef TERMINAL_INPUT
-        lda a:$1f72,y
+        .ifdef WIDE_DRAFT
+            lda a:INPUT_TEXT,y
+        .else
+            lda a:$1f72,y
+        .endif
     .else
         lda prompt,y
     .endif
@@ -192,10 +200,11 @@ T_BUF   = $0400
     stz a:T_POS
     stz a:$0010
     .ifdef TERMINAL_INPUT
-        lda a:$1f70
         .ifdef WIDE_DRAFT
-            cmp #DRAFT_CAP+1
+            lda a:INPUT_TEXT-2
+            cmp #INPUT_LIMIT+1
         .else
+            lda a:$1f70
             cmp #4
         .endif
         bcc @valid_keyboard
@@ -229,7 +238,11 @@ T_BUF   = $0400
     cmp a:T_LEN
     bcs @merge
     .ifdef TERMINAL_INPUT
-        lda a:$1f72,y
+        .ifdef WIDE_DRAFT
+            lda a:INPUT_TEXT,y
+        .else
+            lda a:$1f72,y
+        .endif
     .else
         lda prompt,y
     .endif
@@ -258,7 +271,7 @@ T_BUF   = $0400
     lda a:T_COUNT
     beq @invalid
 .ifdef WIDE_DRAFT
-    cmp #2*(DRAFT_CAP+2)+1
+    cmp #2*(INPUT_LIMIT+2)+1
 .else
     cmp #11
 .endif

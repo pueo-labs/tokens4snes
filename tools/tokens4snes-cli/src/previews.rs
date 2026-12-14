@@ -137,12 +137,13 @@ mod tests {
             height: image.height,
             rgb: image.rgb,
         };
-        crate::emu::terminal_picture(
+        crate::emu::reading_page(
             &frame,
-            "FOG WALL",
-            "ily and Fluffy liked to play with her toys. They had a big box of cars and blue cars.",
-            48,
-            48,
+            "OWL",
+            "The owl said, \"",
+            Some("Hello, little boy. Can you help me?\" The owl said, \"Yes, I can help you.\""),
+            47,
+            47,
         )
         .unwrap();
     }

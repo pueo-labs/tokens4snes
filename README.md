@@ -8,25 +8,17 @@ Machine learning on a stock Super Nintendo, from games and a text terminal to sp
 
 Every model runs on the console's own 5A22 CPU in original 65816 assembly, on a plain LoROM cartridge with no added chip, and sound comes from native SPC700 code. The host tools that train, fit, pack and verify the models are Rust. Two independent emulators must match the Rust integer reference byte for byte before any result is claimed.
 
-**Story Terminal** · Type a prompt with the controller and watch the language model continue it on the SNES. This [recorded turn](docs/verification.md#story-terminal-transcript) starts with `FOG WALL`. Press Y after the turn to inspect all five layers.
-
-![Story Terminal showing the FOG WALL prompt, generated text about Fluffy and a box of cars, and a full context meter](docs/previews/terminal-reply.png)
-
-**Super Midnight Signal** · Read the watch log and piece together a radio mystery at Cape Orion.
-
-![Night watch log at Cape Orion with a lighthouse beam and a clue about three pulses](docs/previews/cape-orion.png)
-
-**Super TURTLE** · Follow two paths to a willow log. Dive under the roots, then decide which memory to keep for tomorrow.
-
-![A school of minnows beneath the willow roots in Super TURTLE](docs/previews/turtle-dive.png)
-
-**Night Bus** · Take over the drums on the last ride to the sea. Tap Right to play a [one-bar fill on Slipstream](docs/audio/slipstream-fill.wav).
-
-![Night Bus playing Salt Air with eight voice lights, bar counter and live controls](docs/previews/night-bus.png)
+| **Rune's Desk** · [Write a scene](docs/rune.md) | **Super Midnight Signal** · [Follow the beam](docs/games.md) |
+| :--- | :--- |
+| ![Rune beside the OWL topic and the model's dialogue](docs/previews/terminal-reply.png) | ![Cape Orion lighthouse and the three-pulse clue](docs/previews/cape-orion.png) |
+| Pick a topic and an opening. Watch the console [generate the next lines](docs/verification.md#story-terminal-transcript). | Read the watch log, catch the flashes and decide which broadcast to file. |
+| **Super TURTLE** · [Explore the pond](docs/games.md) | **Night Bus** · [Hear a drum fill](docs/audio/slipstream-fill.wav) |
+| ![A school of minnows beneath the willow roots](docs/previews/turtle-dive.png) | ![Salt Air with eight voice lights and live controls](docs/previews/night-bus.png) |
+| Dive beneath the willow roots and choose a memory to keep for tomorrow. | Play the last ride to the sea. Tap Right to change the drums for one bar. |
 
 [Browse all enlarged screenshots](docs/previews/) · [Cartridge catalog](docs/games.md) · [Native captures and ROM hashes](docs/verification.md#playable-scene-captures)
 
-These emulator captures show the original 256 by 224 pixels at 3x size. The Rust `previews` check compares every enlarged pixel with the native capture.
+Open any preview for a 3x enlargement of a 256 by 224 emulator frame. The Rust `previews` check compares every enlarged pixel with the native capture.
 
 ## What is here
 
@@ -64,7 +56,7 @@ Open `build/midnight.sfc` or `build/good-measure.sfc` in any SNES emulator. To a
 | Night Bus | Ride three electronic tracks and [play the drop](docs/audio/salt-air-break.wav). [House](docs/audio/salt-air.wav) · [Drum and bass](docs/audio/slipstream.wav) · [Swing](docs/audio/blue-hour.wav) | None | [Ride the bus](docs/night-bus.md) |
 | Pulse Deck, Afterimage Sessions | A six-voice call and response game, a blind listening quiz and [shareable mixes](docs/save-format.md#afterimage-sessions) of [Glass Ferry](docs/audio/glass-ferry.wav). | None | [Pulse Deck](docs/pulse-deck.md) · [Afterimage](docs/afterimage-sessions.md) |
 | Voice Workshop, Signal Voice | Type a phrase and hear it, with a portrait that follows the sound CPU. | Duration model | [Voice](docs/voice-and-portrait.md) |
-| Story terminal, Action Desk | The model as an instrument: decoding controls, a cache inspector and legal-action scoring. | `stories260K` | [Verification](docs/verification.md#playable-terminal-decoding-settings) |
+| Rune's Desk, Action Desk | The model as an instrument: decoding controls, a cache inspector and legal-action scoring. | `stories260K` | [Verification](docs/verification.md#playable-terminal-decoding-settings) |
 
 You can [export Postcard Harbor saves](docs/save-format.md) as PNG artwork, full captions and single-card batteries, or restore a complete backup.
 

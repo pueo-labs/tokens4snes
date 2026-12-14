@@ -180,7 +180,7 @@ The build fits the signed cell classifiers on your computer and packs the distin
 
 ![The wharf training cartridge renders a copper lantern on cream paper](previews/wharf-lantern.png)
 
-The wharf model reproduced every cell for all six training captions. The Snes9x screenshot shows `lamp at the wharf` on ROM `7f4ba7aea14e59a138cfec221de5af53ec906fee22b2247cc7974dd7efeeb9d6`. Compare a new subject or paraphrase with the intended drawing before drawing conclusions about recognition. The earlier held-out study still uses only the original four training prints.
+The wharf model reproduced every cell for all six training captions. The Snes9x screenshot shows `lamp at the wharf` on ROM `04baad3e6521d5941558cbac84d0e87989207a5f0511ae3ab2d08b540283a859`. Compare a new subject or paraphrase with the intended drawing before drawing conclusions about recognition. The earlier held-out study still uses only the original four training prints.
 
 Run the same scoring rule against your own evaluation file:
 
@@ -211,7 +211,7 @@ The gatehouse study gives the same picture decoder six original drawings. Each h
 
 The last column gives retrieval access to the **correct target image** to select the best possible whole training drawing. All six predictions differed from every training drawing. Four beat even that whole-drawing upper bound. The pointed arch was harder, and changing the word order affected both of its outputs. A hand-written builder could also combine these particular pieces. The experiment demonstrates learned reuse on three held-out combinations in a controlled drawing family. Unfamiliar objects, layouts and open-ended image quality still need independent evaluation.
 
-Snes9x and Mesen-S checked all six prompt builds, including all predicted cells, 57,344 displayed pixels per frame and gallery recovery. The screenshot is from Snes9x on stock LoROM `a02413ff66e45864fb01115d411bedbc255511146ec90ab5be2f9877eb3e132c`. Reproduce it with `console-bench --suite picture` using the same prints and prompt, plus `--core` and `--capture`.
+Snes9x and Mesen-S checked all six prompt builds, including all predicted cells, 57,344 displayed pixels per frame and gallery recovery. The screenshot is from Snes9x on stock LoROM `19404f34d73ab6a0e086059220921f296540ef90c1beb01424c82da5da2f8173`. Reproduce it with `console-bench --suite picture` using the same prints and prompt, plus `--core` and `--capture`.
 
 ### A postcard on the turntable
 
@@ -250,7 +250,7 @@ operation after the Mode 0 restore, and their native cells and pixels
 match the ordinary cartridge.
 
 The sailboat turntable ROM has SHA-256
-`fe6f0f7529e743257ac1d3d07b7ea6dc1c54f80b91834c7a5c17698c52511a38`.
+`4706943a3c19b44de2a526845e68386158a5bda3589c8d2f488976ac9c19ec9b`.
 The replay checks nine complete displayed frames against an independent
 fixed-point transform, including reversals, held input and both angular
 limits. Both emulator lineages reproduce the exact 15-bit SNES
@@ -282,7 +282,7 @@ The training sheet shows eight ordered combinations on a two-flag mast. Four com
 "$cli" build --target picture --prints test/painter/signal-flags.txt --ordered-features --prompt "the diamond flag over the bars flag" --out build/signal-flags.sfc
 ```
 
-For each of the eight prompts, Snes9x and Mesen-S checked all 192 predicted cells, 57,344 displayed pixels and gallery recovery. Both also replayed a two-panel dusk prompt with the same model. The pictured cartridge has SHA-256 `5a4852861a568f1b5fdb6f81f567b8a8ecc1415c6b709ed7fd717abb1bdf006c`. [Training sheet](../test/painter/signal-flags.txt) · [Held-out sheet](../test/painter/signal-flags-eval.txt)
+For each of the eight prompts, Snes9x and Mesen-S checked all 192 predicted cells, 57,344 displayed pixels and gallery recovery. Both also replayed a two-panel dusk prompt with the same model. The pictured cartridge has SHA-256 `174544075d5a3c11f78aa201651e7f3233287d8a780643eaefc9ef4a34a924ff`. [Training sheet](../test/painter/signal-flags.txt) · [Held-out sheet](../test/painter/signal-flags-eval.txt)
 
 ## The Vanishing Act
 
