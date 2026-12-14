@@ -18,6 +18,7 @@ CARD = 258
 G_BYTES = 4+3*CARD
 G_MAGIC = $a7
 OWNER_TAG = G_MAGIC
+OWNER_LOADED = G_DATA+3
 .include "creative_battery.inc"
 
 .proc gallery_crc

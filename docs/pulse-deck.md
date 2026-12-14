@@ -72,7 +72,7 @@ A held key gives one note. Two different taps before a sixteenth use the last ta
 
 Open `build/pulse-deck-jam.sfc` or kit image 40. The Jam and Glass Echo editions are separate. Jam uses a fixed musical rule and needs no checkpoint. The replay compares a pinned performance with an untouched run on the same core. It checks step order, the sixteenth grid, both note rows, the loop lamp, stereo differences, cancellation and return to the original mix. The [audio and memory layout](math.md#pulse-deck-jam) describes the two alternating bars.
 
-On both cores, the 590-field replay of ROM `e2de1e3475e9df90ab3668764da308cbbcb3eb5dd30dcc7d537345ae9e335751` logged 77 successive steps. Counts below are samples differing from the untouched performance by more than two PCM counts. The second call overlaps the held reply.
+On both cores, the 590-field replay of ROM `c89e71763d8d90f7811de4a86991260576232409f38db08a511183a3d71faa9a` logged 77 successive steps. Counts below are samples differing from the untouched performance by more than two PCM counts. The second call overlaps the held reply.
 
 | Jam passage | Snes9x left / right | Mesen-S left / right |
 | --- | ---: | ---: |

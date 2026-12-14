@@ -132,6 +132,14 @@ pub(super) fn gallery_replay(
         }
         status(&locked, weights, prompt, b"OTHER GAME SAVE")?;
     }
+    for before in crate::turtle::pond_batteries() {
+        let mut pond = before.clone();
+        let locked = play(core, rom, &mut pond, 70, &[(20, SAVE), (45, SAVE)])?;
+        if before != pond {
+            return Err("postcard changed a pond journal".into());
+        }
+        status(&locked, weights, prompt, b"OTHER GAME SAVE")?;
+    }
     let mut battery = vec![0xff; 2 * PAGE];
     play(core, rom, &mut battery, 70, &[(20, SAVE | 1)])?;
     if battery.iter().any(|&b| b != 0xff) {

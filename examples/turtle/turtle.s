@@ -172,16 +172,34 @@ ARRIVAL=$70
 @buttons:
     lda a:HELD
     bit #$2000
+    bne @select
+    ldx a:STATUS
+    cpx #3
+    bne @discard
+    bit #$0030
     beq @discard
+    lda a:LAST_PAD
+    and #$0030
+    cmp #$0030
+    beq @walk
+    cmp #$0010
+    beq @older
+    lda a:HISTORY_VIEW
+    dec a
+    bra @wrap
+@select:
+    ldx a:STATUS
+    cpx #3
+    beq @older
+    stz a:HISTORY_VIEW
+    bra @open
+@older:
     lda a:HISTORY_VIEW
     inc a
+@wrap:
     and #3
     sta a:HISTORY_VIEW
-    lda a:STATUS
-    cmp #3
-    beq :+
-    stz a:HISTORY_VIEW
-:
+@open:
     lda #3
     sta a:STATUS
     bra @draw
@@ -674,7 +692,11 @@ ARRIVAL=$70
     lda a:STATUS
     cmp #3
     bne :+
-    ldx #page
+    lda a:HISTORY_VIEW
+    asl
+    tax
+    lda pages,x
+    tax
 :
     jsr line
     sep #$20
@@ -731,7 +753,11 @@ controls: .asciiz "A LISTEN   SELECT JOURNAL"
 directions: .asciiz "LEFT RIGHT  UP REED DOWN LOW"
 save: .asciiz "START KEEP AND REST   B UNDO"
 foreign_hint: .asciiz "OTHER GAME SAVE   B UNDO"
-page: .asciiz "SELECT OLDER    A LISTEN"
+pages: .addr page_one,page_two,page_three,page_four
+page_one:   .asciiz "PAGE ONE    L NEWER R OLDER"
+page_two:   .asciiz "PAGE TWO    L NEWER R OLDER"
+page_three: .asciiz "PAGE THREE  L NEWER R OLDER"
+page_four:  .asciiz "PAGE FOUR   L NEWER R OLDER"
 erased: .asciiz "THE UNSAVED LINE FLOATS AWAY"
 nothing_lost: .asciiz "NOTHING UNSAVED TO LET GO"
 dive_far: .asciiz "WALK EAST TO THE LOG TO DIVE"

@@ -57,6 +57,14 @@ pub(super) fn check(core: &Path, rom: &[u8]) -> Result<(), String> {
         return Err("River Room changed a postcard battery".into());
     }
     status(&locked, 7)?;
+    for before in crate::turtle::pond_batteries() {
+        let mut pond = before.clone();
+        let locked = emu::drive_battery(core, rom, 2440, play, &mut pond)?;
+        if pond != before {
+            return Err("River Room changed a pond journal".into());
+        }
+        status(&locked, 7)?;
+    }
     let live = emu::drive_battery(core, rom, 2440, play, &mut bytes)?;
     status(&live, 5)?;
     let Some((1, first)) = mix::read(&bytes) else {
@@ -111,6 +119,14 @@ pub(super) fn check(core: &Path, rom: &[u8]) -> Result<(), String> {
     if bytes != old || held.wram[0x5a] != 0 {
         return Err("held Up replaced a take".into());
     }
+    // Every pair of bits in a mix is legal. Even an entire pond slot can
+    // appear inside a checked, playable mix without owning this battery.
+    let mut overlap = old.clone();
+    overlap[16..28].copy_from_slice(&crate::turtle::pond_batteries()[1][16..28]);
+    let crc = crate::ref_model::crc16_ccitt(&overlap[1..73], 0xffff);
+    overlap[73..75].copy_from_slice(&crc.to_le_bytes());
+    let offered = emu::drive_battery(core, rom, 2620, replace, &mut overlap)?;
+    status(&offered, 2)?;
     let new = emu::drive_battery(core, rom, 2670, replace, &mut bytes)?;
     status(&new, 5)?;
     let mut second = [0; 65];

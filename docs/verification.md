@@ -463,25 +463,25 @@ The terminal gallery ROM uses the source-only fixture to reproduce [the editor](
 | [terminal-reply](screens/terminal-reply.png) | Snes9x (local checkpoint) | `037b6917a0cd3d91c7b7b5d9fc1b7bbafb6351d00cfc2d2a983aee182bfa81c8` |
 | [terminal-decoding](screens/terminal-decoding.png) | Snes9x | `44c34a487f67c405e52c679b78e03610f88bd49ba76fade4b53c554698289d82` |
 | [voice-workshop](screens/voice-workshop.png) | Snes9x | `f7675787956e9c4f0865eaba1655ec38c3f4e07ea5ff17c2e1146c29917f2de7` |
-| [postcard-harbor](screens/postcard-harbor.png) | Snes9x | `5c712666177383160efd2810ef4c6064678a86a81f7bf9a2eb4f99a7f27e4be1` |
-| [picture-pair](screens/picture-pair.png) | Snes9x | `058ca6ca6568063c8c2873819272758456554d75a8d4616f9548ea898514cc4a` |
+| [postcard-harbor](screens/postcard-harbor.png) | Snes9x | `a32abe845b70244e5409a97ded0cae14cff008662e830e609e95c1539e076f2c` |
+| [picture-pair](screens/picture-pair.png) | Snes9x | `c9762ac28d916ba3db1eaa1196f08e40dd85e818c9b056bdbca89c75df68e339` |
 | [vanishing-act](screens/vanishing-act.png) | Snes9x | `70decf20b21471e21c87d545a80e8c39f03cd647566f6611f73794a20bec2c4d` |
 | [intermission-matinee](screens/intermission-matinee.png) | Snes9x | `7e095c6ada518db3a6d98028d94a7bccf0f55b16fb957dfa2ba787200174935d` |
-| [turtle-dive](screens/turtle-dive.png) | Snes9x | `e888a480f6a4f2a264247ba88d65dc1d4030fa7b593cdf66b968635ec5d3d9fb` |
+| [turtle-dive](screens/turtle-dive.png) | Snes9x | `9a38437ea877b970ef480af66299d113a879445a9c342fe4ce55f930b5d6858a` |
 | [comet-dispatch](screens/comet-dispatch.png) | Snes9x | `0b1ab728d3bb3e0597416d94e98a2a5010d8cf27cfaed30f1172927a97000647` |
 | [measure-yard](screens/measure-yard.png) | Snes9x | `5954d031f8c45568e03898323cdd0714a701eef6516b9ffa5bdbf8abab33e765` |
 | [pulse-deck](screens/pulse-deck.png) | Snes9x | `4cb7ba0a8f28bf087e574fbe0cb9390b05bbc729261c307efa27b13fc2e9bbcb` |
-| [pulse-jam](screens/pulse-jam.png) | Snes9x | `e2de1e3475e9df90ab3668764da308cbbcb3eb5dd30dcc7d537345ae9e335751` |
+| [pulse-jam](screens/pulse-jam.png) | Snes9x | `c89e71763d8d90f7811de4a86991260576232409f38db08a511183a3d71faa9a` |
 | [pulse-glass-echo](audio/pulse-glass-echo.wav) | Snes9x | `47bf2fecc6f50afb6fe946171314d8702d91fbc1ce1cca46587e5364ebd9c8f5` |
 | [night-bus](screens/night-bus.png) | Snes9x | `60a7814b69a3cea353bd580073763463cabf364636e2158cd396676a4d7b7365` |
-| [afterimage-sessions](screens/afterimage-sessions.png) | Snes9x | `208122ce3854d0262e1a73830374e8363ca48d6925f21a9ef88edd0f5de1e60f` |
+| [afterimage-sessions](screens/afterimage-sessions.png) | Snes9x | `9354d56b519bb03c6e86de3bdf67254ffff1b0e8e430c1d0f8b359f14c057770` |
 | [last-waltz](screens/last-waltz.png) | Snes9x | `26e261b4d6d1ecd8c02620b1c02dc5c9b2de3aa92ee8ca0b785a41c852695a88` |
 | [ferry-chest](screens/ferry-chest.png) | Snes9x | `7748db2b12f689a8bf882766b26842c1fa6bcc7d56158f4f3f7ef6fb4b554f17` |
 | [measure-cadence](screens/measure-cadence.png) | Snes9x | `740a92ff6cc0a4267cdc6c0f7c907570ac174cedefed5e6eb7292a3a5336fb0a` |
-| [picture-turntable](screens/picture-turntable.png) | Snes9x | `6436772bc2a80b2b528c10dc9ee2049611e2ea9b428d810d421c3673d5802101` |
-| [wharf-lantern](screens/wharf-lantern.png) | Snes9x | `39adf20d709db3fa498b2c6a5c182654609b9e6ea25a2fae205392d53d901ed2` |
-| [signal-flags](screens/signal-flags.png) | Snes9x | `fc09fd254973084caf879f8cbde6cfecd125228f3c94ba4e5f0766acac3a5a04` |
-| [gatehouse](screens/gatehouse.png) | Snes9x | `69dd83eecaa64962d197507da3afa42b94158ecc7cfb81ea41a3ccc63e997c75` |
+| [picture-turntable](screens/picture-turntable.png) | Snes9x | `fe6f0f7529e743257ac1d3d07b7ea6dc1c54f80b91834c7a5c17698c52511a38` |
+| [wharf-lantern](screens/wharf-lantern.png) | Snes9x | `7f4ba7aea14e59a138cfec221de5af53ec906fee22b2247cc7974dd7efeeb9d6` |
+| [signal-flags](screens/signal-flags.png) | Snes9x | `5a4852861a568f1b5fdb6f81f567b8a8ecc1415c6b709ed7fd717abb1bdf006c` |
+| [gatehouse](screens/gatehouse.png) | Snes9x | `a02413ff66e45864fb01115d411bedbc255511146ec90ab5be2f9877eb3e132c` |
 
 ```sh
 cli=tools/tokens4snes-cli/target/release/tokens4snes-cli

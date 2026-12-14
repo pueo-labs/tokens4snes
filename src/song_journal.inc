@@ -4,6 +4,7 @@
 .assert WORK+9+SONG_BYTES <= PLAYED, error, "journal overlaps live performance"
 .assert PLAYED+SONG_BYTES <= KEPT, error, "live performance overlaps kept take"
 OWNER_TAG=SONG_TAG
+OWNER_LOADED=STORED
 READ_ONLY=$66
 .include "creative_battery.inc"
 

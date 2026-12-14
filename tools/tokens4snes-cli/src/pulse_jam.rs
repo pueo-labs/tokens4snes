@@ -281,6 +281,15 @@ fn battery(core: &Path, rom: &[u8]) -> Result<(), String> {
     }
     let view = emu::crop_black(locked.frame.as_ref().ok_or("missing save warning")?);
     scene_tiles::verify_caption(&view, 25, "OTHER GAME SAVE")?;
+    for before in crate::turtle::pond_batteries() {
+        let mut pond = before.clone();
+        let locked = emu::drive_battery(core, rom, 270, take, &mut pond)?;
+        if pond != before {
+            return Err("Jam changed a pond journal".into());
+        }
+        let view = emu::crop_black(locked.frame.as_ref().ok_or("missing pond warning")?);
+        scene_tiles::verify_caption(&view, 25, "OTHER GAME SAVE")?;
+    }
     let mut phrase = [0; 16];
     phrase[7] = 1;
     phrase[10] = 2;

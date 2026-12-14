@@ -12,7 +12,7 @@ fallen willow. Stop wherever you like. There is no timer or required route.
 | Keep this visit | Press Start alone with a pencil note to copy it into the journal and rest. The next walk starts at the willow in the opposite season. |
 | Look under the log | Stop at the east end. After the call fades, press X. Away from the log or during the call, the bottom row says why the dive waits. Y switches between wide and close views. Hold Left or Right to drift in close view. |
 | Surface | B returns to the bank with the pencil note intact. A surfaces, then listens at the log. Pressing both chooses B. |
-| Read an old visit | Select shows the newest inked line. Press again for each older page. A returns to observing the pond. |
+| Read an old visit | Select opens page one, the newest visit. R or Select turns to an older page. L turns to a newer one. Both directions wrap after four pages. A returns to observing the pond. |
 
 Try the reed path to the log, take a note and rest. Come back along the
 clover path. The floating leaves and clover patch change with the turn of
@@ -101,7 +101,7 @@ number, and four location-and-route facts with inverse bytes. The cartridge
 invalidates the destination, fills it and writes its commit byte last.
 Opening the journal and booting the cartridge are read-only.
 
-If you see **OTHER GAME SAVE**, your pencil note stays on the bank and the season stays put. B lets the note go. Both editions refuse to write over a version 1 header from Postcard Harbor, Pulse Deck Jam or Afterimage Sessions on either page. This protection works in one direction. Give the pond its own battery file and keep a backup. See [save formats](save-format.md).
+If you see **OTHER GAME SAVE**, your pencil note stays on the bank and the season stays put. B lets the note go. Both editions refuse to write over a version 1 header from Postcard Harbor, Pulse Deck Jam or Afterimage Sessions on either page. Those three cartridges also recognize a pond journal. Give the pond its own battery file and keep a backup. See [save formats](save-format.md).
 
 [Game source](../examples/turtle/turtle.s) |
 [Journal writer and reader](../examples/turtle/journal.inc) |
@@ -170,14 +170,14 @@ pixels in a 12,800-byte area at $7E:C800, beyond the model cache.
 The fixture substitutes synthetic model parameters and shorter inputs so
 the same control, math and journal checks can run without a checkpoint.
 The authentic ROM SHA-256 is
-`1ea44377e74d614602ee4621bd1537c8062a5a69973588148af2c52b572c5c38`.
+`a1175ac152401ae7e071a201b53ca5076881d037e9745369812b02b44f6be133`.
 [Native thought and site validation](../examples/turtle/thought.inc) |
 [Cartridge and host comparison](../tools/tokens4snes-cli/src/turtle_live.rs)
 
 ## Replay evidence
 
 The 32 KiB ROM has SHA-256
-`e888a480f6a4f2a264247ba88d65dc1d4030fa7b593cdf66b968635ec5d3d9fb`.
+`9a38437ea877b970ef480af66299d113a879445a9c342fe4ce55f930b5d6858a`.
 A 555-frame controller replay walks the two trails, changes a route choice
 at the log, crosses out a note, sleeps and reads the previous visit. The
 checks compare the source artwork to the rendered banks, the walking and

@@ -4,13 +4,15 @@ For music, see [Pulse Deck Jam](#pulse-deck-jam) or [Afterimage Sessions](#after
 
 ## Pair a save with its game
 
-Postcard Harbor, Pulse Deck Jam and Afterimage Sessions all use 2,048-byte batteries. The same file size does not make them interchangeable. Keep a copy of the original before importing or moving a save.
+TURTLE, Postcard Harbor, Pulse Deck Jam and Afterimage Sessions all use 2,048-byte batteries. The same file size does not make them interchangeable. Keep a copy of the original before importing or moving a save.
 
 **OTHER GAME SAVE** means a cartridge recognized another game's journal and blocked writing. You can still play. Close the emulator, preserve the file and pair it with the correct cartridge. Give each game its own battery file.
 
-The [cartridge check](../src/creative_battery.inc) reads the two-byte marker and version at offsets 0 and 1,024. It recognizes the other two games' version 1 headers, even on a page with a damaged checksum. A cleared commit marker still permits the normal interrupted-write recovery. This check cannot identify unrelated formats or a file whose identifying bytes have been lost.
+The [cartridge check](../src/creative_battery.inc) reads the two-byte marker and version at offsets 0 and 1,024. It recognizes the three creative games' version 1 headers, even on a page with a damaged checksum. A cleared commit marker still permits the normal interrupted-write recovery. This check cannot identify unrelated formats or a file whose identifying bytes have been lost.
 
-Press the save button by itself. Use X for a postcard, Select for a reply or Up for a finished mix. Release the button before confirming a replacement.
+The pond uses two smaller slots at offsets 0 and 16. The other three cartridges protect the first slot by its version 1 marker. When only the second slot survives, they use [TURTLE's reader](../src/pond_slot.inc) to check the marker, observation IDs and five inverse bytes. Offset 16 also falls inside a postcard or song, so a valid page from the current game takes precedence over a match there. The check can miss a damaged second slot if the first marker is gone.
+
+Press the save button by itself. Use X for a postcard, Select for a reply, Up for a finished mix or Start for a pond visit. Release the button before confirming a replacement.
 
 ## Postcard Harbor on a computer
 

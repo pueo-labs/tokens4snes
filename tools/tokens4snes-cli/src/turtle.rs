@@ -341,6 +341,17 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
         "Super TURTLE {hash}. Both paths reached the same log, discarded observation stayed out of the journal, four-page journal recovered at each store. Willow dive, drift, both returns and Mode 1 arithmetic probe passed. Two-note calls: {evidence}"
     ))
 }
+// The first two native saves from the walk below. For the second visit,
+// interrupt the next write immediately after invalidating slot zero.
+pub(crate) fn pond_batteries() -> [Vec<u8>; 2] {
+    let mut first = vec![0xff; 2048];
+    first[..12].copy_from_slice(&[0x54, 1, 1, 1, 0, 0, 0, 254, 254, 255, 255, 255]);
+    let mut second = first.clone();
+    second[0] = 0;
+    second[16..28].copy_from_slice(&[0x54, 1, 2, 3, 1, 0, 0, 253, 252, 254, 255, 255]);
+    [first, second]
+}
+
 pub(crate) fn battery(core: &Path, rom: &[u8], trace: &[u8]) -> Result<(), String> {
     for (tag, offset) in [(0xa7, 0), (0xd5, 1024), (0xd6, 0)] {
         // Protect even a damaged journal if its committed header survived.
@@ -393,6 +404,13 @@ pub(crate) fn battery(core: &Path, rom: &[u8], trace: &[u8]) -> Result<(), Strin
         };
         let before = save.clone();
         let result = emu::drive_battery(core, rom, 115, walk, &mut save)?;
+        if day <= 2 {
+            let mut fixture = pond_batteries()[usize::from(day - 1)].clone();
+            fixture[0] = 0x54;
+            if save != fixture {
+                return Err(format!("pond exchange fixture differs from native day {day}"));
+            }
+        }
         let mut current = prior;
         current.rotate_right(1);
         current[0] = note;
@@ -424,6 +442,37 @@ pub(crate) fn battery(core: &Path, rom: &[u8], trace: &[u8]) -> Result<(), Strin
             }
         }
         prior = current;
+    }
+    // With five visits the four remaining notes are clover, willow,
+    // reeds and clover. Hold through a wrap and roll into both shoulders.
+    const L: u16 = 1 << 10;
+    const R: u16 = 1 << 11;
+    let browse = |f| match f {
+        30 => A,
+        38 | 100 => SELECT,
+        46..=56 | 92 => L,
+        57..=60 => L | R,
+        66 | 74 | 82 => R,
+        _ => 0,
+    };
+    for (end, index, label, text) in [
+        (43, 0, "PAGE ONE    L NEWER R OLDER", "CLOVER LINED THE LOW PATH"),
+        (63, 3, "PAGE FOUR   L NEWER R OLDER", "CLOVER LINED THE LOW PATH"),
+        (71, 0, "PAGE ONE    L NEWER R OLDER", "CLOVER LINED THE LOW PATH"),
+        (79, 1, "PAGE TWO    L NEWER R OLDER", "A WILLOW BRUSHED THE BANK"),
+        (87, 2, "PAGE THREE  L NEWER R OLDER", "WIND BENT THE REEDS"),
+        (97, 1, "PAGE TWO    L NEWER R OLDER", "A WILLOW BRUSHED THE BANK"),
+        (106, 2, "PAGE THREE  L NEWER R OLDER", "WIND BENT THE REEDS"),
+    ] {
+        let mut mounted = save.clone();
+        let run = emu::drive_battery(core, rom, end, browse, &mut mounted)?;
+        let w = run.wram_prefix(0x70)?;
+        if mounted != save || w[0x46] != 1 || w[0x6a] != index {
+            return Err(format!("journal navigation lost the draft or page at {end}"));
+        }
+        let view = emu::crop_black(run.frame.as_ref().ok_or("missing journal page")?);
+        scene_tiles::verify_caption(&view, 22, text)?;
+        scene_tiles::verify_caption(&view, 26, label)?;
     }
     let mut mount = save.clone();
     let discard = emu::drive_battery(
