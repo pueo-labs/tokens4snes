@@ -167,6 +167,8 @@ pub(super) fn probe(
     Ok(())
 }
 
+pub(crate) mod rules;
+
 #[cfg(test)]
 mod tests {
     use super::*;

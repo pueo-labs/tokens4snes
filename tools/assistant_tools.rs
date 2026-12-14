@@ -62,7 +62,7 @@ impl FromStr for Call {
 }
 
 impl Call {
-    fn validate(self) -> Result<(), String> {
+    pub(crate) fn validate(self) -> Result<(), String> {
         let detail = match self {
             Self::Multiply { a, b } if !(1..=99).contains(&a) || !(1..=99).contains(&b) => {
                 "multiply requires a and b in 1..=99"
