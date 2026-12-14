@@ -14,7 +14,7 @@ The stock model runs end to end at about 36,000 int8 weights per second (259,328
 
 | Use | Parameters | Time per token | Status |
 | --- | --- | --- | --- |
-| Interactive, stock shape | 260K | 7.21 s at position 1, 27.73 s at position 255 | T1/T2 parity, FastROM bus model, measured on the stock kernels |
+| Interactive, stock shape | 260K | 7.21 s at position 1, 27.75 s at position 255 | T1/T2 parity, FastROM bus model, measured on the stock kernels |
 | Radio or teletype pace | about 1M | about 10 to 30 s | estimate, no parity tier |
 | Ambient, answers while you play | about 3.5M int8 | about 35 s to 2 min | estimate, no parity tier |
 | Overnight | about 15M ternary | about 2.5 min | estimate, no parity tier |
