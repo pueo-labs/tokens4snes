@@ -43,7 +43,7 @@ No number in this spec comes from real hardware.
 | Live factor, receiver game (live / bus model) | 1.249 layers, 1.245 classifier; includes 1.030 refresh | [measured, derived] |
 | Stock token, bus model, pos 1 / 50 / 255 | 7.21 / 13.99 / 27.75 s | [measured] T1/T2 parity |
 | Stock token, live, pos 8 / pos 255 | about 10.2 s (0.098 tok/s) / 34.5 s (0.029 tok/s) | [derived from measured] |
-| Stock all-in cost per weight, position 1 | 154.9M / 259,968 = 596 bus clocks, about 745 live; about 843 live at position 8 | [derived] |
+| Stock all-in cost, position 1 | 154,856,598 / 260,608 = 594.2 bus clocks per dense MAC including attention, or 597.1 per projection weight over 259,328 weights | [derived from FastROM T1/T2 source anchor](../math.md#work-through-the-last-decision) |
 | Int8 useful MAC loop | 313 to 331 FastROM clocks per MAC | [measured] |
 | Ternary group-of-3 LUT loop | 19.3 FastROM clocks per weight by the cycle table; planning range 19 to 48 | [estimate] |
 | Table build | about 1,200 FastROM clocks per input element; tables live in the 8 KiB low WRAM mirror, which caps the matrix input width at about 256 to 384 | [estimate] |
@@ -55,7 +55,7 @@ No number in this spec comes from real hardware.
 
 **Planning rule [derived].** Active ternary weights evaluable in `L` live seconds = `L x 21,477,273 / k`:
 
-| Live time | Ternary, k = 104 (pes) | Ternary, k = 41 (opt) | Int8 stock path, k = 843 |
+| Live time | Ternary, k = 104 (pes) | Ternary, k = 41 (opt) | Int8 historical planning assumption, k = 843 (estimate, no parity tier) |
 | --- | ---: | ---: | ---: |
 | 1 field (16.6 ms), 25% share | 860 | 2,200 | 106 |
 | 0.5 s | 103k | 262k | 12.7k |
