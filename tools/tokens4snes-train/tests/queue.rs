@@ -1,4 +1,5 @@
 use std::fs::{self, OpenOptions};
+use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Command, Output};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -11,6 +12,123 @@ fn queue(cwd: &Path, dir: &Path, args: &[&str]) -> Output {
         .args(args)
         .output()
         .unwrap()
+}
+
+#[test]
+fn preflight_blocks_fifo_without_claiming_job_then_allows_retry() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "tokens4snes-queue-preflight-{}-{unique}",
+        std::process::id()
+    ));
+    let dir = root.join("queue");
+    fs::create_dir_all(root.join("data")).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let guarded = queue(
+        &root,
+        &dir,
+        &[
+            "add",
+            "--require-idle-server",
+            &addr,
+            "--",
+            "stats",
+            "--input",
+            "data",
+        ],
+    );
+    assert!(guarded.status.success(), "{:?}", guarded);
+    assert!(
+        queue(&root, &dir, &["add", "--", "stats", "--input", "data"])
+            .status
+            .success()
+    );
+    let listing = queue(&root, &dir, &["list"]);
+    assert!(listing.status.success());
+    let listing = String::from_utf8(listing.stdout).unwrap();
+    assert!(listing.starts_with("id\tstate\tadded_epoch\tresult\tcwd\targv\n"));
+    assert!(
+        listing
+            .lines()
+            .nth(1)
+            .unwrap()
+            .ends_with("\tstats\t--input\tdata")
+    );
+    assert!(!listing.contains(&addr));
+
+    let requirements = queue(&root, &dir, &["list", "--requirements"]);
+    assert!(requirements.status.success());
+    let requirements = String::from_utf8(requirements.stdout).unwrap();
+    assert_eq!(
+        requirements.trim_end(),
+        format!(
+            "id\tstate\tmin_ram_mib\tmin_commit_mib\tmin_vram_mib\tgpu\tserver_state\tendpoint\n\
+             1\tpending\t-\t-\t-\t-\trefused\t{addr}\n\
+             2\tpending\t-\t-\t-\t-\t-\t-"
+        )
+    );
+    assert!(!queue(&root, &dir, &["list", "--unknown"]).status.success());
+    let ledger = dir.join("queue.tsv");
+    let before = fs::read_to_string(&ledger).unwrap();
+    let blocked = queue(&root, &dir, &["run"]);
+    assert!(!blocked.status.success());
+    assert!(String::from_utf8_lossy(&blocked.stderr).contains("job 1 remains pending"));
+    assert_eq!(fs::read_to_string(&ledger).unwrap(), before);
+    assert!(
+        fs::read_to_string(dir.join("jobs/1.log"))
+            .unwrap()
+            .contains(&addr)
+    );
+    assert!(!dir.join("jobs/2.log").exists());
+    drop(listener);
+    let retry = queue(&root, &dir, &["run"]);
+    assert!(retry.status.success(), "{:?}", retry);
+    let ledger = fs::read_to_string(&ledger).unwrap();
+    assert!(ledger.find("done\t1\t").unwrap() < ledger.find("running\t2\t").unwrap());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+#[test]
+fn preflight_reads_platform_memory_and_checks_ram_and_commit_independently() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "tokens4snes-queue-memory-{}-{unique}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&root).unwrap();
+    for (flag, metric) in [
+        ("--min-ram-mib", "available RAM"),
+        ("--min-commit-mib", "commit headroom"),
+    ] {
+        let dir = root.join(flag);
+        let added = queue(
+            &root,
+            &dir,
+            &["add", flag, &u64::MAX.to_string(), "--", "stats"],
+        );
+        assert!(added.status.success(), "{added:?}");
+        let blocked = queue(&root, &dir, &["run"]);
+        assert!(!blocked.status.success(), "{blocked:?}");
+        let log = fs::read_to_string(dir.join("jobs/1.log")).unwrap();
+        assert!(
+            log.contains(&format!("preflight blocked: {metric} ")),
+            "{log}"
+        );
+        assert!(
+            !fs::read_to_string(dir.join("queue.tsv"))
+                .unwrap()
+                .contains("running\t")
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

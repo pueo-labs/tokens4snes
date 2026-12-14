@@ -19,6 +19,7 @@ mod judge;
 mod model;
 mod planner;
 mod queue;
+mod runs;
 mod teach;
 mod tok;
 mod train;
@@ -353,6 +354,8 @@ fn dispatch(args: &[String]) -> Result<String, String> {
         Some("corpus") => corpus::build(args),
         Some("stats") => corpus::stats(args),
         Some("train") => train::run(args),
+        Some("runs") => runs::run(&args[1..]),
+        Some("model-card") => runs::model_card(&args[1..]),
         Some("teach") => teach::run(args),
         Some("specs") => teach::specs(args),
         Some("teach-export") => teach::export(args),

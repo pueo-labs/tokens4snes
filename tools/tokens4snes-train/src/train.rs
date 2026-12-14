@@ -19,6 +19,7 @@
 //! alone, which is what it trains.
 
 mod objective;
+mod replay;
 
 use crate::assist::TurnTarget;
 use crate::ckpt::{Checkpoint, Shape, TRAINABLE_FAMILIES, sha256_hex};
@@ -519,6 +520,10 @@ fn train_numbers(args: &[String]) -> Result<TrainNumbers, String> {
 }
 
 pub fn run(args: &[String]) -> Result<String, String> {
+    train_with_vocab(args, || Ok(crate::corpus::tokenizer(args)?.vocab))
+}
+
+fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec<u8>>, String>) -> Result<String, String> {
     let replies = replies_requested(args)?;
     let prompt_weight = objective::prompt_weight(args, replies)?;
     let numbers = train_numbers(args)?;
@@ -546,29 +551,35 @@ pub fn run(args: &[String]) -> Result<String, String> {
     if !(2..=shape.context).contains(&config.seq) {
         return Err(format!("--seq must be 2 to {} (the model context)", shape.context));
     }
-    let line = config.line();
+    let mut line = config.line();
     let run_dir = PathBuf::from(flag(args, "--run").ok_or("missing --run directory")?);
     std::fs::create_dir_all(&run_dir).map_err(|e| e.to_string())?;
     let _run_lock = lock_run(&run_dir)?;
     let state_path = run_dir.join("state.t4s");
-    let tok = crate::corpus::tokenizer(args)?;
-    let train = Split::read_with_manifest(&config.corpus, "train", &manifest)?;
+    let vocab = &load_vocab()?;
+    let mut train = Split::read_with_manifest(&config.corpus, "train", &manifest)?;
     let dev_split = Split::read_with_manifest(&config.corpus, "dev", &manifest)?;
+    let primary_docs = train.starts.len();
+    let replay_rows = replay::append(args, &config, &template, &mut train, &dev_split, &mut line)?;
     let train_w = windows(&train, config.seq, usize::MAX)?;
     let dev_w = windows(&dev_split, config.seq, config.eval_docs)?;
     if train_w.is_empty() || dev_w.is_empty() {
         return Err("empty corpus split".into());
     }
-    let per_epoch = train_w.len() / config.batch;
-    if per_epoch == 0 {
-        return Err("batch larger than the training windows".into());
-    }
+    let primary_windows = train_w.partition_point(|w| (w.0 as usize) < primary_docs);
+    let mut sampler = replay::Sampler::new(primary_windows, train_w.len(), config.batch, replay_rows, config.seed)?;
     // Per target token: scored or not. Without --loss-on replies every target counts.
-    let scored_mask = TrainMask::new(&train, &tok.vocab, &config);
-    let dev_mask: Option<Vec<bool>> = config.replies.then(|| split_mask(&dev_split, &tok.vocab));
+    let scored_mask = TrainMask::new(&train, vocab, &config);
+    let dev_mask: Option<Vec<bool>> = config.replies.then(|| split_mask(&dev_split, vocab));
     let backend = flag(args, "--backend").unwrap_or(crate::default_backend().into());
     let dev = device(&backend)?;
-    let mut state = if state_path.exists() {
+    let config_path = run_dir.join("config.txt");
+    if config_path.try_exists().map_err(|e| e.to_string())?
+        && fs::read_to_string(&config_path).map_err(|e| e.to_string())?.trim_end() != line
+    {
+        return Err("run directory belongs to a different configuration".into());
+    }
+    let mut state = if state_path.try_exists().map_err(|e| e.to_string())? {
         let state = load_state(&state_path, &line, &shape)?;
         if state.step > 0 && (state.step == config.steps || state.step.checked_rem(config.eval_every) == Some(0)) {
             let checkpoint = run_dir.join(checkpoint_name(state.step));
@@ -581,6 +592,11 @@ pub fn run(args: &[String]) -> Result<String, String> {
         }
         state
     } else {
+        for name in ["run.json", "log.tsv"] {
+            if run_dir.join(name).try_exists().map_err(|e| e.to_string())? {
+                return Err(format!("found {name} without resumable state, use a fresh run directory"));
+            }
+        }
         let params = match config.init.as_str() {
             "scratch" => init_scratch(&shape, config.seed),
             _ => template.families(),
@@ -589,6 +605,10 @@ pub fn run(args: &[String]) -> Result<String, String> {
         std::fs::write(run_dir.join("config.txt"), format!("{line}\n")).map_err(|e| e.to_string())?;
         State { step: 0, params, m: zeros.clone(), v: zeros }
     };
+    if state.step == config.steps {
+        crate::runs::confirm_complete(&run_dir)?;
+        return Ok(format!("{line}\ncompleted and verified at update {}", state.step));
+    }
     let log_path = run_dir.join("log.tsv");
     if !log_path.exists() {
         std::fs::write(&log_path, format!("{}\n", log_header(config.replies))).map_err(|e| e.to_string())?;
@@ -598,19 +618,10 @@ pub fn run(args: &[String]) -> Result<String, String> {
     let mut m = upload(&state.m, &inner_dev);
     let mut v = upload(&state.v, &inner_dev);
     let rope = Rope::new(config.seq, &shape, &dev);
-    // The window order for each epoch is a seeded shuffle, so a resumed run
-    // sees the same batches as an uninterrupted one.
-    let order_for = |epoch: usize| {
-        let mut order: Vec<u32> = (0..train_w.len() as u32).collect();
-        let mut rng = Rng(config.seed.wrapping_mul(0x9e37_79b9) ^ (epoch as u64 + 1));
-        for i in (1..order.len()).rev() {
-            order.swap(i, rng.below(i + 1));
-        }
-        order
-    };
-    let mut epoch = state.step / per_epoch;
-    let mut order = order_for(epoch);
-    let (mut acc_loss, mut acc_steps, mut seen) = (0.0, 0usize, 0usize);
+    let (mut acc_loss, mut acc_steps, mut seen) = (0.0, 0usize, 0u64);
+    if replay_rows != 0 {
+        seen = sampler.transitions_before(state.step, &train_w)?;
+    }
     let mut clock = Instant::now();
     let mut window_tokens = 0usize;
     let mut summary = String::new();
@@ -625,12 +636,8 @@ pub fn run(args: &[String]) -> Result<String, String> {
             return Ok(format!("paused after update {}; state saved", state.step));
         }
         let step = state.step;
-        if step / per_epoch != epoch {
-            epoch = step / per_epoch;
-            order = order_for(epoch);
-        }
-        let at = (step % per_epoch) * config.batch;
-        let rows: Vec<Vec<usize>> = order[at..at + config.batch]
+        let indices = sampler.indices(step);
+        let rows: Vec<Vec<usize>> = indices
             .iter()
             .map(|&w| {
                 let (d, s, l) = train_w[w as usize];
@@ -647,13 +654,13 @@ pub fn run(args: &[String]) -> Result<String, String> {
             Some(TrainMask::Legacy(mask)) => {
                 // Target p + 1 of a window starting at s is token s + p + 1 of its document.
                 let flags: Vec<&[bool]> =
-                    order[at..at + config.batch].iter().map(|&w| window_flags(mask, &train, train_w[w as usize])).collect();
+                    indices.iter().map(|&w| window_flags(mask, &train, train_w[w as usize])).collect();
                 let replies = flags.iter().map(|f| f.iter().filter(|&&x| x).count()).sum::<usize>().max(1);
                 let refs: Vec<(&[usize], &[bool])> = rows.iter().map(Vec::as_slice).zip(flags).collect();
                 crate::batch_masked(&refs, 1.0 / replies as f32, &dev)
             }
             Some(TrainMask::PromptWeighted(mask, weight)) => {
-                let flags = order[at..at + config.batch].iter().map(|&w| window_flags(mask, &train, train_w[w as usize]));
+                let flags = indices.iter().map(|&w| window_flags(mask, &train, train_w[w as usize]));
                 let refs: Vec<_> = rows.iter().map(Vec::as_slice).zip(flags).collect();
                 objective::weighted_batch(&refs, *weight, &dev).map_err(|e| format!("update {}: {e}", step + 1))?
             }
@@ -689,7 +696,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
         state.step += 1;
         acc_loss += loss_value;
         acc_steps += 1;
-        seen += scored;
+        seen = seen.checked_add(scored as u64).ok_or("training transition count overflow")?;
         window_tokens += scored;
         if state.step % config.eval_every == 0 || state.step == config.steps {
             let (all, replies) = evaluate(
@@ -698,7 +705,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 &dev_split,
                 &dev_w,
                 dev_mask.as_deref(),
-                &tok.vocab,
+                vocab,
                 config.batch,
                 config.seq,
                 &dev,
@@ -741,6 +748,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
             clock = Instant::now();
         }
     }
+    crate::runs::finish(&run_dir, &backend, &manifest)?;
     let mut out = format!("{line}\n{} train windows, {} dev windows\n", train_w.len(), dev_w.len());
     writeln!(out, "last: {summary}").unwrap();
     Ok(out)
@@ -826,10 +834,10 @@ fn window_limits(args: &[String], default_docs: usize) -> Result<(usize, usize),
 mod tests {
     use super::*;
 
-    struct TempRun(PathBuf);
+    pub(super) struct TempRun(pub(super) PathBuf);
 
     impl TempRun {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let unique = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
