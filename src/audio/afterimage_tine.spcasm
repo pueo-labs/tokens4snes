@@ -1,0 +1,12 @@
+; Reuse the electric piano at lower gain, left of the original.
+mov $f2,#$40
+mov $f3,#$30
+mov $f2,#$41
+mov $f3,#$0e
+mov $f2,#$44
+mov $f3,#$03
+mov $f2,#$45
+mov $f3,#$bf
+mov $f2,#$46
+mov $f3,#$12
+ret

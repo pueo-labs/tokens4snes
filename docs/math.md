@@ -1045,6 +1045,15 @@ room cut. These checks measure emulator output, not listening preference.
 
 Afterimage Sessions uploads 6,000 bytes at ARAM `$0200`. The clock, DSP
 setup and step player take one page each. The directory starts at `$0500`.
+The four directory entries end at `$050F`. The fifth voice uses source 3
+again with gains 48 left and 14 right. Its setup occupies part of
+`$0510..$054F`. The arranger at `$0550..$05CF` uses the 16-step verse
+and 32-step return rhythms at `$05D0..$05FF`. It keeps the lead bit, replaces
+the low three attack bits in bars 3 to 6 and 9 to 14, and suppresses the
+first eight kick slots on the return. On an open lead step at least three
+steps in, it can retrigger the earlier piano pitch three steps later. Bars
+7 and 16 leave that voice alone. No delay buffer is allocated.
+
 Six pages at `$0600..$0BFF` hold two trigger masks and two pitch words per
 step. The kick, bass, brush and piano take 64, 104, 42 and 172 BRR blocks
 at `$0C00`, leaving two bytes of padding. Only the piano loops. Its last

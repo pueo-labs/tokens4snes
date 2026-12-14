@@ -189,11 +189,9 @@ Image 40 adds Jam. Tap Down, Y and Up to play low, middle and high. Rest for a b
 
 ## Afterimage Sessions
 
-Image 24. A sixteen-bar downtempo set over a pixel river. Decide whether the kick comes back with the hook at bar nine or two bars later.
+Image 24. A plays Early Return. B holds the kick for two more bars. Y plays [Glass Ferry](audio/glass-ferry.wav). Hold L for keys, R for rhythm or both for bass. Release both to hear the full mix. Start replays the take. X stops.
 
-**Controls:** A plays the early return. B plays the late return. The screen names the take, EARLY RETURN or LATE RETURN, beside THE RIVER ROOM. Start replays the current take. Before a take is chosen, Start shows PRESS A OR B FIRST. X stops.
-
-**Try this:** play both takes and compare the return. Restart one in the middle.
+**Try this** Press Select to start at the break with the take hidden. Listen for the kick under the high melody. When the question appears, choose A for early or B for late. Start repeats the question. Select after the reveal gives you another round. Light three lamps in a row to win. [Listening guide](afterimage-sessions.md)
 
 **Battery** none. **Waits** none. The cartridge is silent until the first press.
 

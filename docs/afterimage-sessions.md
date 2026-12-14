@@ -1,12 +1,32 @@
 # Afterimage Sessions
 
-The River Room plays an original sixteen-bar downtempo set on a stock 32 KiB LoROM. Press **A** to hear the kick return on bar nine. Press **B** to leave it out for two more bars. Listen for the exposed electric piano in bar seven, the brush pickup and the bass answering the higher melody as the bridge lights come back. The desk names the chosen take, EARLY RETURN or LATE RETURN, beside the room title. **Start** replays the current take from the opening. Before a take is chosen, Start shows PRESS A OR B FIRST. **X** stops playback and returns to the take selector.
+Sit by the river and put on [Glass Ferry](audio/glass-ferry.wav). The first electric piano note leans right. Listen for a quieter answer from the left just before the next high note. The boat crosses the window in half-bar steps.
 
-![The River Room at dusk, with the bar lamps and The Return on the listening desk](screens/afterimage-sessions.png)
+![Glass Ferry crossing the river during the return](screens/glass-ferry.png)
 
-[Hear the early return](audio/afterimage-return.wav) or [hear the late return](audio/afterimage-late.wav). Both stereo cuts begin in the same break. About two seconds in, listen for the low drum underneath the piano. On the late take, it waits another two bars.
+## Three takes, one room
+
+| Button | Take | What to listen for |
+| --- | --- | --- |
+| A | [Early Return](audio/afterimage-return.wav) | After the exposed keys and two brush sweeps, a low kick comes in on bar nine. |
+| B | [Late Return](audio/afterimage-late.wav) | The same melody and bass come back alone with the brushes. The kick waits until bar eleven. |
+| Y | [Glass Ferry](audio/glass-ferry.wav) | A second piano finds gaps in the melody. A new bass figure alternates over two bars. The kick waits two beats on the return. |
+
+The A and B recordings are excerpts from the same point in the break. Glass Ferry plays all sixteen bars. Start replays a take. X stops and clears the desk. Start before choosing a record shows PRESS A B OR Y.
+
+Try holding L on Glass Ferry for the two pianos. As the river lights come back, add R to hear just the bass. Now let go of L to hear the rhythm section, then release R for the whole room. The shoulders filter new attacks on the next sixteenth. Notes already ringing can finish. The five lamps show kick, bass, brush, lead and answer.
+
+## Can you hear the return?
+
+Select starts a blind round at bar eight. Listen for the first low drum under the high piano. Once the question appears, press A for early or B for late. Start repeats the same question from the break. If the bass fools you, hold R to take the piano out.
+
+The room hides the take name and replaces the trigger lamps with three score lights. Each right answer lights one. A miss clears the streak and reveals the take. Press Select after the reveal for the next round. Three in a row wins. Select after a win starts fresh. X leaves the quiz. The choice comes from the timing of the Select press, so the same input trace repeats the same game.
+
+![Three lights after correctly recognizing a late return](screens/afterimage-quiz.png)
 
 ## Build and replay
+
+Image 24 is a 32 KiB LoROM with no battery or model. The 65816 uploads 6,000 bytes. The SPC700 plays the 100 BPM swing clock and arranges Glass Ferry from the same four original samples. It reuses the electric piano on a fifth voice, copying the pitch from three sixteenths earlier when the lead leaves space. The [memory map and timing bounds](math.md) describe the tables.
 
 ```sh
 cargo build --release --manifest-path tools/tokens4snes-cli/Cargo.toml
@@ -16,8 +36,6 @@ cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
 "$cli" afterimage-check --core /usr/lib/libretro/mesen-s_libretro.so
 ```
 
-The 65816 uploads a 6,000-byte sound image at startup, reads the controller and draws the river room. The SPC700 plays a swung 100 BPM groove with a soft kick, round bass, brushed percussion and an electric piano. Its four patches and score are unique to the room. Compare the [straight 120 BPM Pulse Deck groove](audio/pulse-deck.wav). Both takes use the same pitches and attacks except for eight omitted kick hits. The display reads the actual trigger mask and step returned by the audio CPU. The original Mode 1 scene, score and synthesized BRR kit are built from repository sources. The board uses no battery or expansion chip.
+Use fresh output paths for `--capture room.png --wav early.wav --late-wav late.wav --glass-capture glass.png --glass-wav glass.wav --quiz-capture win.png`. The [original room view](screens/afterimage-sessions.png) shows the early take.
 
-The replay checks both full 256-step trigger logs and the onset time of every step, verifies the ending settles, and compares the stereo waveforms before, during and after the changed return. The transport check also stops a take, chooses the other one and restarts it from the controller. At each checkpoint it compares the chapter strip and the take name with the original lettering pixel for pixel, and it checks the hint after Start at the selector. Snes9x and Mesen-S both ran ROM SHA-256 `6a245d7605bae7da22028127ca6c82d405534fd5fc0b268099a00a9d888178f0`. Add `--capture build/room.png --wav build/return.wav --late-wav build/late.wav` to record the listening desk and two 600-field stereo excerpts.
-
-This edition is the authored musical control for the proposed producer. The next comparison needs a rules arranger and a model making bounded edits to the same score, with the same kit, motif and transition deadline. [Afterimage Sessions issue](https://github.com/pueo-labs/tokens4snes/issues/52) · [Native arranger research](native-agent-research.md)
+Both cores replay ROM SHA-256 `55d6ab13556a82f38ee4a63f3ba4ee4622e575270bf1c9422e5e488d86e40ce5`. The check compares all three 256-step attack logs, swing timing, stereo placement, endings, both shoulder orders, ferry position and the quiz display. The two control scores differ by eight kick hits. A scripted player checks the actual drum attacks before guessing. Human recognition and listening preference remain open in [issue #52](https://github.com/pueo-labs/tokens4snes/issues/52).

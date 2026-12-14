@@ -115,6 +115,9 @@ const SNES9X: &[Scene] = &[
             ("--capture", "afterimage-sessions.png"),
             ("--wav", "afterimage-return.wav"),
             ("--late-wav", "afterimage-late.wav"),
+            ("--glass-capture", "glass-ferry.png"),
+            ("--glass-wav", "glass-ferry.wav"),
+            ("--quiz-capture", "afterimage-quiz.png"),
         ],
     ),
     (

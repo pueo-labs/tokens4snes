@@ -50,7 +50,7 @@ Open `build/midnight.sfc` or `build/good-measure.sfc` in any SNES emulator. To a
 | The Last Waltz and Moon Post | Choose a passenger for the ball, or deliver three parcels and unlock a [midnight tap dance](docs/audio/moon-post.wav). | None | [Board the ferry](docs/playtest.md#the-last-waltz) |
 | Comet Dispatch, Ferry Chest, Notice Board, Turtle, Intermission Club, Ferry Post | Orbital routing, a museum case, a village mystery, a pond walk, a comedy club and a harbor voyage. | Optional live lines | [Catalog](docs/games.md) |
 | Night Bus | Ride three electronic tracks and [play the drop](docs/audio/salt-air-break.wav). [House](docs/audio/salt-air.wav) · [Drum and bass](docs/audio/slipstream.wav) · [Swing](docs/audio/blue-hour.wav) | None | [Ride the bus](docs/night-bus.md) |
-| Pulse Deck, Afterimage Sessions | A six-voice call and response game and a sixteen-bar listening room. | None | [Pulse Deck](docs/pulse-deck.md) · [Afterimage](docs/afterimage-sessions.md) |
+| Pulse Deck, Afterimage Sessions | A six-voice call and response game, a blind listening quiz and [Glass Ferry](docs/audio/glass-ferry.wav). | None | [Pulse Deck](docs/pulse-deck.md) · [Afterimage](docs/afterimage-sessions.md) |
 | Voice Workshop, Signal Voice | Type a phrase and hear it, with a portrait that follows the sound CPU. | Duration model | [Voice](docs/voice-and-portrait.md) |
 | Story terminal, Action Desk | The model as an instrument: decoding controls, a cache inspector and legal-action scoring. | `stories260K` | [Verification](docs/verification.md#playable-terminal-decoding-settings) |
 

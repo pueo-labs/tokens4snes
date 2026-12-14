@@ -61,4 +61,4 @@ The [speaking portrait research](voice-and-portrait.md) measures recorded speech
 
 **[Night Bus](night-bus.md)** plays three original sixteen-bar electronic tracks. Cut the drums or roll the snare with the shoulder buttons. Tap Up or Down to cue a one-bar cut or snare build. Build with `"$cli" build --target night-bus`.
 
-**Afterimage Sessions** plays a sixteen-bar downtempo set overlooking a pixel-art river. Choose whether the kick comes back with the hook or waits two more bars. [Play the cartridge and hear the return](afterimage-sessions.md)
+**Afterimage Sessions** plays a sixteen-bar downtempo set overlooking a pixel-art river. Guess when the kick comes back, then take apart Glass Ferry with the shoulder buttons. [Play the cartridge and hear the return](afterimage-sessions.md)

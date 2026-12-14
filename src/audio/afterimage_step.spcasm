@@ -1,4 +1,9 @@
 mov a,$01
+cmp a,#$03
+bne original
+call $0550
+bra play
+original:
 cmp a,#$02
 beq hold
 mov a,$0600+x
@@ -8,6 +13,28 @@ clrp
 mov a,$0700+x
 play:
 mov $09,a
+; L isolates keys, R isolates the rhythm section, both leave the bass.
+mov a,$f6
+and a,#$30
+beq full
+cmp a,#$30
+beq bass
+cmp a,#$20
+beq piano
+mov a,$09
+and a,#$07
+bra filtered
+bass:
+mov a,$09
+and a,#$02
+bra filtered
+piano:
+mov a,$09
+and a,#$18
+filtered:
+mov $09,a
+full:
+mov a,$09
 and a,#$02
 beq keys
 mov a,$0800+x

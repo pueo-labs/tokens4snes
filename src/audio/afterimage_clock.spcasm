@@ -1,7 +1,9 @@
-; A command selects the kick-led return (1), the held return (2), or stop (0).
+org $0200
+; A command selects the kick-led return (1), the held return (2), Glass Ferry (3), or stop (0).
 ; The DSP only receives a pattern when the SPC timer says its step is due.
 clrp
 call $0300
+call $0510
 mov $01,#$00
 mov $fa,#$96
 mov $f1,#$01
@@ -17,16 +19,23 @@ cmp a,$00
 beq timer
 mov $00,a
 mov a,$f5
-cmp a,#$03
+cmp a,#$06
 bcc valid
 bra ack
 valid:
-mov $01,a
 mov $03,#$00
+; Blind takes 4 and 5 enter the same two scores at bar eight.
+cmp a,#$04
+bcc normal
+mov $03,#$70
+setc
+sbc a,#$03
+normal:
+mov $01,a
 mov $06,#$01
 mov $04,#$00
 mov $f2,#$5c
-mov $f3,#$0f
+mov $f3,#$1f
 mov $f5,#$fe
 ack:
 mov a,$00
@@ -70,7 +79,7 @@ mov $04,#$01
 bra poll
 finish:
 mov $f2,#$5c
-mov $f3,#$0f
+mov $f3,#$1f
 mov $01,#$00
 mov $f5,#$ff
-bra poll
+jmp poll

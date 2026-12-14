@@ -50,16 +50,43 @@ pub(super) const CAPTIONS: [&str; 8] = [
     "THE RETURN",
     "LAST LIGHTS",
     "TAKE COMPLETE",
-    "PRESS A OR B FIRST",
+    "PRESS A B OR Y",
 ];
 /// The take strip names the brief that is playing or just finished.
-pub(super) const TAKES: [&str; 3] = ["", "EARLY RETURN", "LATE RETURN"];
+pub(super) const TAKES: [&str; 4] = ["", "EARLY RETURN", "LATE RETURN", "GLASS FERRY"];
+pub(super) const MIX: [&str; 4] = ["FULL MIX", "RHYTHM", "PIANO", "BASS"];
 
 /// One indexed 128 by 8 caption strip, as the cartridge draws it.
+pub(super) const QUIZ: [&str; 6] = [
+    "BLIND TAKE",
+    "LISTEN FOR KICK",
+    "A EARLY OR B LATE",
+    "RIGHT SELECT NEXT",
+    "MISS SELECT RETRY",
+    "THREE IN A ROW",
+];
+
 pub(super) fn strip(caption: &str) -> Vec<u8> {
     let mut line = vec![2; 256 * 8];
     text(&mut line, 1, 1, caption, 1, 9);
     line
+}
+
+pub(super) fn ferry_pixel(phase: usize, x: usize, y: usize) -> Option<u8> {
+    if x == 157 || x == 158 {
+        return None;
+    }
+    let dx = x.checked_sub(72 + 4 * phase)?;
+    match (dx, y) {
+        (12, 0) => Some(9),
+        (11..=13, 1) | (6..=16, 2) => Some(1),
+        (7 | 9 | 11 | 14 | 15, 3) => Some(9),
+        (6..=16, 3) | (3..=19, 4) => Some(2),
+        (4..=18, 5) => Some(11),
+        (5..=17, 6) => Some(1),
+        (0..=3, 6) | (8..=9 | 13..=15, 7) => Some(14),
+        _ => None,
+    }
 }
 
 pub(super) fn build() -> (Vec<u8>, usize) {
@@ -136,12 +163,28 @@ pub(super) fn build() -> (Vec<u8>, usize) {
     text(
         &mut scene,
         15,
-        193,
-        "A KICK RETURNS   B HOLD THE KICK",
+        189,
+        "A EARLY   B LATE   Y GLASS FERRY",
         1,
         9,
     );
-    text(&mut scene, 15, 207, "START REPLAY     X STOP", 1, 14);
+    text(&mut scene, 20, 177, "HEAR", 1, 7);
+    text(
+        &mut scene,
+        15,
+        200,
+        "HOLD L KEYS   R BEAT   BOTH BASS",
+        1,
+        14,
+    );
+    text(
+        &mut scene,
+        15,
+        211,
+        "SELECT QUIZ   START REPLAY   X STOP",
+        1,
+        9,
+    );
     let mut tiles = Vec::new();
     let mut ids = BTreeMap::new();
     let mut map = vec![0; 2048];
@@ -156,7 +199,7 @@ pub(super) fn build() -> (Vec<u8>, usize) {
         payload.extend((r | g << 5 | b << 10).to_le_bytes());
     }
     payload.extend(map);
-    for caption in CAPTIONS.iter().chain(&TAKES) {
+    for caption in CAPTIONS.iter().chain(&TAKES).chain(&MIX).chain(&QUIZ) {
         let line = strip(caption);
         for x in 0..16 {
             payload.extend(
@@ -165,7 +208,7 @@ pub(super) fn build() -> (Vec<u8>, usize) {
             );
         }
     }
-    for color in [4, 8] {
+    for color in [4, 8, 2] {
         payload.extend(
             scene_tiles::tile_id(
                 &mut ids,
@@ -182,6 +225,24 @@ pub(super) fn build() -> (Vec<u8>, usize) {
             )
             .to_le_bytes(),
         );
+    }
+    // The ferry passes behind the window frame. Restore the exact original
+    // river on stop. Each of 32 half-bars advances the boat by four pixels.
+    for phase in 0..32 {
+        let mut row = scene[96 * 256..104 * 256].to_vec();
+        for y in 0..8 {
+            for x in 72..240 {
+                if let Some(ink) = ferry_pixel(phase, x, y) {
+                    row[y * 256 + x] = ink;
+                }
+            }
+        }
+        for x in 9..30 {
+            payload.extend(
+                scene_tiles::tile_id(&mut ids, &mut tiles, |u, v| row[256 * v + u], x, 0)
+                    .to_le_bytes(),
+            );
+        }
     }
     let n = tiles.len();
     payload.extend(tiles);

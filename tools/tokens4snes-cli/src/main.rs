@@ -680,6 +680,7 @@ VERBS:
   build     --target night-bus [--out <file.sfc>] [--force] [--dry-run]
   night-bus-check --core <libretro.so> [--out-dir <dir>]
   afterimage-check --core <libretro.so> [--capture <room.png>] [--wav <take.wav>] [--late-wav <late.wav>]
+                   [--glass-capture <glass.png>] [--glass-wav <full.wav>] [--quiz-capture <win.png>]
   build     --target pulse-deck [--echo | --jam] [--out <file.sfc>] [--force] [--dry-run]
   pulse-check --core <libretro.so> [--echo | --jam] [--capture <deck.png>] [--wav <performance.wav>]
   build     --target scene-composer [--out <file.sfc>] [--force] [--dry-run]

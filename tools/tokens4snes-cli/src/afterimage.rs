@@ -1,4 +1,4 @@
-//! A complete sixteen-bar set. Audio timing and both return briefs run on the SPC.
+//! Three sixteen-bar takes. The SPC keeps time and arranges the piano response.
 use crate::{emu, flag_path, pulse, rombuild, scene_tiles, sfc, sound};
 use std::path::Path;
 #[path = "afterimage_art.rs"]
@@ -135,6 +135,31 @@ fn image(repo: &Path) -> Result<Vec<u8>, String> {
         }
         bank[at..at + code.len()].copy_from_slice(&code);
     }
+    // Use the unused tail of the sample directory page. Four sources
+    // end at $050f. Keep both original mask and pitch pages intact.
+    for (at, end, src) in [
+        (
+            0x310,
+            0x350,
+            include_str!("../../../src/audio/afterimage_tine.spcasm"),
+        ),
+        (
+            0x350,
+            0x3d0,
+            include_str!("../../../src/audio/afterimage_glass.spcasm"),
+        ),
+    ] {
+        let code = sound::assemble(src)?;
+        if code.len() > end - at {
+            return Err(format!("Glass Ferry at {at:x} needs {} bytes", code.len()));
+        }
+        bank[at..at + code.len()].copy_from_slice(&code);
+    }
+    // Kick, bass and brush bits. A two-bar bass response follows the break.
+    bank[0x3d0..0x400].copy_from_slice(&[
+        1, 0, 6, 0, 4, 1, 0, 2, 1, 0, 4, 2, 4, 0, 3, 4, 1, 0, 2, 4, 4, 0, 3, 0, 1, 0, 6, 0, 4, 1,
+        2, 4, 1, 2, 0, 4, 4, 1, 2, 0, 1, 0, 4, 2, 4, 0, 3, 5,
+    ]);
     for step in 0..256 {
         let (mask, bass, piano) = score(step, false);
         for (page, value) in [
@@ -181,6 +206,224 @@ fn caption_at(view: &emu::RgbImage, row: usize, col: usize, caption: &str) -> bo
                 .all(|(&v, c)| v.abs_diff((c * 255 / 31) as u8) <= 6)
         })
     })
+}
+
+// Independent transcription of the three Glass Ferry rhythm cells.
+fn glass(step: usize) -> u8 {
+    let mut notes = score(step, false).0;
+    let bar = step / 16;
+    let t = step % 16;
+    let part = |kick: &[usize], bass: &[usize], brush: &[usize]| {
+        u8::from(kick.contains(&t))
+            | u8::from(bass.contains(&t)) << 1
+            | u8::from(brush.contains(&t)) << 2
+    };
+    let rhythm = match bar {
+        2..=5 => part(&[0, 5, 8, 14], &[2, 7, 11, 14], &[2, 4, 10, 12, 15]),
+        8 | 10 | 12 => part(&[0, 6, 8, 13], &[2, 6, 10, 14], &[3, 4, 10, 12, 15]),
+        9 | 11 | 13 => part(&[0, 5, 8, 14, 15], &[1, 6, 11, 14], &[3, 4, 10, 12, 15]),
+        _ => notes & 7,
+    };
+    notes = (notes & 8) | rhythm;
+    if (128..136).contains(&step) {
+        notes &= !1;
+    }
+    if step >= 3 && bar != 6 && bar != 15 && notes & 8 == 0 && score(step - 3, false).0 & 8 != 0 {
+        notes |= 16;
+    }
+    notes
+}
+
+fn check_desk(core: &Path, rom: &[u8]) -> Result<(), String> {
+    const L: u16 = 1 << 10;
+    const R: u16 = 1 << 11;
+    let pad = |f| match f {
+        65..=68 => 2,
+        395..=434 => L,
+        435..=475 | 517..=557 => L | R,
+        476..=516 => R,
+        558..=598 => L,
+        664 => 8,
+        709 => 1 << 9,
+        _ => 0,
+    };
+    emu::drive_pad_checkpoints(
+        core,
+        rom,
+        pad,
+        &[380, 430, 472, 511, 553, 595, 649, 690, 725],
+        0x1400,
+        |run| {
+            let f = run.frames;
+            let view = emu::crop_black(run.frame.as_ref().ok_or("no desk frame")?);
+            let w = &run.wram;
+            let mix = match f {
+                430 | 595 => 2,
+                472 | 553 => 3,
+                511 => 1,
+                _ => 0,
+            };
+            if w[0x40] != mix * 16 || !caption_at(&view, 22, 8, art::MIX[mix as usize]) {
+                return Err(format!("wrong mix at {f}"));
+            }
+            if f == 725 {
+                return if w[0x34] == 0
+                    && w[0x38] == 0xfe
+                    && caption_at(&view, 15, 14, art::TAKES[0])
+                {
+                    Ok(())
+                } else {
+                    Err("Glass Ferry failed to stop".into())
+                };
+            }
+            let step = usize::from(w[0x36]);
+            if w[0x34] != 3 || !caption_at(&view, 15, 14, art::TAKES[3]) || (f == 690 && step > 4) {
+                return Err(format!("Glass Ferry transport at {f}"));
+            }
+            for i in step.saturating_sub(2)..=step {
+                let expected = glass(i) & [31, 7, 24, 2][mix as usize];
+                if w[0x1001 + 2 * i] != expected {
+                    return Err(format!(
+                        "solo {mix} step {i}: expected {expected} at {f}, got {}",
+                        w[0x1001 + 2 * i]
+                    ));
+                }
+            }
+            let light = view.rgb[96 * 256 + 84 + 4 * (step / 8)];
+            if light[0] < 220 || light[1] < 190 {
+                return Err(format!(
+                    "missing ferry lamp at step {step} field {f}: {light:?}"
+                ));
+            }
+            Ok(())
+        },
+    )
+}
+
+// Inspect the committed audio masks before supplying a scripted guess.
+// Include guesses held across the opening, simultaneous guesses, a replay,
+// a miss that breaks a streak and a fresh round after winning.
+fn check_quiz(core: &Path, rom: &[u8], capture: Option<&Path>) -> Result<(), String> {
+    use std::cell::Cell;
+    let answer = Cell::new(0u16);
+    const A: u16 = 256;
+    const B: u16 = 1;
+    const FIRST: u32 = 65;
+    const ROUND: u32 = 225;
+    let pad = |f: u32| {
+        if f < FIRST {
+            return 0;
+        }
+        let n = (f - FIRST) / ROUND;
+        match (n, (f - FIRST) % ROUND) {
+            (6, 0) => 8,
+            (6, 30) => 4,
+            (6, 100) => 8,
+            (6, 175) => 1 << 9,
+            (6, _) => 0,
+            (_, 0) => 4,
+            (_, 80..=172) => A,
+            (_, 177) => A | B,
+            (1, 194) => answer.get() ^ (A | B),
+            (_, 194) => answer.get(),
+            _ => 0,
+        }
+    };
+    let mut fields = Vec::new();
+    for i in 0..6 {
+        for delta in [60, 186, 211] {
+            fields.push(FIRST + i * ROUND + delta);
+        }
+    }
+    fields.extend([18, 90, 150, 190].map(|delta| FIRST + 6 * ROUND + delta));
+    let mut seen = 0;
+    let mut hidden = None;
+    let mut replay = 0;
+    emu::drive_pad_checkpoints(core, rom, pad, &fields, 0x1400, |r| {
+        let n = ((r.frames - FIRST) / ROUND) as usize;
+        let delta = (r.frames - FIRST) % ROUND;
+        let w = &r.wram;
+        let view = emu::crop_black(r.frame.as_ref().ok_or("no quiz screen")?);
+        let quiz = w[0x46];
+        let streak = w[0x48];
+        let take = w[0x34] as usize;
+        let valid = match delta {
+            60 => quiz == 1 && w[0x1000] == 112 && caption_at(&view, 20, 8, art::QUIZ[1]),
+            186 => {
+                if !(1..=2).contains(&take) || w[0x3c] < 18 {
+                    return Err("missing quiz return".into());
+                }
+                for i in 0..18 {
+                    if w[0x1000 + 2 * i..0x1002 + 2 * i]
+                        != [(112 + i) as u8, score(112 + i, take == 2).0]
+                    {
+                        return Err(format!("quiz take {take} step {i}"));
+                    }
+                }
+                // Only the three score lamps can differ before the guess.
+                let mut pixels = view.rgb.clone();
+                for (i, x) in [12, 15, 18].into_iter().enumerate() {
+                    let start = 131 * 256 + x * 8 + 3;
+                    let lit = pixels[start][0] > 150;
+                    if lit != (i < usize::from(streak)) {
+                        return Err("wrong quiz score lamps".into());
+                    }
+                    for y in 130..134 {
+                        pixels[y * 256 + x * 8 + 1..y * 256 + x * 8 + 7].fill([0; 3]);
+                    }
+                }
+                if let Some(first) = &hidden {
+                    if first != &pixels {
+                        return Err("blind desk changed before the guess".into());
+                    }
+                } else {
+                    hidden = Some(pixels);
+                }
+                seen |= take;
+                answer.set(if w[0x1021] & 1 != 0 { A } else { B });
+                quiz == 1
+                    && caption_at(&view, 15, 14, art::QUIZ[0])
+                    && caption_at(&view, 20, 8, art::QUIZ[2])
+            }
+            211 => {
+                let score = [1, 0, 1, 2, 3, 1][n];
+                let label = if n == 1 {
+                    4
+                } else if score == 3 {
+                    5
+                } else {
+                    3
+                };
+                if n == 4
+                    && let Some(path) = capture
+                {
+                    scene_tiles::publish_capture(&view, path)?;
+                }
+                quiz == if n == 1 { 3 } else { 2 }
+                    && streak == score
+                    && caption_at(&view, 20, 8, art::QUIZ[label])
+                    && caption_at(&view, 15, 14, art::TAKES[take])
+            }
+            18 => quiz == 0 && streak == 0 && w[0x36] < 4,
+            90 => {
+                replay = take;
+                quiz == 1 && (118..=120).contains(&w[0x36])
+            }
+            150 => quiz == 1 && take == replay && (116..=119).contains(&w[0x36]),
+            _ => quiz == 0 && take == 0 && w[0x38] == 0xfe,
+        };
+        if !valid {
+            return Err(format!(
+                "quiz round {n} field {delta}: {:?}",
+                &w[0x34..0x4a]
+            ));
+        }
+        Ok(())
+    })?;
+    if seen != 3 {
+        return Err("missing blind take".into());
+    }
+    Ok(())
 }
 
 fn check_transport(core: &Path, rom: &[u8]) -> Result<(), String> {
@@ -232,7 +475,7 @@ fn check_transport(core: &Path, rom: &[u8]) -> Result<(), String> {
         }
         Ok(())
     })?;
-    // Start at the selector has nothing to replay; it explains A and B.
+    // Start at the selector names all three take buttons.
     let start = |f| if (40..=42).contains(&f) { 1 << 3 } else { 0 };
     emu::drive_pad_checkpoints(core, rom, start, &[52], 0x40, |run| {
         let view = emu::crop_black(run.frame.as_ref().ok_or("missing selector screen")?);
@@ -264,6 +507,8 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
     }
     let core = flag_path(args, "--core").ok_or("afterimage-check needs --core")?;
     check_transport(&core, &rom)?;
+    check_desk(&core, &rom)?;
+    check_quiz(&core, &rom, flag_path(args, "--quiz-capture").as_deref())?;
     let pad = |held, f| {
         if (65..=67).contains(&f) {
             if held { 1 } else { 1 << 8 }
@@ -303,9 +548,19 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
             }
         }
     }
-    for held in [false, true] {
-        let (run, end) = emu::drive_audio_window(&core, &rom, 2320, 120, |f| pad(held, f), &[])?;
-        if end.samples[end.ends[100]..]
+    for take in 1..=3 {
+        let (run, mut end) = if take == 3 {
+            emu::drive_audio_song(
+                &core,
+                &rom,
+                2440,
+                |f| if (65..=67).contains(&f) { 2 } else { 0 },
+                &[1660],
+            )?
+        } else {
+            emu::drive_audio_window(&core, &rom, 2320, 120, |f| pad(take == 2, f), &[])?
+        };
+        if end.samples[end.ends[end.ends.len() - 20]..]
             .iter()
             .any(|p| p.iter().any(|&v| v.unsigned_abs() > 3))
         {
@@ -313,7 +568,7 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
         }
         if run.wram.get(0x38) != Some(&0xff) || run.wram.get(0x3c..0x3e) != Some(&[0, 1][..]) {
             return Err(format!(
-                "incomplete take {held}, state {:?}, frame {:?}",
+                "incomplete take {take}, state {:?}, frame {:?}",
                 run.wram.get(0x32..0x3e),
                 run.frames
             ));
@@ -326,7 +581,7 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
             .collect();
         let span = fields[255].wrapping_sub(fields[0]);
         if span != 2297 {
-            return Err(format!("take {held} tempo drift: {span} fields"));
+            return Err(format!("take {take} tempo drift: {span} fields"));
         }
         for (i, pair) in fields.windows(2).enumerate() {
             // Timer 0 counts every 128 SPC cycles. Use the pinned NTSC
@@ -336,18 +591,59 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
             let elapsed = u64::from(pair[0].wrapping_sub(fields[0]));
             if (elapsed * field).abs_diff(ticks * 150 * 128 * 328125) > field {
                 return Err(format!(
-                    "take {held} step {i} phase drift: {elapsed} fields"
+                    "take {take} step {i} phase drift: {elapsed} fields"
                 ));
             }
             let gap = pair[1].wrapping_sub(pair[0]);
             let expected = if i % 2 == 0 { 10..=11 } else { 7..=8 };
             if !expected.contains(&gap) {
-                return Err(format!("take {held} step {i} swing gap {gap} fields"));
+                return Err(format!("take {take} step {i} swing gap {gap} fields"));
             }
         }
         for i in 0..256 {
-            if run.wram[0x1000 + 2 * i..0x1002 + 2 * i] != [i as u8, score(i, held).0] {
-                return Err(format!("take {held} score mismatch at step {i}"));
+            if run.wram[0x1000 + 2 * i..0x1002 + 2 * i]
+                != [
+                    i as u8,
+                    if take == 3 {
+                        glass(i)
+                    } else {
+                        score(i, take == 2).0
+                    },
+                ]
+            {
+                return Err(format!("take {take} score mismatch at step {i}"));
+            }
+        }
+        if take == 3 {
+            if end
+                .samples
+                .iter()
+                .flatten()
+                .any(|v| v.unsigned_abs() >= 32000)
+            {
+                return Err("Glass Ferry exceeds mix margin".into());
+            }
+            // The exposed first note is on the right. The first unoccupied
+            // answer (step six) crosses left before the next lead attack.
+            for (lo, hi, side) in [(67, 74, 1), (120, 125, 0)] {
+                let window = &end.samples[end.ends[lo]..end.ends[hi]];
+                let level = |ch: usize| {
+                    window
+                        .iter()
+                        .map(|p| u64::from(p[ch].unsigned_abs()))
+                        .sum::<u64>()
+                };
+                if level(side) < 100 * window.len() as u64 || 2 * level(side) <= 3 * level(1 - side)
+                {
+                    return Err(format!("missing Glass Ferry stereo answer at {lo}"));
+                }
+            }
+            if let Some(path) = flag_path(args, "--glass-capture") {
+                scene_tiles::publish_capture(&emu::crop_black(&end.views[0].1), &path)?;
+            }
+            if let Some(path) = flag_path(args, "--glass-wav") {
+                end.samples.drain(..end.ends[60]);
+                sound::publish_wav(&end, &path)?;
             }
         }
     }
@@ -392,7 +688,7 @@ pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, S
         sound::publish_wav(&a, &path)?;
     }
     Ok(format!(
-        "Afterimage Sessions {hash}: two complete 256-step takes, {returning} changed stereo pairs on the return, quiet ending."
+        "Afterimage Sessions {hash}: three complete 256-step takes, {returning} changed stereo pairs on the return, quiet ending."
     ))
 }
 

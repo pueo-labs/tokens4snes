@@ -12,6 +12,11 @@ MASK=$38
 FRAME=$3a
 COUNT=$3c
 HINT=$3e
+MIX=$40
+OFFSET=$42
+QUIZ=$46
+STREAK=$48
+EDGE=$4a
 TRACE=$1000
 ONSETS=$1200
 .proc reset
@@ -28,7 +33,7 @@ ONSETS=$1200
     plb
     lda #0
     tcd
-    ldx #HINT
+    ldx #EDGE
 @clear:
     stz a:0,x
     dex
@@ -90,6 +95,7 @@ ONSETS=$1200
     stx a:$4305
     sta a:$420b
     jsr draw
+    jsr draw_mix
     lda #$0f
     sta INIDISP
     lda #1
@@ -98,11 +104,96 @@ ONSETS=$1200
     jsr pad_edge
     .a16
     inc a:FRAME
+    pha
+    lda a:LAST_PAD
+    and #$0030
+    sep #$20
+    .a8
+    sta a:$2142
+    cmp a:MIX
+    beq @unchanged
+    sta a:MIX
+    jsr draw_mix
+@unchanged:
+    rep #$20
+    .a16
+    pla
+    sta a:EDGE
+    bit #$0040
+    beq @mode
+    stz a:QUIZ
+    stz a:STREAK
+    lda #0
+    jmp @send
+@mode:
+    lda a:QUIZ
+    cmp #1
+    beq @hidden
+    lda a:EDGE
+    bit #$2000
+    beq @listen
+    lda a:STREAK
+    cmp #3
+    bcc @round
+    stz a:STREAK
+@round:
+    lda #1
+    sta a:QUIZ
+    ; Vary the take with press timing. No battery or random hardware.
+    lda a:FRAME
+    lsr
+    lsr
+    lsr
+    eor a:FRAME
+    and #1
+    inc
+    jmp @send
+@hidden:
+    lda a:EDGE
+    bit #$1000
+    beq @guess
+    lda a:BRIEF
+    jmp @send
+@guess:
+    lda a:COUNT
+    cmp #18
+    bcs @open
+    jmp @sample
+@open:
+    lda a:EDGE
+    and #$8080
+    cmp #$0080
+    beq @early
+    cmp #$8000
+    beq @late
+    jmp @sample
+@early:
+    lda #1
+    bra @judge
+@late:
+    lda #2
+@judge:
+    cmp a:BRIEF
+    bne @miss
+    inc a:STREAK
+    lda #2
+    bra @result
+@miss:
+    stz a:STREAK
+    lda #3
+@result:
+    sta a:QUIZ
+    sep #$20
+    .a8
+    jsr draw
+    jmp @frame
+@listen:
+    .a16
     bit #$1000
     beq @choose
     lda a:BRIEF
     bne @send
-    ; Start at the selector has no take to replay yet. Say so.
+    ; Explain the three take buttons at the selector.
     lda #1
     sta a:HINT
     sep #$20
@@ -117,15 +208,27 @@ ONSETS=$1200
     bra @send
 @other:
     bit #$8000
-    beq @stop
+    beq @glass
     lda #2
     bra @send
-@stop:
-    bit #$0040
+@glass:
+    bit #$4000
     beq @sample
-    lda #0
+    lda #3
 @send:
     sta a:BRIEF
+    lda a:QUIZ
+    cmp #1
+    beq @seek
+    stz a:QUIZ
+    stz a:STREAK
+    lda a:BRIEF
+    bra @command
+@seek:
+    lda a:BRIEF
+    clc
+    adc #3
+@command:
     stz a:COUNT
     stz a:HINT
     sep #$20
@@ -137,20 +240,20 @@ ONSETS=$1200
     lda #$fe
     sta a:MASK
     jsr draw
-    bra @frame
+    jmp @frame
 @sample:
     sep #$20
     .a8
     lda a:$2140
     cmp a:EPOCH
-    bne @frame
+    bne @quiet
     lda a:$2141
     cmp #$fe
     bcs @state
     tax
     lda a:$2142
     cmp a:$2142
-    bne @frame
+    bne @quiet
     cmp a:STEP
     bne @changed
     lda a:MASK
@@ -200,6 +303,27 @@ ONSETS=$1200
 .proc draw
     rep #$20
     .a16
+    lda a:QUIZ
+    beq @normal
+    cmp #1
+    bne @reveal
+    lda a:COUNT
+    cmp #18
+    lda #17
+    adc #0
+    bra @label
+@reveal:
+    lda a:STREAK
+    cmp #3
+    bcc @score
+    lda #21
+    bra @label
+@score:
+    lda a:QUIZ
+    clc
+    adc #17
+    bra @label
+@normal:
     lda a:MASK
     and #$ff
     cmp #$fe
@@ -270,33 +394,57 @@ ONSETS=$1200
     iny
     cpy #16
     bne @bar
-    lda #16*32+11
+    lda #16*32+9
     sta VMADD
     ldx #0
 @stem:
+    lda a:QUIZ
+    beq @voice
+    cpx #0
+    beq @blank
+    cpx #8
+    beq @blank
+    txa
+    lsr
+    dec
+    cmp a:STREAK
+    bcs @off
+    bra @bright
+@voice:
     lda a:MASK
     and #$ff
     cmp #$fe
     bcs @off
     and a:bits,x
     beq @off
+@bright:
     lda a:lamp+2
+    bra @put
+@blank:
+    lda a:lamp+4
     bra @put
 @off:
     lda a:lamp
 @put:
     sta VMDATAL
-    lda a:lamp
+    lda a:lamp+4
     sta VMDATAL
     sta VMDATAL
     inx
     inx
-    cpx #8
+    cpx #10
     bne @stem
-    ; Name the chosen take beside the room title.
+    ; Conceal the answer until a single fresh guess.
+    lda a:QUIZ
+    cmp #1
+    bne @show
+    lda #16
+    bra @title
+@show:
     lda a:BRIEF
     clc
     adc #8
+@title:
     asl
     asl
     asl
@@ -314,11 +462,76 @@ ONSETS=$1200
     iny
     cpy #16
     bne @take
+    ; The audio step moves the ferry. Leave it docked after the last note.
+    lda #12*32+9
+    sta VMADD
+    lda a:BRIEF
+    cmp #3
+    bne @river
+    lda a:MASK
+    cmp #$fe
+    beq @river
+    lda a:STEP
+    lsr
+    lsr
+    lsr
+    ; Half-bar number times 42 bytes per strip.
+    asl
+    sta a:OFFSET
+    asl
+    asl
+    sta a:OFFSET+2
+    asl
+    asl
+    clc
+    adc a:OFFSET+2
+    adc a:OFFSET
+    tax
+    ldy #21
+@boat:
+    lda a:river,x
+    sta VMDATAL
+    inx
+    inx
+    dey
+    bne @boat
+    bra @return
+@river:
+    ldx #0
+@water:
+    lda a:backdrop+2*(12*32+9),x
+    sta VMDATAL
+    inx
+    inx
+    cpx #42
+    bne @water
+@return:
     sep #$20
     .a8
     rts
 .endproc
-bits: .word 1,2,4,8
+.proc draw_mix
+    .a8
+    rep #$20
+    .a16
+    lda #22*32+8
+    sta VMADD
+    lda a:MIX
+    asl
+    tax
+    ldy #16
+@text:
+    lda a:labels+12*32,x
+    sta VMDATAL
+    inx
+    inx
+    dey
+    bne @text
+    sep #$20
+    .a8
+    rts
+.endproc
+bits: .word 1,2,4,8,16
 chapters: .byte 1,1,2,2,2,2,3,3,4,4,4,4,5,5,5,5
 .include "pad_map.inc"
 .include "station_audio.inc"
@@ -326,8 +539,9 @@ rti_stub: rti
 .byte "AFTERIMAGE-ART",0
 palette: .res 32
 backdrop: .res 2048
-labels: .res 11*32
-lamp: .res 4
+labels: .res 22*32
+lamp: .res 6
+river: .res 32*42
 tiles: .res TILE_BYTES
 .assert tiles + TILE_BYTES <= $ffc0, lderror, "afterimage assets cross header"
 .segment "HEADER"
