@@ -1,6 +1,6 @@
 # Console assistant: a general, agentic language model
 
-> **Status.** Work in progress from December 2026. The first stock-shape students are trained on the host. One early checkpoint of the first run was replayed on both emulators; the models scored below have not been replayed yet. Larger shapes are trained on the host only. **Speed figures:** a stock-shape student runs on the stock kernels, so its speed is the stock speed with the stock parity tier. Every figure for a larger shape is a cost-model estimate with no parity tier.
+> **Status, December 2026.** Six fine-tuned stock-shape students match the integer reference in two short T1/T2 replays per cartridge mapping on both emulators. All six still miss the development tool prompts. The larger models have host results only. [Compare checkpoints and replays](#prompt-weight-experiment).
 
 ## What this model is
 
@@ -139,6 +139,39 @@ The 3.5M residual-only change isolates one large source of error. The others var
 All four scored zero of six on tool calls. The second 3.5M seed also clipped 52 residual lanes during free generation. The first seed serves as a zero-clamp control for the [host residual guard](../math.md#candidate-int8-study-v1). Keep model quality, arithmetic agreement and native parity as separate gates. Development probes have already influenced the experiment design.
 
 The 1.1M checkpoint SHA-256 is `9495292f1b2e64ed09dd6e2565db873f8182e51d15611495d959dfb4dfecb070`. The 3.5M digest is `cb0a8d18360cef3e6cdebe30da019916a9d5aab6de693269bc8870d6e227a948`. Use the manifest above and the [playbook](training-playbook.md) with `--eval-docs 16 --offset-docs 0` to repeat the calibration. This short CPU diagnostic ran during a separate CUDA pilot. It provides no throughput evidence.
+
+### Prompt weight experiment
+
+Should the student predict some of the user request as well as the reply? For each parent and seed, vary the prompt weight and hold the remaining training settings fixed. Weight zero trains on replies only.
+
+Each of the 18 CUDA runs completed 1,135 updates with batch 256, sequence 256, initial learning rate 0.0005 and prompt loss weight 0, 0.1 or 0.3. Tool results stay masked. Seed 1 saw 50,436,399 training IDs per run and seed 2 saw 50,434,797. These are repeated samples. The stock-shape parent was the published checkpoint. The larger parents came from the three-shard [pretraining pilot](https://github.com/pueo-labs/tokens4snes/issues/134). Differences across shapes include the parent data and arithmetic.
+
+Score the final checkpoint of every run. The full development split contains 639 conversations, 55,644 reply targets and 86,679 reply bytes. It includes the 16 calibration documents. Use the corrected [assistant export](https://github.com/pueo-labs/tokens4snes/issues/134), manifest `c471296885cb8cdf721e1630ddb3d8d2ea33fafb2bb1caec47641a7d436ba3cb`. Use legacy 11/11/11 for stock, single rounding 8/8/9 for 1.1M and single rounding 6/6/9 for 3.5M. The separate 26-case lexical screen allows 120 generated IDs and 256 positions. Lower reply bits per byte (BPB) is better. A lexical pass can still be a poor answer.
+
+| Parameters | Prompt weight | Integer BPB, seed 1 / 2 | Integer passes of 26, seed 1 / 2 | Float passes of 26, seed 1 / 2 |
+| ---: | ---: | ---: | ---: | ---: |
+| 260,032 | 0 | 1.77988 / 1.78328 | 1 / 0 | 1 / 3 |
+| 260,032 | 0.1 | 1.78925 / 1.79339 | 2 / 0 | 0 / 0 |
+| 260,032 | 0.3 | 1.80133 / 1.80295 | 1 / 1 | 2 / 1 |
+| 1,105,536 | 0 | 1.36792 / 1.36812 | 5 / 2 | 3 / 3 |
+| 1,105,536 | 0.1 | 1.36986 / 1.36996 | 5 / 6 | 4 / 4 |
+| 1,105,536 | 0.3 | 1.37490 / 1.37540 | 2 / 5 | 3 / 3 |
+| 3,513,088 | 0 | 1.14091 / 1.13942 | 6 / 6 | 4 / 6 |
+| 3,513,088 | 0.1 | 1.14151 / 1.13779 | 4 / 8 | 5 / 6 |
+| 3,513,088 | 0.3 | 1.14161 / 1.14089 | 7 / 6 | 4 / 5 |
+
+Zero prompt weight minimized integer reply BPB for five of six shape and seed pairs. Keep it as a control. The 3.5M model with weight 0.1 passed 8 of 26 probes on seed 2 and 4 of 26 on seed 1. Its best run had 2 of 5 answer hits and 6 of 15 chat hits. Every run missed all six tool prompts in both float and integer generation. Repeating the same prompts across seeds does not create new independent cases. No model passed a release gate.
+
+**Stock cartridge checks.** Each of the six 260,032-parameter checkpoints ran two replays on both SlowROM and FastROM in Snes9x and Mesen-S. All 48 runs matched the integer reference at T1/T2 for the generated IDs, layer receipts, cache and final logits. The emulators agreed on the frame count for each board and replay.
+
+| T1/T2 matched, four output IDs | SlowROM frames | FastROM frames |
+| --- | ---: | ---: |
+| BOS only, four processed positions | 2,464 to 2,476 | 2,056 to 2,065 |
+| Greeting, 11 input IDs and 14 processed positions | 9,860 to 9,902 | 8,208 to 8,243 |
+
+For intuition, divide the BOS frame count by 60 and then by four. That gives about 10.3 seconds per output ID on SlowROM and 8.6 on FastROM for this T1/T2 matched short emulator run, including startup. The greeting takes about 137 seconds total on FastROM under the same approximation. The prompt consumes most positions. Its four output IDs reached only `Bot:` or `Bot: I`. The host chose the stop. These replays establish short-prefix agreement. They do not time a steady stream, a complete useful answer or a physical console. The two larger models have host scores only.
+
+[All checkpoint digests and fine-tuning receipts](https://github.com/pueo-labs/tokens4snes/issues/142) · [Development tools and controls](https://github.com/pueo-labs/tokens4snes/issues/138) · [Reproduction commands](training-playbook.md)
 
 ### Earlier runs
 
