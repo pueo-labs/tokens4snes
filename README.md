@@ -43,6 +43,8 @@ Open `build/midnight.sfc` or `build/good-measure.sfc` in a SNES emulator. For th
 
 **Chat is a separate local build.** With the [verified chat checkpoint and tokenizer](docs/models/chat-v1.md#build-and-play) in `models/`, run `"$cli" build --target chat`. Open `build/chat-v1.sfc` and press Y, then Start. The cartridge generates the reply itself. Checkpoints are outside Git and the chat builder has no story fallback.
 
+For [Quick mode](docs/models/chat-v1.md#quick-mode), add `--quick` and open `build/chat-quick.sfc`. Start reuses six fixed prompt positions. Press R, Y, then X to calculate SIX TIMES NINE directly on the SNES. X also searches 64 reference cards. Both paths fit beside the same model in 512 KiB.
+
 `"$cli" playtest-kit` builds the [playtest lineup](docs/playtest.md) into `build/playtest/`. Use `"$cli" playtest-check` to verify the copied kit. For a kit without external checkpoints, add `--authored-only` to both commands.
 
 ## Games

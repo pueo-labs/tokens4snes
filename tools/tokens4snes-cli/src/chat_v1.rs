@@ -23,7 +23,9 @@ fn options(args: &[String]) -> Result<BTreeMap<&str, &str>, String> {
     let mode = match args.first().map(String::as_str) {
         Some(mode @ ("build" | "chat-check" | "chat-eval" | "quick-check")) => mode,
         _ => {
-            return Err("expected build --target chat, chat-check, chat-eval or quick-check".into());
+            return Err(
+                "expected build --target chat, chat-check, chat-eval or quick-check".into(),
+            );
         }
     };
     let mut opts = BTreeMap::new();
@@ -32,6 +34,7 @@ fn options(args: &[String]) -> Result<BTreeMap<&str, &str>, String> {
         let value = match flag {
             "--slowrom" | "--json" => "",
             "--quick" if mode != "quick-check" => "",
+            "--prefix-miss" if mode == "chat-check" => "",
             "--force" if mode == "build" => "",
             "--show" if mode == "chat-eval" => "",
             "--probes" | "--core" if mode == "chat-eval" => value(&mut args, flag)?,
@@ -56,6 +59,14 @@ fn options(args: &[String]) -> Result<BTreeMap<&str, &str>, String> {
         .is_some_and(|out| Path::new(out).extension().and_then(|s| s.to_str()) != Some("sfc"))
     {
         return Err("chat output must end in .sfc".into());
+    }
+    if opts.contains_key("--prefix-miss") && !opts.contains_key("--quick") {
+        return Err("--prefix-miss requires chat-check --quick".into());
+    }
+    if (mode == "quick-check" || opts.contains_key("--quick"))
+        && positions(opts.get("--count").copied())? < 40
+    {
+        return Err("quick mode requires 40 to 256 total positions for the full keyboard".into());
     }
     Ok(opts)
 }
@@ -103,9 +114,6 @@ pub(crate) fn verify_image(
     let receipt = convert::convert_candidate(&model, &tokenizer, tables, digest)?;
     let fast = !opts.contains_key("--slowrom");
     let quick = opts.contains_key("--quick") || args[0] == "quick-check";
-    if quick && count < 40 {
-        return Err("quick mode requires 40 to 256 total positions for the full keyboard".into());
-    }
     let rom = projection::chat_image(repo, tables, fast, count, quick)?;
     sfc::preflight(&rom)?;
     Ok((rom, model, receipt.model_sha256, count))
@@ -229,6 +237,12 @@ mod tests {
             &["chat-check", "--out", "file.sfc"],
             &["chat-check", "--force"],
             &["chat-check", "--show"],
+            &["chat-check", "--prefix-miss"],
+            &["chat-eval", "--quick", "--prefix-miss"],
+            &["build", "--quick", "--prefix-miss"],
+            &["build", "--quick", "--count", "39"],
+            &["quick-check", "--count", "18"],
+            &["quick-check", "--quick"],
             &["chat-eval", "--core"],
             &["chat-eval", "--request", "hey"],
             &["chat-eval", "--probes"],
@@ -245,6 +259,8 @@ mod tests {
             "screen.png",
         ]);
         assert!(options(&check).is_ok());
+        assert!(options(&args(&["chat-check", "--quick", "--prefix-miss"])).is_ok());
+        assert!(options(&args(&["quick-check", "--count", "40"])).is_ok());
         assert!(options(&args(&["chat-eval", "--core", "core.dll"])).is_ok());
         assert!(options(&args(&["chat-eval", "--show", "--probes", "my.tsv"])).is_ok());
     }

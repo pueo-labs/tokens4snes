@@ -127,6 +127,16 @@ impl Answer {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn recorded_division(frame: &emu::EmuFrame) -> Result<(), String> {
+    let answer = Answer {
+        kind: 1,
+        text: "3 R 1".into(),
+        ..Answer::default()
+    };
+    answer.picture(frame, "SEVEN DIVIDED BY TWO")
+}
+
 fn replay(
     core: &Path,
     rom: &[u8],
@@ -207,8 +217,33 @@ fn examples<'a>(
     Ok(rows)
 }
 
+fn shortcuts(core: &Path, rom: &[u8], deck: &[cards::Card<'_>]) -> Result<(), String> {
+    let (l, r, y, x) = (1 << 10, 1 << 11, 1 << 1, 1 << 9);
+    let keys = [l, y, x, l | r, r, r, y, x, r, y, x];
+    let fields = [44, 56, 104, 140];
+    emu::drive_pad_checkpoints(
+        core,
+        rom,
+        |f| key_at(&keys, f),
+        &fields,
+        0x531,
+        |run| {
+            let (draft, result) = match run.frames {
+                44 | 140 => ("MARS", Answer::resolve(deck, "MARS")),
+                56 => ("", Answer::default()),
+                104 => ("SIX TIMES NINE", Answer::resolve(deck, "SIX TIMES NINE")),
+                _ => return Err("unexpected starter checkpoint".into()),
+            };
+            result.proof(run.wram_prefix(0x531)?, draft)?;
+            result.picture(run.frame.as_ref().ok_or("missing starter screen")?, draft)
+        },
+    )?;
+    Ok(())
+}
+
 pub(super) fn synthetic(rom: &[u8], core: &Path) -> Result<String, String> {
     let deck = cards::cards()?;
+    shortcuts(core, rom, &deck)?;
     for request in [
         "NINETY NINE TIMES NINETY NINE",
         "SEVEN DIVIDED BY TWO",
@@ -222,7 +257,7 @@ pub(super) fn synthetic(rom: &[u8], core: &Path) -> Result<String, String> {
         replay(core, rom, request, &Answer::resolve(&deck, request), None)?;
     }
     Ok(format!(
-        "T0 quick tools: 8 controller results, pixels and edits matched. ROM {}",
+        "T0 quick tools: starters, clear, 8 controller results, pixels and edits matched. ROM {}",
         sfc::sha256_hex(rom)
     ))
 }
@@ -263,6 +298,7 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         verify(&request, &Answer::resolve(&deck, &request))?;
         return Ok(out);
     }
+    shortcuts(&core, &rom, &deck)?;
     let mut stats = Vec::new();
     for (raw, search) in [(ARITHMETIC, false), (LOOKUP, true)] {
         let rows = examples(raw, &deck, search)?;

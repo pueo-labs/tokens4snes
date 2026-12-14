@@ -16,7 +16,7 @@ pub(super) const LABELS: [&str; 7] = [
     "REFERENCE CARD 00",
     "NO UNIQUE MATCH",
     "TRY SIX TIMES NINE OR MARS",
-    "B ERASE     SELECT SPACE",
+    "L AND R TOGETHER CLEAR TEXT",
 ];
 
 pub(super) struct Card<'a> {

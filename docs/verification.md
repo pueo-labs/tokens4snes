@@ -453,6 +453,8 @@ The [recording inventory](audio-sha256.txt) covers every published WAV under `do
 
 The README shows three games and one [chat transcript](models/chat-v1.md#controller-replays). The [story transcript](#story-terminal-transcript) remains a separate reference. Mesen-S supplies the two watch logs and Notice Board at frame 48. Snes9x supplies the remaining CI routes, including the audio-only Glass Echo replay. The CLI removes overscan and writes native 256 by 224 RGB. The cores expand five-bit colors differently, so use the indicated core for byte comparisons. Each stage checks the ROM digest from the replay as well as the published file bytes. The CI routes need no external model. Both transcripts use local checkpoints. CI checks their pixels against the recorded text and context meter.
 
+The [Quick calculator screen](models/chat-v1.md#quick-mode) uses local chat weights. Run `quick-check --core "$core" --request "SEVEN DIVIDED BY TWO" --capture division.png` with Snes9x. CI also checks the saved draft, labels and division result against font pixels without a checkpoint.
+
 The terminal gallery ROM uses the source-only fixture to reproduce [the editor](#playable-terminal-decoding-settings) before inference. It checks the FOG starter and all four decoding modes, capturing field 59. A second run captures [Rune](rune.md) at field 120 and checks his poses against prompt progress. Postcard Harbor captures his caption view at field 24. The stock-model reply checks still require the pinned files. Voice Workshop also runs in the separate pronunciation and listening checks.
 
 | Capture | Core | Cartridge SHA256 |
@@ -461,6 +463,7 @@ The terminal gallery ROM uses the source-only fixture to reproduce [the editor](
 | [cape-orion-ja](screens/cape-orion-ja.png) | Mesen-S | `0adc85a698c49fbe501242d6a75dcb2265a3d4fa658ee0267c99d999e4b7226c` |
 | [notices](screens/notices.png) | Mesen-S | `0ed17bd38a6063113b6b975004673395c948c5465bf83634cffb62af951a7a88` |
 | [terminal-reply](screens/terminal-reply.png) | Snes9x (local checkpoint) | `ac96375d340f446579ebac4141791a0280a5c5bcaac10c4be8aabfa60e3530e9` |
+| [chat-quick](screens/chat-quick.png) | Snes9x (local checkpoint) | `e5e28cf5b8978f06686e5ec260fc26a2f96648bc17d27ed6e25fa83fa2e7d60c` |
 | [chat-v1](screens/chat-v1.png) | Snes9x (local checkpoint) | `fcaabc0390a3409349d02638d243d5ebd166b6fd83eb1965256afdd46fdfa6cc` |
 | [terminal-decoding](screens/terminal-decoding.png) | Snes9x | `f3aff889e409425d16a05928df4847a813ae2f91a5709bd53653ea66daa3dd8e` |
 | [voice-workshop](screens/voice-workshop.png) | Snes9x | `f7675787956e9c4f0865eaba1655ec38c3f4e07ea5ff17c2e1146c29917f2de7` |

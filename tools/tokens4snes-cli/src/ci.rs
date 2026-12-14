@@ -380,13 +380,24 @@ mod tests {
             .unwrap()
             .0;
         let rows: Vec<_> = table.lines().skip(2).collect();
-        // Three Mesen-S routes plus two local checkpoint transcripts.
-        // Both transcripts also have offline pixel tests in previews.
-        assert_eq!(rows.len(), SNES9X.len() + 3 + 2);
-        assert!(rows.iter().any(|row| row.starts_with(&row_prefix("chat-v1"))
-            && row.contains("Snes9x (local checkpoint)")));
-        assert!(rows.iter().any(|row| row.starts_with(&row_prefix("terminal-reply"))
-            && row.contains("Snes9x (local checkpoint)")));
+        // Three Mesen-S routes plus three local checkpoint screens.
+        // All three have offline pixel tests in previews.
+        assert_eq!(rows.len(), SNES9X.len() + 3 + 3);
+        assert!(
+            rows.iter()
+                .any(|row| row.starts_with(&row_prefix("chat-quick"))
+                    && row.contains("Snes9x (local checkpoint)"))
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.starts_with(&row_prefix("chat-v1"))
+                    && row.contains("Snes9x (local checkpoint)"))
+        );
+        assert!(
+            rows.iter()
+                .any(|row| row.starts_with(&row_prefix("terminal-reply"))
+                    && row.contains("Snes9x (local checkpoint)"))
+        );
         for name in ["notices", "cape-orion", "cape-orion-ja"]
             .into_iter()
             .chain(SNES9X.iter().map(|scene| scene.0))
@@ -493,6 +504,7 @@ mod tests {
         assert!(workshop_audition, "missing workshop audition capture");
         // These scenes require the pinned weights and run locally.
         let local = BTreeSet::from([
+            "chat-quick.png",
             "chat-v1.png",
             "comet-signoff.png",
             "ferry-live-curator.png",

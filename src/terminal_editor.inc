@@ -120,6 +120,25 @@
     jmp @submit
 @editing:
 .ifdef CHAT_QUICK
+    bit #$0030
+    beq :+
+    pha
+    lda a:$0540
+    and #$0030
+    cmp #$0030
+    pla
+    bcc :+
+    sep #$20
+    .a8
+    stz a:PLEN
+    ldx #DRAFT_CAP-1
+@clear_text:
+    stz a:PROMPT,x
+    dex
+    bpl @clear_text
+    jmp @paint
+:
+    .a16
     bit #$0040
     beq :+
     sep #$20
@@ -243,6 +262,9 @@
     sep #$20
     .a8
     ldx a:STARTER_OFFSET
+.ifdef CHAT_QUICK
+    jsr quick_pick
+.else
     ldy #0
 @copy_card:
     lda starter_letters,x
@@ -252,6 +274,7 @@
     cpy #3
     bne @copy_card
     sty a:PLEN
+.endif
     bra @paint
 .endif
 @up:
@@ -620,8 +643,13 @@ desk_goal_end:
 .endproc
 .endif
 
-; A TYPE   B ERASE   START RUN
-edit_hint: .byte 1,0,20,25,16,5,0,0,2,0,5,18,1,19,5,0,0,19,20,1,18,20,0,18,21,14
+edit_hint:
+.ifdef CHAT_QUICK
+    ; A TYPE  B ERASE  SELECT SPACE
+    .byte 1,0,20,25,16,5,0,0,2,0,5,18,1,19,5,0,0,19,5,12,5,3,20,0,19,16,1,3,5
+.else
+    .byte 1,0,20,25,16,5,0,0,2,0,5,18,1,19,5,0,0,19,20,1,18,20,0,18,21,14
+.endif
 edit_hint_end:
 .ifdef ACTION_PANEL
 writing_hint: .byte 0,19,3,15,18,9,14,7,0,0,2,0,5,4,9,20
@@ -639,7 +667,37 @@ STARTER_OFFSET = $0548
 ; T4S CHAT V1. Inspector digit tiles start at 45.
 chat_title: .byte 20,49,19,0,3,8,1,20,0,22,46
 chat_title_end:
+.ifdef CHAT_QUICK
+quick_cursor: .byte 0,$40,$60,$70,$60,$40,0,0
+; The shared editor cycles indices 0, 3, 6. Pad each display slot to 14.
+quick_offsets: .byte 0,0,0,14,0,0,28
+quick_lengths: .byte 3,0,0,14,0,0,4
+.proc quick_pick
+    .a8
+    .i8
+    lda quick_lengths,x
+    sta a:PLEN
+    lda quick_offsets,x
+    tax
+    ldy #0
+@copy:
+    lda starter_letters,x
+    sta a:PROMPT,y
+    inx
+    iny
+    cpy a:PLEN
+    bne @copy
+    rts
+.endproc
+starter_letters:
+    .byte 8,5,25
+    .res 11,0
+    .byte 19,9,24,0,20,9,13,5,19,0,14,9,14,5
+    .byte 13,1,18,19
+    .res 10,0
+.else
 starter_letters: .byte 8,5,25, 23,8,25, 19,21,14
+.endif
 .else
 starter_letters: .byte 6,15,7, 15,23,12, 11,5,25
 .endif
@@ -649,12 +707,17 @@ starter_help: .byte 12,0,18,0,2,18,15,23,19,5,0,0,0,25,0,21,19,5
 starter_help_end:
 .ifdef WIDE_DRAFT
 .ifdef CHAT_V1
+.ifdef CHAT_QUICK
+; LIMIT 30 LETTERS AND SPACES
+space_hint: .byte 12,9,13,9,20,0,48,45,0,12,5,20,20,5,18,19,0,1,14,4,0,19,16,1,3,5,19
+.else
 ; SELECT SPACE   LIMIT NN
 space_hint: .byte 19,5,12,5,3,20,0,19,16,1,3,5,0,0,0,12,9,13,9,20,0
 .if DRAFT_CAP >= 10
     .byte 45+(DRAFT_CAP/10)
 .endif
     .byte 45+(DRAFT_CAP .mod 10)
+.endif
 .else
 space_hint: .byte 19,5,12,5,3,20,0,19,16,1,3,5,0,0,0,5,9,7,8,20,0,3,5,12,12,19
 .endif
@@ -718,7 +781,13 @@ space_hint_end:
     lda #11
     sta a:COL
     ldy a:STARTER_OFFSET
+.ifdef CHAT_QUICK
+    lda quick_offsets,y
+    tay
+    ldx #14
+.else
     ldx #3
+.endif
 @letter:
     phx
     phy

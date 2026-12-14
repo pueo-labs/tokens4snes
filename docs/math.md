@@ -1209,6 +1209,14 @@ The separate index stores one 64-bit set of matching reference cards per word. F
 
 Editor scratch uses $0500 through $053f and $0580 through $059a. The neighboring controller history at $0540 and starter index at $0548 stay intact. The answer starts at $0500. The seven-byte receipt at $0520 stores operation, ordered operands, little-endian magnitude, sign and remainder. $0527 identifies a normal result, zero divisor, card or refusal. $0528 holds the one-based card number and $0529 holds the eight candidate bytes. The next edit clears the result. Neither quick operation writes conversation state or executes a generated command.
 
+### Reuse the fixed chat prefix
+
+For a causal model, the state at position `i` depends only on IDs 0 through `i`, their positions, weights and arithmetic. The Quick build runs the same packed integer model on the fixed role prefix `User:` including BOS. It stores no draft, answer, logits or following space. Encoding the full prompt can merge across a text boundary, so the cartridge compares all `n` token IDs after live tokenization. It starts at zero on a mismatch or if the prompt has at most `n` positions. The final prompt position must always run live to generate the first decision.
+
+Each position contributes 34 key and 34 value bytes per layer. A length, byte stride and up to seven little-endian IDs cost 18 bytes. Bank 14 reserves another `5 * 7 * 68 = 2,380` bytes. In layer `l`, position `p` begins at byte `18 + 68 * (n*l + p)`. The maximum exclusive end is 2,398. The packer bounds the table to a single LoROM bank. With the pinned tokenizer, six IDs occupy 2,040 KV bytes and replace 30 layer evaluations. Five mode-zero DMA transfers write 408 bytes each through $2180 to $7E4000, $7E8400, $7F0000, $7F4400 and $7F8800. The ordinary cache absorbs them with no extra positions. The restored count at $7E33EE takes two bytes.
+
+For a prompt of length `P` and `D` generated decisions, the model uses `P + D - 1` positions. A hit saves exactly `n` forward passes per turn. The remaining attention still reads those keys and values. For HEY, 9 prompt IDs and 38 decisions use 46 positions. Six restored positions leave three live passes through the first decision and 37 more through EOS. The [paired emulator comparison](models/chat-v1.md#quick-mode) checks every cache byte against a cold reference and reports layer traces only for passes actually executed.
+
 ## Sparse intent scores
 
 The [intent study](models/tool-intent.md) accepts 1 to 256 printable ASCII bytes. Lowercase ASCII letters. Collapse each digit run to ASCII `0` in masked mode. Range mode maps a leading zero to `0`, then maps 1 through 10, 11 through 99, 100, 101 through 600 and larger values to `1` through `5` respectively. Accumulate with `v = min(601, 10*v + digit)`. The largest intermediate is 6,019. These bins preserve evidence about tool limits. They never reconstruct an operand.

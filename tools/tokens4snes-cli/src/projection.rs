@@ -508,15 +508,18 @@ fn assemble(
         args.extend(["-D", "SCORE_PHRASES"]);
     }
     let chat_limit=chat_check::limit_define(positions);
-    if matches!(startup, Startup::Chat) && matches!(layer, Some(0 | 4)) {
+    if matches!(startup, Startup::Chat(true)) && layer == Some(0) {
+        args.extend(["-D","CHAT_QUICK"]);
+    }
+    if matches!(startup, Startup::Chat(_)) && matches!(layer, Some(0 | 4)) {
         args.extend(["-D", "CHAT_V1","-D",&chat_limit]);
     }
-    if matches!(startup, Startup::Keyboard(_) | Startup::Chat) {
+    if matches!(startup, Startup::Keyboard(_) | Startup::Chat(_)) {
         if matches!(layer, Some(0 | 4)) { args.extend(["-D", "TERMINAL_SETTINGS"]); }
         if positions >= WIDE_DRAFT_POSITIONS { args.extend(["-D", "WIDE_DRAFT"]); }
         args.extend(["-D", "INSPECT_CACHE"]);
     }
-    if matches!(startup, Startup::Keyboard(_) | Startup::Chat | Startup::PadPhrases | Startup::Station(_) | Startup::Night(..)) {
+    if matches!(startup, Startup::Keyboard(_) | Startup::Chat(_) | Startup::PadPhrases | Startup::Station(_) | Startup::Night(..)) {
         args.extend(["-D", "KEYBOARD_MODEL"]);
     }
     if let Startup::Night(_, flags, _) | Startup::CacheReplay(flags) = startup {
@@ -527,13 +530,13 @@ fn assemble(
         if layer == Some(0) { args.extend(["-D", "NIGHT_ENTRY"]); }
         if layer == Some(4) { args.extend(["-D", "NIGHT_OUTPUT"]); }
     }
-    if matches!(startup, Startup::Keyboard(_) | Startup::Chat | Startup::PadPhrases | Startup::Station(_)) && layer == Some(0) {
+    if matches!(startup, Startup::Keyboard(_) | Startup::Chat(_) | Startup::PadPhrases | Startup::Station(_)) && layer == Some(0) {
         args.extend(["-D", "TERMINAL_INPUT"]);
     }
     if !matches!(startup, Startup::Cold | Startup::CacheReplay(_) | Startup::Dry) && layer == Some(4) {
         args.extend(["-D", "SKIP_PROMPT_LOGITS"]);
     }
-    if matches!(startup, Startup::Keyboard(_) | Startup::Chat) && layer == Some(4) {
+    if matches!(startup, Startup::Keyboard(_) | Startup::Chat(_)) && layer == Some(4) {
         args.extend(["-D", "TERMINAL_OUTPUT"]);
     }
     if matches!(startup, Startup::Keyboard(true) | Startup::Dry) {
@@ -736,7 +739,7 @@ enum Startup {
     Cold,
     CacheReplay(&'static [&'static str]),
     Keyboard(bool),
-    Chat,
+    Chat(bool),
     Dry,
     Phrases,
     PadPhrases,
@@ -859,7 +862,7 @@ fn forward_image(
         ForwardMode::ActionDesk { policy: Some(p), .. } => Startup::Station(p),
         ForwardMode::ActionDesk { .. } => Startup::PadPhrases,
         ForwardMode::Keyboard { dry, .. } => Startup::Keyboard(dry),
-        ForwardMode::Chat { .. } => Startup::Chat,
+        ForwardMode::Chat { quick, .. } => Startup::Chat(quick),
         ForwardMode::Sequence { dry: true, .. } => Startup::Dry,
         _ => Startup::Cold,
     };
@@ -892,7 +895,10 @@ fn forward_image(
             crate::chat_font::install(&mut pad)?;
             crate::padbench::install_piece_tiles(&mut pad,tok,crate::chat_font::tile)?;
             chat_check::install_line_ends(&mut pad,tok)?;
-            if quick { chat_check::quick::install(&mut pad)?; }
+            if quick {
+                chat_check::quick::install(&mut pad)?;
+                chat_check::prefix::install(&mut pad, scratch, tok)?;
+            }
         } else {
             crate::padbench::install_display_pieces(&mut pad, tok, matches!(mode, ForwardMode::Keyboard { .. }))?;
         }
