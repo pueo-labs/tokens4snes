@@ -2,7 +2,7 @@
 
 This page is the entry point for the custom-model work. It is written for someone who has a fresh clone and `gh` access and nothing else. Read it, pick an issue from the roster, and follow the improvement loop. The tracking issue on GitHub is [#86, Custom models: start here](https://github.com/pueo-labs/tokens4snes/issues/86).
 
-**Speed figures on this page.** Every custom-model speed or latency figure below is an estimate with no parity tier: no custom kernel has run on a 65816 or in an emulator yet. Stock figures name their tier.
+**What has run on the console CPU in emulation.** Six fine-tuned [stock-shape assistants](assistant.md#prompt-weight-experiment) have T1/T2 matches on both cores for two short replays. [Ternary row kernels](../verification.md#native-ternary-projections) have separate T0 receipts. The 1.1M and 3.5M students have host results. Treat larger model sizes and speeds as estimates without native parity.
 
 ## What custom models are for
 
