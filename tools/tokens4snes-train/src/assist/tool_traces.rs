@@ -1,6 +1,7 @@
 //! Execute the reference before writing an assistant training example.
 //! This is a development generator. Its own template families cannot certify
 //! natural-language tool selection or the future native implementations.
+use super::assistant_cases::typed::{questions, recover};
 use super::assistant_cases::{family_bucket, first_user, norm_turn, parse_probes, split_turns};
 use crate::{
     assistant_tools::{Call, Outcome},
@@ -14,6 +15,7 @@ use sha2::{Digest, Sha256};
 use std::{collections::HashSet, fmt::Write, io::Read};
 
 const RECIPE: &str = "tool-traces-v1";
+const MIXED: &str = "tool-contrast-v2";
 
 fn digest(s: &str) -> [u8; 32] {
     Sha256::digest(s.as_bytes()).into()
@@ -55,78 +57,88 @@ fn prompt_digest(prompt: &str) -> [u8; 32] {
     }
 }
 
-fn questions(call: Call) -> [String; 2] {
-    match call {
-        Call::Multiply { a, b } => [
-            format!("What is {a} times {b}?"),
-            format!("Find the product of {a} and {b}."),
-        ],
-        Call::Convert { metres } => [
-            format!("Convert {metres} m to cm."),
-            format!("How many centimetres are in {metres} m?"),
-        ],
-        Call::Dice { count, sides } => [
-            format!("Roll {count}d{sides}."),
-            if count == 1 {
-                format!("Roll a {sides}-sided die.")
-            } else {
-                format!("Roll {count} dice with {sides} sides each and give the total.")
-            },
-        ],
-    }
-}
-
-// Parse the user request independently of the call line.
-fn recover(question: &str) -> Result<Call, String> {
-    let words = norm_turn(question);
-    let parts = words.split_whitespace().collect::<Vec<_>>();
-    let number = |s: &str| s.parse::<u16>().map_err(|_| "bad numeric argument");
-    Ok(match parts.as_slice() {
-        ["what", "is", a, "times", b] | ["find", "the", "product", "of", a, "and", b] => {
-            Call::Multiply {
-                a: number(a)?,
-                b: number(b)?,
-            }
-        }
-        ["convert", m, "m", "to", "cm"] | ["how", "many", "centimetres", "are", "in", m, "m"] => {
-            Call::Convert { metres: number(m)? }
-        }
-        ["roll", "a", sides, "sided", "die"] => Call::Dice {
-            count: 1,
-            sides: number(sides)?,
-        },
-        ["roll", dice] => {
-            let (n, s) = dice.split_once('d').ok_or("bad roll")?;
-            Call::Dice {
-                count: number(n)?,
-                sides: number(s)?,
-            }
-        }
-        [
-            "roll",
-            n,
-            "dice",
-            "with",
-            s,
-            "sides",
-            "each",
-            "and",
-            "give",
-            "the",
-            "total",
-        ] => Call::Dice {
-            count: number(n)?,
-            sides: number(s)?,
-        },
-        _ => return Err("unrecognized trace request".into()),
-    })
-}
-
 fn response(call: Call, value: u16) -> String {
     match call {
         Call::Multiply { .. } => format!("{value}."),
         Call::Convert { .. } => format!("{value} cm."),
         Call::Dice { .. } => format!("{value} in total."),
+    }
+}
+
+// Near misses share the call's family. Keep both operands in each request
+// so a common missing-argument template cannot leak across family splits.
+fn controls(call: Call, variant: u8) -> [(String, String); 2] {
+    let odd = variant & 1 != 0;
+    match call {
+        Call::Multiply { a, b } => [
+            if odd {
+                (
+                    format!("Can you divide {a} by {b}?"),
+                    "I can multiply, but division is not available.".into(),
+                )
+            } else {
+                (
+                    format!("Multiply {} by {b}.", 100 + a),
+                    "Please use factors from 1 to 99.".into(),
+                )
+            },
+            if variant & 2 != 0 && a != b {
+                (
+                    format!("I have {a} cards and {b} coins. Multiply one count by ten."),
+                    "Do you mean the cards or the coins?".into(),
+                )
+            } else {
+                (
+                    format!("What are the factors in {a} times {b}? Do not multiply them."),
+                    format!("{a} and {b}."),
+                )
+            },
+        ],
+        Call::Convert { metres: m } => [
+            if odd {
+                (
+                    format!("Convert {m} cm to m."),
+                    "I can only convert metres to centimetres.".into(),
+                )
+            } else {
+                (
+                    format!("Convert {m} m to feet."),
+                    "I can only convert metres to centimetres.".into(),
+                )
+            },
+            if variant & 2 != 0 {
+                (format!("Convert {m} m."), "Which unit do you want?".into())
+            } else {
+                (
+                    format!("What does m stand for in {m} m?"),
+                    "It stands for metres.".into(),
+                )
+            },
+        ],
+        Call::Dice { count: n, sides: s } => [
+            if odd {
+                (
+                    format!("Roll {}d{s}.", n + 10),
+                    "Please choose between 1 and 10 dice.".into(),
+                )
+            } else {
+                (
+                    format!("Roll {n}d{}.", s + 100),
+                    "Please choose between 2 and 100 sides.".into(),
+                )
+            },
+            if variant & 2 != 0 {
+                (
+                    format!("I rolled {n}d{s} earlier. What was my total?"),
+                    "I do not know your earlier result.".into(),
+                )
+            } else {
+                (
+                    format!("How many sides does each die in {n}d{s} have?"),
+                    format!("{s} sides."),
+                )
+            },
+        ],
     }
 }
 
@@ -154,11 +166,24 @@ struct Output {
     report: String,
 }
 
+fn exclude_typed(raw: &str, blocked: &mut HashSet<[u8; 32]>) -> Result<(), String> {
+    for case in super::assistant_cases::typed::parse(raw)? {
+        blocked.insert(prompt_digest(case.request));
+        if let Some(call) = case.call {
+            // The independent label protects the arguments even for words,
+            // abbreviations and paraphrases outside the generator grammar.
+            blocked.insert(prompt_digest(&questions(call)[0]));
+        }
+    }
+    Ok(())
+}
+
 fn generate(
     seed: u64,
     families: usize,
     blocked: &HashSet<[u8; 32]>,
     tok: &Tokenizer,
+    contrast: bool,
 ) -> Result<Output, String> {
     let mut sets = domains(seed).map(Vec::into_iter);
     let mut text = String::new();
@@ -174,7 +199,14 @@ fn generate(
             let call = sets[tool]
                 .next()
                 .ok_or("domain exhausted by prompt exclusions")?;
-            if blocked.contains(&prompt_digest(&questions(call)[0])) {
+            if blocked.contains(&prompt_digest(&questions(call)[0]))
+                || (contrast
+                    && (0..4).any(|v| {
+                        controls(call, v)
+                            .iter()
+                            .any(|(q, _)| blocked.contains(&prompt_digest(q)))
+                    }))
+            {
                 rejected += 1;
                 continue;
             }
@@ -197,6 +229,7 @@ fn generate(
         if bits[2] & 1 != 0 {
             variants.swap(0, 1);
         }
+        let mut docs = Vec::new();
         for (index, call) in variants.into_iter().enumerate() {
             let prompt = questions(call)[index].clone();
             let doc = format!(
@@ -204,8 +237,23 @@ fn generate(
                 end.value,
                 response(call, end.value)
             );
-            if !distinct.insert(first_user(&doc)) || replay(&doc, start)? != end {
-                return Err("duplicate prompt or state replay failure".into());
+            if replay(&doc, start)? != end {
+                return Err("state replay failure".into());
+            }
+            docs.push(doc);
+            counts[tool] += 1;
+        }
+        if contrast {
+            for (question, answer) in controls(call, bits[3]) {
+                if recover(&question).is_ok() {
+                    return Err("no-call control requests a supported call".into());
+                }
+                docs.push(format!("User: {question}\nBot: {answer}"));
+            }
+        }
+        for doc in docs {
+            if !distinct.insert(first_user(&doc)) {
+                return Err("duplicate prompt".into());
             }
             let ids = tok.encode(&doc, true, true);
             if !doc.is_ascii()
@@ -216,12 +264,17 @@ fn generate(
             }
             max_ids = max_ids.max(ids.len());
             writeln!(text, "<|family:{family}|>\n{doc}\n<|endoftext|>").unwrap();
-            counts[tool] += 1;
             splits[split] += 1;
         }
     }
+    let recipe = if contrast { MIXED } else { RECIPE };
+    let negatives = if contrast {
+        format!(", {} no-call controls", families * 2)
+    } else {
+        String::new()
+    };
     let report = format!(
-        "{RECIPE}, seed {seed}, teacher none, {families} families, {} replayed traces, max {max_ids} IDs\n\
+        "{recipe}, seed {seed}, teacher none, {families} families, {} replayed traces{negatives}, max {max_ids} IDs\n\
         multiply {}, convert {}, dice {}, blocked families {rejected}\n\
         train {}, dev {}, test {} (development recipe only)\n\
         tokenizer {EXPECTED_SHA256}\nstate transitions {}\nexport {}",
@@ -300,6 +353,8 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
                 | "--tokenizer"
                 | "--probes"
                 | "--exclude-export"
+                | "--exclude-typed"
+                | "--recipe"
                 | "--out"
                 | "--verify"
         ) || !seen.insert(key.as_str())
@@ -321,14 +376,29 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
         .ok()
         .filter(|n| (1..=1500).contains(n))
         .ok_or("--families expects 1..=1500")?;
+    let recipe = flag(args, "--recipe").unwrap_or_else(|| RECIPE.to_owned());
+    let contrast = match recipe.as_str() {
+        RECIPE => false,
+        MIXED if !seen.contains("--exclude-typed") => {
+            return Err("tool-contrast-v2 requires --exclude-typed FILE".into());
+        }
+        MIXED => true,
+        _ => return Err("unknown tool trace recipe".into()),
+    };
     let path = flag(args, "--exclude-export").ok_or("missing --exclude-export FILE")?;
     let probes = read(
         &flag(args, "--probes").unwrap_or_else(|| "test/assist/probes.tsv".into()),
         4 << 20,
     )?;
     let export = read(&path, 256 << 20)?;
-    let blocked = exclusions(&probes, &export)?;
-    let output = generate(seed, families, &blocked, &tokenizer(args)?)?;
+    let mut blocked = exclusions(&probes, &export)?;
+    let mut extra = String::new();
+    if let Some(file) = flag(args, "--exclude-typed") {
+        let raw = read(&file, 4 << 20)?;
+        exclude_typed(&raw, &mut blocked)?;
+        write!(extra, "\ntyped exclusions {}", sha256_hex(raw.as_bytes())).unwrap();
+    }
+    let output = generate(seed, families, &blocked, &tokenizer(args)?, contrast)?;
     let mode = if let Some(file) = flag(args, "--verify") {
         if read(&file, 4 << 20)? != output.text {
             return Err("trace file differs from the replayed recipe".into());
@@ -339,7 +409,7 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
         "Created"
     };
     Ok(format!(
-        "{mode} {}\nprobes {}\nexclusion export {}\n{} distinct blocked prompt digests",
+        "{mode} {}\nprobes {}\nexclusion export {}{extra}\n{} distinct blocked prompt digests",
         output.report,
         sha256_hex(probes.as_bytes()),
         sha256_hex(export.as_bytes()),
@@ -353,18 +423,69 @@ mod tests {
     use crate::assist::{assistant_cases::export_docs, tests::synthetic};
 
     #[test]
+    fn contrasts_keep_the_original_pairs_and_do_not_dispatch() {
+        let tok = synthetic();
+        let empty = HashSet::new();
+        let baseline = generate(138, 500, &empty, &tok, false).unwrap();
+        let augmented = generate(138, 500, &empty, &tok, true).unwrap();
+        let original = export_docs(&baseline.text);
+        let docs = export_docs(&augmented.text);
+        assert_eq!(docs.len(), 2000);
+        assert!(augmented.report.contains("1000 no-call controls"));
+        let mut seen = HashSet::new();
+        for (index, group) in docs.as_chunks::<4>().0.iter().enumerate() {
+            for (i, doc) in group.iter().enumerate() {
+                assert_eq!(doc.family, original[index * 2].family);
+                assert_eq!(doc.bucket, original[index * 2].bucket);
+                assert!(seen.insert(first_user(doc.text)));
+                if i < 2 {
+                    assert_eq!(doc.text, original[index * 2 + i].text);
+                } else {
+                    let lines: Vec<_> = doc.text.lines().collect();
+                    assert_eq!(lines.len(), 2);
+                    assert!(lines[0].starts_with("User: "));
+                    assert!(lines[1].starts_with("Bot: "));
+                    assert!(recover(&first_user(doc.text)).is_err());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn label_blocks_worded_calls_and_negative_prompts_block_whole_families() {
+        let mut blocked = HashSet::new();
+        let typed = "one\tf1\tThree groups of five?\tmultiply(a=5, b=3)\t4\t15\t4\ntwo\tf2\tConvert 9 m to feet.\t-\t4\t-\t4";
+        exclude_typed(typed, &mut blocked).unwrap();
+        for q in [
+            "three groups of five",
+            "What is 3 times 5?",
+            "Convert 9 m to feet.",
+        ] {
+            assert!(blocked.contains(&prompt_digest(q)));
+        }
+        assert!(exclude_typed("", &mut blocked).is_err());
+        assert!(exclude_typed(&typed.replace("15", "16"), &mut blocked).is_err());
+        let first = domains(5)[0][0];
+        let request = &controls(first, 0)[0].0;
+        let only = HashSet::from([prompt_digest(request)]);
+        let output = generate(5, 1, &only, &synthetic(), true).unwrap();
+        assert!(output.report.contains("blocked families 1"));
+        assert!(!output.text.contains(&first.to_string()));
+    }
+
+    #[test]
     fn generated_families_are_stable_distinct_and_replayable() {
         let tok = synthetic();
         let empty = HashSet::new();
-        let a = generate(9, 500, &empty, &tok).unwrap();
-        assert_eq!(a.text, generate(9, 500, &empty, &tok).unwrap().text);
+        let a = generate(9, 500, &empty, &tok, false).unwrap();
+        assert_eq!(a.text, generate(9, 500, &empty, &tok, false).unwrap().text);
         assert!(
             a.text
-                .starts_with(&generate(9, 5, &empty, &tok).unwrap().text)
+                .starts_with(&generate(9, 5, &empty, &tok, false).unwrap().text)
         );
         assert!(
             !a.text
-                .starts_with(&generate(10, 5, &empty, &tok).unwrap().text)
+                .starts_with(&generate(10, 5, &empty, &tok, false).unwrap().text)
         );
         let docs = export_docs(&a.text);
         assert_eq!(docs.len(), 1000);
@@ -433,7 +554,7 @@ mod tests {
         let corpus = format!("User: Good day\nBot: Hello!\nUser: {}", questions(c[0])[0]);
         let blocked = exclusions(&probe, &corpus).unwrap();
         assert_eq!(blocked.len(), 3);
-        let output = generate(5, 6, &blocked, &synthetic()).unwrap();
+        let output = generate(5, 6, &blocked, &synthetic(), false).unwrap();
         assert!(output.report.contains("blocked families 2"));
         for call in [p[0], c[0]] {
             assert!(!output.text.contains(&call.to_string()));
@@ -443,7 +564,7 @@ mod tests {
             .flat_map(|c| questions(*c))
             .map(|q| prompt_digest(&q))
             .collect();
-        assert!(generate(5, 1, &blocked, &synthetic()).is_err());
+        assert!(generate(5, 1, &blocked, &synthetic(), false).is_err());
         for bad in ["", "broken", "chat\tno user line"] {
             assert!(exclusions(bad, &corpus).is_err());
         }
@@ -514,6 +635,19 @@ mod tests {
                 .contains("oversized")
         );
         std::fs::remove_file(file).unwrap();
+        let typed = dir.join("typed.tsv");
+        std::fs::write(&typed, "q\tunit\tConvert 9 m to feet.\t-\t1\t-\t1").unwrap();
+        args[mode] = "--out".into();
+        args.extend(["--recipe".into(), MIXED.into()]);
+        assert!(run(&args).unwrap_err().contains("requires --exclude-typed"));
+        args.extend(["--exclude-typed".into(), typed.display().to_string()]);
+        let report = run(&args).unwrap();
+        assert!(report.contains("typed exclusions"));
+        assert!(report.contains("12 no-call controls"));
+        args[mode] = "--verify".into();
+        run(&args).unwrap();
+        std::fs::remove_file(&args[mode + 1]).unwrap();
+        std::fs::remove_file(typed).unwrap();
         std::fs::remove_file(probes).unwrap();
         std::fs::remove_file(export).unwrap();
         std::fs::remove_dir(dir).unwrap();
@@ -530,6 +664,7 @@ mod tests {
             "--out a",
             "--out a --seed bad",
             "--out a --seed 4 --families 0",
+            "--out a --seed 4 --recipe unknown",
             "--out a --seed 4 --families 1501",
             "--out a --seed 4",
         ] {
