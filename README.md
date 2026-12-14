@@ -4,7 +4,7 @@
 [![Mesen-S](https://github.com/pueo-labs/tokens4snes/actions/workflows/mesen-s.yml/badge.svg?branch=main)](https://github.com/pueo-labs/tokens4snes/actions/workflows/mesen-s.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-Games, a text terminal, a voice workshop and a music studio running on a stock Super Nintendo.
+Machine learning on a stock Super Nintendo, from games and a text terminal to speech and music tools.
 
 Every model runs on the console's own 5A22 CPU in original 65816 assembly, on a plain LoROM cartridge with no added chip, and sound comes from native SPC700 code. The host tools that train, fit, pack and verify the models are Rust. Two independent emulators must match the Rust integer reference byte for byte before any result is claimed.
 
@@ -16,7 +16,7 @@ Every model runs on the console's own 5A22 CPU in original 65816 assembly, on a 
 
 ![Terminal editor with FOG entered and top-two sampling selected at temperature two](docs/previews/terminal-decoding.png)
 
-**Voice Workshop** · Spell a word and hear the sound chip pronounce it.
+**Voice Workshop** · Type a short phrase like SOUP MOO and hear the sound chip play its sounds.
 
 ![Voice Workshop showing a portrait in headphones, the draft SOUP and the speaking indicator](docs/previews/voice-workshop.png)
 
