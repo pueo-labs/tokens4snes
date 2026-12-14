@@ -11,7 +11,7 @@ The cartridge models run on the console's own 5A22 CPU in original 65816 assembl
 | **T4S Chat v1** · [Try the assistant](docs/models/chat-v1.md) | **Super Midnight Signal** · [Follow the beam](docs/games.md) |
 | :--- | :--- |
 | ![Recorded HELLO reply above a longship in the moonlight](docs/previews/rune-chat.png) | ![Cape Orion lighthouse and the three-pulse clue](docs/previews/cape-orion.png) |
-| Type with the controller. Rune follows the model’s progress. [See the recorded HELLO turn](docs/models/chat-v1.md#controller-replays). | Read the watch log, catch the flashes and decide which broadcast to file. |
+| Type with the controller. [Chat with Rune or Mara](docs/models/chat-cast.md) or [see the recorded HELLO turn](docs/models/chat-v1.md#controller-replays). | Read the watch log, catch the flashes and decide which broadcast to file. |
 | **Super TURTLE** · [Explore the pond](docs/games.md) | **Night Bus** · [Hear a drum fill](docs/audio/slipstream-fill.wav) |
 | ![A school of minnows beneath the willow roots](docs/previews/turtle-dive.png) | ![Salt Air with eight voice lights and live controls](docs/previews/night-bus.png) |
 | Dive beneath the willow roots and choose a memory to keep for tomorrow. | Play the last ride to the sea. Tap Right to change the drums for one bar. |

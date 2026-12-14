@@ -32,6 +32,17 @@
     sta a:PROMPT,x
     bra @draft
 @restored:
+.ifdef CHAT_CAST
+    ; Open on Rune. A completed or canceled free turn returns to that editor.
+    stz a:$0610
+    stz a:$0616
+    lda f:$7e33f6
+    bne :+
+    inc a:$0610
+    lda #1
+    sta f:$7e33f6
+:
+.endif
     rep #$20
     .a16
     lda a:$4218
@@ -85,6 +96,9 @@
 .endif
 .ifdef CHAT_QUICK
     jsr quick_reset
+.ifdef CHAT_CAST
+    jsl f:$0cb006
+.endif
 .endif
     jsr program_ppu
     lda #1
@@ -130,6 +144,10 @@
     bcc :+
     sep #$20
     .a8
+.ifdef CHAT_CAST
+    stz a:CUR_R
+    stz a:CUR_C
+.endif
     stz a:PLEN
     ldx #DRAFT_CAP-1
 @clear_text:
@@ -143,8 +161,14 @@
     beq :+
     sep #$20
     .a8
+.ifdef CHAT_CAST
+    ; Only the selected draft is ever visible to the tool or the model.
+    jsl f:$0cb000
+    jmp @paint
+.else
     jsr quick_run
     jmp @upload
+.endif
 :
     .a16
 .endif
@@ -263,6 +287,13 @@
     .a8
     ldx a:STARTER_OFFSET
 .ifdef CHAT_QUICK
+.ifdef CHAT_CAST
+    lda a:$0610
+    beq :+
+    jsl f:$0cb00c
+    bra @paint
+:
+.endif
     jsr quick_pick
 .else
     ldy #0
@@ -301,7 +332,13 @@
     sep #$20
     .a8
     ldx a:PLEN
+.ifdef CHAT_CAST
+    bne :+
+    jmp @again
+:
+.else
     beq @again
+.endif
     dex
     stx a:PLEN
     stz a:PROMPT,x
@@ -334,6 +371,18 @@
 .endif
 .ifdef CHAT_QUICK
     jsr quick_reset
+.ifdef CHAT_CAST
+    jsl f:$0cb006
+    lda a:$0616
+    beq :+
+    stz a:$0616
+    jsr program_ppu
+    .a8
+    lda #1
+    sta NMITIMEN
+    jmp @display
+:
+.endif
 .endif
     ; The composer has finished. Transfer its stable 2 KiB map at VBlank.
 @upload:
@@ -364,6 +413,25 @@
     sta a:$4304
     lda #1
     sta a:$420b
+.ifdef CHAT_CAST
+    lda a:$0610
+    beq @again
+    rep #$10
+    .i16
+    ldx #rune_ready
+    lda a:$0613
+    beq @pose
+    ldx #rune_read
+    cmp #1
+    beq @pose
+    ldx #rune_ink
+@pose:
+    jsr rune_show
+    lda #$13
+    sta TM
+    sep #$10
+    .i8
+.endif
     bra @again
 @idle:
     sep #$20
@@ -389,6 +457,29 @@
     jsr draw_status
     jmp @upload
 @chat_ready:
+.ifdef CHAT_CAST
+    lda a:$0610
+    beq @free_write
+    jsr quick_clear
+    jsl f:$0cb00f
+    beq @parse
+    jsr qm_execute
+    sta a:Q_KIND
+    bra @reply
+@parse:
+    jsr quick_run
+@reply:
+    jsl f:$0cb003
+    jmp @upload
+@free_write:
+    lda a:$0541
+    and #$40
+    beq :+
+    jsr quick_run
+    jsl f:$0cb012
+    jmp @upload
+:
+.endif
 .endif
 .ifdef ACTION_PANEL
     ; An order has two or three letters. Refuse a shorter draft in place.

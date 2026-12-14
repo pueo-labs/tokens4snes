@@ -987,6 +987,9 @@ punctuation_glyphs:
     rep #$10
     .i16
     jsr chat_load
+.ifdef CHAT_CAST
+    jsl f:$0cb009
+.endif
     sep #$10
     .i8
 .endif

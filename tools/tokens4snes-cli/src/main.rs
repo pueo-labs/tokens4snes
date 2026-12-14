@@ -116,6 +116,11 @@ fn dispatch() -> Result<(), String> {
     if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
         return print_help();
     }
+    if args.iter().any(|a| a == "--cast")
+        && !(args[0] == "build" && flag_value(&args, "--target").as_deref() == Some("chat"))
+    {
+        return Err("--cast is only available for build --target chat".into());
+    }
     let json = args.iter().any(|a| a == "--json");
     if args[0] == "game-maker" {
         return finish("game-maker", json, maker::run(&args));
@@ -197,6 +202,7 @@ fn dispatch() -> Result<(), String> {
         "chat-check" => finish("chat-check",json,projection::chat_check::run(&repo,&args)),
         "chat-eval" => finish("chat-eval",json,projection::chat_check::panel::run(&repo,&args)),
         "quick-check" => finish("quick-check",json,projection::chat_check::quick::run(&repo,&args)),
+        "cast-check" => finish("cast-check",json,projection::chat_check::cast::run(&repo,&args)),
         "context-ring-check" => finish("context-ring-check",json,projection::context_ring::run(&repo,&args)),
         "saved-replay-check" => finish("saved-replay-check", json, projection::saved_replay::run(&repo, &args)),
         "station-head-check" => finish("station-head-check", json, projection::station_head::run(&repo, &args)),
@@ -699,10 +705,11 @@ VERBS:
             past 2 MiB is rejected. A text symlink is rejected and not followed.
             A text fifo is rejected and not opened.
   build     --target terminal [--count 6..256] [--fastrom] [--dry] [--out <file.sfc>] [--force] [--dry-run]
-  build     --target chat [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 18..256] [--quick] [--slowrom] [--out <file.sfc>]
+  build     --target chat [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 18..256] [--quick | --cast] [--slowrom] [--out <file.sfc>]
   chat-check --core <libretro.so> [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 18..256] [--quick [--prefix-miss]] [--request <letters and spaces>] [--slowrom] [--capture <file.png>]
   chat-eval [--probes <chat-pad.tsv>] [--core <libretro.so>] [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 18..256] [--quick] [--slowrom] [--show]
   quick-check --core <libretro.so> [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 40..256] [--slowrom] [--card-probes <tsv> | --request <letters and spaces> [--capture <file.png>]]
+  cast-check --core <libretro.so> [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 40..256] [--slowrom] [--capture <file.png>]
   build     --target picture --prompt <text> [--prints <training.txt>] [--ordered-features] [--turntable] [--out <file.sfc>] [--force]
   build     --target vanishing-act [--volunteer learned|attentive|distracted] [--out <file.sfc>] [--force]
   build     --target action-desk|good-measure|museum|notice-board|signal-voice|station-sound|voice-workshop [--out <file.sfc>] [--force] [--dry-run]

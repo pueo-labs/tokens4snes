@@ -2,6 +2,8 @@
 use super::*;
 use crate::ref_model::Tokenizer;
 
+#[path = "chat_cast.rs"]
+pub(crate) mod cast;
 #[path = "chat_panel.rs"]
 pub(crate) mod panel;
 #[path = "quick_prefix.rs"]
@@ -322,7 +324,9 @@ pub(crate) fn display_replay(repo: &Path, core: &Path, out: &Path) -> Result<Str
                 .frame
                 .as_ref()
                 .ok_or("missing chat display replay frame")?;
-            if run.frames == submit + 6 {return crate::chat_desk::check_pose(frame,1);}
+            if run.frames == submit + 6 {
+                return crate::chat_desk::check_pose(frame, 1);
+            }
             if run.frames == submit + 70 {
                 return emu::chat_picture(frame, "HELLO", &format!("{text}{long}{long}"), 32, 64);
             }
@@ -358,7 +362,23 @@ fn compare(
     capture: Option<&Path>,
     cached: Option<usize>,
 ) -> Result<String, String> {
-    let keys = script(&turn.request, capacity as u16)?;
+    compare_writer(core, rom, capacity, turn, capture, cached, false)
+}
+
+fn compare_writer(
+    core: &Path,
+    rom: &[u8],
+    capacity: usize,
+    turn: &Turn,
+    capture: Option<&Path>,
+    cached: Option<usize>,
+    cast: bool,
+) -> Result<String, String> {
+    let mut keys = Vec::new();
+    if cast {
+        keys.extend([1 << 9, 0, 1 << 9, 0]);
+    }
+    keys.extend(script(&turn.request, capacity as u16)?);
     let restored = cached.unwrap_or(0);
     let mut trace = Timeline {
         restored,
@@ -380,7 +400,11 @@ fn compare(
     )?;
     let crc = proof(&run.wram, turn, capacity, cached)?;
     let frame = run.frame.as_ref().ok_or("missing chat output frame")?;
-    emu::chat_picture(frame, &turn.request, &turn.text, turn.ids.len(), capacity)?;
+    let mut visible = turn.text.clone();
+    if cast && visible.starts_with("Bot:") {
+        visible.replace_range(..3, "T4S");
+    }
+    emu::chat_picture(frame, &turn.request, &visible, turn.ids.len(), capacity)?;
     let fields = trace.decisions(turn.prompt.len(), turn.ids.len())?;
     if let Some(path) = capture {
         crate::rombuild::publish_file(path, &emu::encode_png(&emu::crop_black(frame))?, false)?;
@@ -466,6 +490,7 @@ pub(super) fn synthetic(
         ForwardMode::Chat {
             positions: 18,
             quick: false,
+            cast: false,
             tokenizer: &tok,
         },
     )?;
@@ -485,6 +510,7 @@ pub(super) fn synthetic(
         ForwardMode::Chat {
             positions: 40,
             quick: false,
+            cast: false,
             tokenizer: &tok,
         },
     )?;
@@ -510,7 +536,11 @@ pub(super) fn synthetic(
     let prompt = tok.encode(&framed(request), true, false);
     emu::drive_pad_checkpoints(core, &wide, input, &fields, 0x32af, |run| {
         let w = run.wram_prefix(0x32af)?;
-        let pose = if run.frames == fields[1] { 0 } else { 1 + usize::from(w[0x3206] & 1) };
+        let pose = if run.frames == fields[1] {
+            0
+        } else {
+            1 + usize::from(w[0x3206] & 1)
+        };
         crate::chat_desk::check_pose(run.frame.as_ref().ok_or("missing composer")?, pose)?;
         if w[0x3290..0x32ae] != *request.as_bytes() || w[0x32ae] != 0 || w[0x10] != 0 {
             return Err(format!("chat draft lost at field {}", run.frames));
@@ -540,6 +570,7 @@ pub(super) fn synthetic(
             positions: 64,
             tokenizer: &tok,
             quick: true,
+            cast: false,
         },
     )?;
     let quick_report = quick::synthetic(&tools, core)?;
@@ -550,8 +581,23 @@ pub(super) fn synthetic(
     let warm = compare(core, &tools, 64, &turn, None, Some(restored))?;
     prefix::mismatched_fixture(&mut tools)?;
     let cold = compare(core, &tools, 64, &turn, None, Some(0))?;
+    let cast_rom = forward_image(
+        repo,
+        tables,
+        pack,
+        true,
+        &SYNTHETIC_DISPATCH,
+        ForwardMode::Chat {
+            positions: 64,
+            tokenizer: &tok,
+            quick: true,
+            cast: true,
+        },
+    )?;
+    let cast_report = cast::synthetic(&cast_rom, core)?;
+    let writer = compare_writer(core, &cast_rom, 64, &turn, None, Some(restored), true)?;
     Ok(format!(
-        "{short}\nFull chat draft restored on cancel and resubmitted, ROM {}\n{quick_report}\n{warm}\nMismatched key: {cold}",
+        "{short}\nFull chat draft restored on cancel and resubmitted, ROM {}\n{quick_report}\n{warm}\nMismatched key: {cold}\n{cast_report}\n{writer}",
         sfc::sha256_hex(&wide)
     ))
 }

@@ -223,6 +223,33 @@
     dec a:$66
     bra @letter
 @upload:
+.ifdef CHAT_CAST
+    ; The free writer alone generates this prefix. Relabel the four leading
+    ; cells when complete. The token, CRC and KV receipts remain untouched.
+    cpx #394
+    bcc @raw
+    lda f:$7e2982
+    cmp #2
+    bne @raw
+    lda f:$7e2984
+    cmp #15
+    bne @raw
+    lda f:$7e2986
+    cmp #20
+    bne @raw
+    lda f:$7e2988
+    cmp #58
+    bne @raw
+    lda #20
+    sta f:$7e2982
+    lda #49
+    sta f:$7e2984
+    lda #19
+    sta f:$7e2986
+    lda #386
+    sta a:$6c
+@raw:
+.endif
     txa
     sta f:$7e3200
     lda a:$64

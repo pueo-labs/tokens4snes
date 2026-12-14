@@ -130,6 +130,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn mara_speaks_over_the_visible_calculator_result() {
+        let image = decode(include_bytes!("../../../docs/screens/chat-cast.png")).unwrap();
+        let mut frame = crate::emu::EmuFrame {
+            width: image.width,
+            height: image.height,
+            rgb: image.rgb,
+        };
+        let check = crate::projection::chat_check::cast::recorded_mara;
+        check(&frame).unwrap();
+        frame.rgb[48 * 256 + 214] = [0, 0, 0];
+        assert!(check(&frame).is_err());
+    }
+
+    #[test]
     fn quick_screen_shows_the_draft_quotient_and_remainder() {
         let image = decode(include_bytes!("../../../docs/screens/chat-quick.png")).unwrap();
         let mut frame = crate::emu::EmuFrame {

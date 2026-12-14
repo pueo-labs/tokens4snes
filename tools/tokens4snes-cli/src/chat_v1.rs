@@ -21,10 +21,11 @@ type ChatImage = (Vec<u8>, PathBuf, String, u16);
 
 fn options(args: &[String]) -> Result<BTreeMap<&str, &str>, String> {
     let mode = match args.first().map(String::as_str) {
-        Some(mode @ ("build" | "chat-check" | "chat-eval" | "quick-check")) => mode,
+        Some(mode @ ("build" | "chat-check" | "chat-eval" | "quick-check" | "cast-check")) => mode,
         _ => {
             return Err(
-                "expected build --target chat, chat-check, chat-eval or quick-check".into(),
+                "expected build --target chat, chat-check, chat-eval, quick-check or cast-check"
+                    .into(),
             );
         }
     };
@@ -33,11 +34,13 @@ fn options(args: &[String]) -> Result<BTreeMap<&str, &str>, String> {
     while let Some(flag) = args.next() {
         let value = match flag {
             "--slowrom" | "--json" => "",
-            "--quick" if mode != "quick-check" => "",
+            "--quick" if !matches!(mode, "quick-check" | "cast-check") => "",
+            "--cast" if mode == "build" => "",
             "--prefix-miss" if mode == "chat-check" => "",
             "--force" if mode == "build" => "",
             "--show" if mode == "chat-eval" => "",
             "--probes" | "--core" if mode == "chat-eval" => value(&mut args, flag)?,
+            "--core" | "--capture" if mode == "cast-check" => value(&mut args, flag)?,
             "--card-probes" if mode == "quick-check" => value(&mut args, flag)?,
             "--model" | "--model-sha256" | "--count" | "--repo-root" => value(&mut args, flag)?,
             "--core" | "--capture" | "--request"
@@ -69,7 +72,9 @@ fn options(args: &[String]) -> Result<BTreeMap<&str, &str>, String> {
     if opts.contains_key("--prefix-miss") && !opts.contains_key("--quick") {
         return Err("--prefix-miss requires chat-check --quick".into());
     }
-    if (mode == "quick-check" || opts.contains_key("--quick"))
+    if (matches!(mode, "quick-check" | "cast-check")
+        || opts.contains_key("--quick")
+        || opts.contains_key("--cast"))
         && positions(opts.get("--count").copied())? < 40
     {
         return Err("quick mode requires 40 to 256 total positions for the full keyboard".into());
@@ -119,8 +124,9 @@ pub(crate) fn verify_image(
     let tokenizer = repo.join("models/tok512.bin");
     let receipt = convert::convert_candidate(&model, &tokenizer, tables, digest)?;
     let fast = !opts.contains_key("--slowrom");
-    let quick = opts.contains_key("--quick") || args[0] == "quick-check";
-    let rom = projection::chat_image(repo, tables, fast, count, quick)?;
+    let cast = opts.contains_key("--cast") || args[0] == "cast-check";
+    let quick = cast || opts.contains_key("--quick") || args[0] == "quick-check";
+    let rom = projection::chat_image(repo, tables, fast, count, quick, cast)?;
     sfc::preflight(&rom)?;
     Ok((rom, model, receipt.model_sha256, count))
 }
@@ -132,7 +138,9 @@ pub(crate) fn image(repo: &Path, args: &[String]) -> Result<ChatImage, String> {
 
 pub(crate) fn build(repo: &Path, args: &[String]) -> Result<String, String> {
     let (rom, model, digest, count) = image(repo, args)?;
-    let default = if args.iter().any(|s| s == "--quick") {
+    let default = if args.iter().any(|s| s == "--cast") {
+        "build/chat-cast.sfc"
+    } else if args.iter().any(|s| s == "--quick") {
         "build/chat-quick.sfc"
     } else {
         DEFAULT_ROM
@@ -244,6 +252,16 @@ mod tests {
             &["chat-check", "--force"],
             &["chat-check", "--show"],
             &["chat-check", "--prefix-miss"],
+            &["chat-check", "--cast"],
+            &["chat-eval", "--cast"],
+            &["quick-check", "--cast"],
+            &["cast-check", "--cast"],
+            &["cast-check", "--quick"],
+            &["cast-check", "--count", "39"],
+            &["cast-check", "--request", "HEY"],
+            &["cast-check", "--capture"],
+            &["build", "--cast", "--count", "39"],
+            &["build", "--cast", "--cast"],
             &["chat-eval", "--quick", "--prefix-miss"],
             &["build", "--quick", "--prefix-miss"],
             &["build", "--quick", "--count", "39"],
@@ -269,6 +287,17 @@ mod tests {
         ]);
         assert!(options(&check).is_ok());
         assert!(options(&args(&["chat-check", "--quick", "--prefix-miss"])).is_ok());
+        assert!(options(&args(&["build", "--target", "chat", "--cast"])).is_ok());
+        assert!(
+            options(&args(&[
+                "cast-check",
+                "--core",
+                "core.dll",
+                "--capture",
+                "cast.png"
+            ]))
+            .is_ok()
+        );
         assert!(options(&args(&["quick-check", "--count", "40"])).is_ok());
         assert!(options(&args(&["chat-eval", "--core", "core.dll"])).is_ok());
         assert!(options(&args(&["chat-eval", "--show", "--probes", "my.tsv"])).is_ok());

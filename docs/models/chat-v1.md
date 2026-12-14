@@ -9,6 +9,8 @@ The new screen replays a greeting recorded from candidate D. It shows how the re
 
 Rune changes pose as the console reads each piece of your prompt. Short replies get extra space between lines. Longer replies use the whole window, up to 16 lines before scrolling. Press B to return to your draft.
 
+For a conversation with [Rune or Mara](chat-cast.md), try the optional `--cast` build. The characters can calculate with your last result, consult a card or continue a short tale. The general writer remains available on the same cartridge.
+
 ## Build and play
 
 The local build requires stable Rust, ca65, ld65 and two files outside Git. Supply [checkpoint D](#controller-replays) as `models/chat-v1.bin` and [the 512-piece tokenizer](https://huggingface.co/karpathy/tinyllamas/tree/main/stories260K) as `models/tok512.bin` (SHA-256 `037cb335abb25d1fa9e8ecae30ed2a3a8ace9302862ebcdc05d51a6bbb10c312`). This shared vocabulary is the only learned artifact carried over from the story pipeline. Chat has no story weight file, story parent or fallback. Weights have no public download yet. A fresh clone can run the synthetic verification without them.
