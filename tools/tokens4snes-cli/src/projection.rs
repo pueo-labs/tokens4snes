@@ -507,12 +507,16 @@ fn assemble(
     if matches!(startup, Startup::Phrases | Startup::PadPhrases) && layer == Some(4) {
         args.extend(["-D", "SCORE_PHRASES"]);
     }
-    if matches!(startup, Startup::Keyboard(_)) {
+    let chat_limit=chat_check::limit_define(positions);
+    if matches!(startup, Startup::Chat) && matches!(layer, Some(0 | 4)) {
+        args.extend(["-D", "CHAT_V1","-D",&chat_limit]);
+    }
+    if matches!(startup, Startup::Keyboard(_) | Startup::Chat) {
         if matches!(layer, Some(0 | 4)) { args.extend(["-D", "TERMINAL_SETTINGS"]); }
         if positions >= WIDE_DRAFT_POSITIONS { args.extend(["-D", "WIDE_DRAFT"]); }
         args.extend(["-D", "INSPECT_CACHE"]);
     }
-    if matches!(startup, Startup::Keyboard(_) | Startup::PadPhrases | Startup::Station(_) | Startup::Night(..)) {
+    if matches!(startup, Startup::Keyboard(_) | Startup::Chat | Startup::PadPhrases | Startup::Station(_) | Startup::Night(..)) {
         args.extend(["-D", "KEYBOARD_MODEL"]);
     }
     if let Startup::Night(_, flags, _) | Startup::CacheReplay(flags) = startup {
@@ -523,13 +527,13 @@ fn assemble(
         if layer == Some(0) { args.extend(["-D", "NIGHT_ENTRY"]); }
         if layer == Some(4) { args.extend(["-D", "NIGHT_OUTPUT"]); }
     }
-    if matches!(startup, Startup::Keyboard(_) | Startup::PadPhrases | Startup::Station(_)) && layer == Some(0) {
+    if matches!(startup, Startup::Keyboard(_) | Startup::Chat | Startup::PadPhrases | Startup::Station(_)) && layer == Some(0) {
         args.extend(["-D", "TERMINAL_INPUT"]);
     }
     if !matches!(startup, Startup::Cold | Startup::CacheReplay(_) | Startup::Dry) && layer == Some(4) {
         args.extend(["-D", "SKIP_PROMPT_LOGITS"]);
     }
-    if matches!(startup, Startup::Keyboard(_)) && layer == Some(4) {
+    if matches!(startup, Startup::Keyboard(_) | Startup::Chat) && layer == Some(4) {
         args.extend(["-D", "TERMINAL_OUTPUT"]);
     }
     if matches!(startup, Startup::Keyboard(true) | Startup::Dry) {
@@ -732,6 +736,7 @@ enum Startup {
     Cold,
     CacheReplay(&'static [&'static str]),
     Keyboard(bool),
+    Chat,
     Dry,
     Phrases,
     PadPhrases,
@@ -756,6 +761,7 @@ enum ForwardMode<'a> {
     ActionDesk { policy: Option<station_play::Policy>, tokenizer: &'a crate::ref_model::Tokenizer, actions: &'a [Vec<usize>;5] },
     Phrases { positions: u16, prompt: &'a [usize], actions: &'a [Vec<usize>; 5] },
     Keyboard { dry: bool, positions: u16, tokenizer: &'a crate::ref_model::Tokenizer },
+    Chat { positions: u16, tokenizer: &'a crate::ref_model::Tokenizer },
     Sequence { dry: bool, positions: u16, prompt: &'a [usize] },
     SceneCold { positions: u16, prompt: &'a [usize] },
     Resident { positions: u16, prompt: &'a [usize], blob: &'a [u8], model_sha: &'a str, night: Option<RadioScript<'a>> },
@@ -786,11 +792,11 @@ fn forward_image(
     mode: ForwardMode<'_>,
 ) -> Result<Vec<u8>, String> {
     let keyboard = match mode {
-        ForwardMode::Keyboard { tokenizer, .. } | ForwardMode::ActionDesk { tokenizer, .. } => Some(tokenizer),
+        ForwardMode::Keyboard { tokenizer, .. } | ForwardMode::Chat{tokenizer,..} | ForwardMode::ActionDesk { tokenizer, .. } => Some(tokenizer),
         _ => None,
     };
     let (tools_only, positions, prompt) = match mode {
-        ForwardMode::Keyboard { positions, .. } => (false, positions, &[][..]),
+        ForwardMode::Keyboard { positions, .. } | ForwardMode::Chat{positions,..} => (false, positions, &[][..]),
         ForwardMode::First { tools_only } => (tools_only, 1, &[][..]),
         ForwardMode::ActionDesk { .. } => (false, 16, &[][..]),
         ForwardMode::CacheReplay { positions, prompt, .. } | ForwardMode::Sequence { positions, prompt, .. } | ForwardMode::Phrases { positions, prompt, .. } | ForwardMode::SceneCold { positions, prompt } | ForwardMode::Resident { positions, prompt, .. } => {
@@ -853,6 +859,7 @@ fn forward_image(
         ForwardMode::ActionDesk { policy: Some(p), .. } => Startup::Station(p),
         ForwardMode::ActionDesk { .. } => Startup::PadPhrases,
         ForwardMode::Keyboard { dry, .. } => Startup::Keyboard(dry),
+        ForwardMode::Chat { .. } => Startup::Chat,
         ForwardMode::Sequence { dry: true, .. } => Startup::Dry,
         _ => Startup::Cold,
     };
@@ -861,22 +868,35 @@ fn forward_image(
             return Err("live keyboard needs 6 to 256 positions".into());
         }
         let mut defines = vec!["LIVE_PAD", "LIVE_COMPOSE", "TERMINAL_INPUT"];
+        let chat = matches!(mode, ForwardMode::Chat { .. });
+        let chat_limit=chat_check::limit_define(positions);
+        if chat {
+            if positions < 18 { return Err("chat needs at least 18 positions".into()); }
+            defines.push("CHAT_V1");
+            defines.push(&chat_limit);
+        }
         if matches!(mode, ForwardMode::Keyboard { .. }) { defines.push("TERMINAL_SETTINGS"); }
         if matches!(mode,ForwardMode::ActionDesk { .. }) { defines.push("ACTION_PANEL"); }
         if let ForwardMode::ActionDesk { policy: Some(policy), .. } = mode { defines.extend(["STATION_PLAY", policy.define()]); }
         if positions > 16 {
             defines.push("LONG_TERMINAL");
         }
-        let wide = matches!(mode, ForwardMode::Keyboard { .. }) && positions >= WIDE_DRAFT_POSITIONS;
+        let wide = (chat || matches!(mode, ForwardMode::Keyboard { .. })) && positions >= WIDE_DRAFT_POSITIONS;
         if wide { defines.push("WIDE_DRAFT"); }
         let capacity = format!("TERMINAL_CAPACITY={positions}");
         defines.push(&capacity);
         let mut pad = crate::padbench::link_screen(repo, &defines)?;
-        crate::padbench::install_display_pieces(&mut pad, tok, matches!(mode, ForwardMode::Keyboard { .. }))?;
+        if chat {
+            crate::chat_font::install(&mut pad)?;
+            crate::padbench::install_piece_tiles(&mut pad,tok,crate::chat_font::tile)?;
+            chat_check::install_line_ends(&mut pad,tok)?;
+        } else {
+            crate::padbench::install_display_pieces(&mut pad, tok, matches!(mode, ForwardMode::Keyboard { .. }))?;
+        }
         if matches!(mode, ForwardMode::ActionDesk { .. }) {
             install_observations(&mut pad, tok)?;
         }
-        let encoder = crate::tokenizer_cart::live_image(repo, tok, wide)?;
+        let encoder = crate::tokenizer_cart::live_image(repo, tok, wide, chat.then_some(chat_limit.as_str()))?;
         for (bank, code) in [(14, pad), (15, encoder)] {
             let block = &mut rom[bank * 32768..(bank + 1) * 32768];
             if pack.offsets.values().any(|&offset| offset / 32768 == bank)
@@ -954,7 +974,7 @@ fn forward_image(
             }
         }
         rom[bank * 32768..bank * 32768 + len].copy_from_slice(&code[..len]);
-        if layer == 4 && matches!(mode, ForwardMode::Keyboard { .. }) {
+        if layer == 4 && matches!(mode, ForwardMode::Keyboard { .. } | ForwardMode::Chat { .. }) {
             crate::radio::install_thresholds(&mut rom[bank*32768..(bank+1)*32768], len, pack)?;
         }
     }
@@ -1015,11 +1035,17 @@ fn verify_first(
 }
 
 fn verify_sequence(wram: &[u8], ids: &[usize], cache: &[u8], logits: &[i16], skipped: usize, restored: usize) -> Result<(), String> {
+    verify_sequence_capacity(wram, ids, cache, logits, skipped, restored, ids.len())
+}
+
+// The compiled capacity selects the WRAM layout even when chat ends early.
+fn verify_sequence_capacity(wram: &[u8], ids: &[usize], cache: &[u8], logits: &[i16], skipped: usize, restored: usize, capacity: usize) -> Result<(), String> {
+    if ids.len() > capacity { return Err("sequence exceeds cartridge capacity".into()); }
     if wram.get(4..6) != Some(&(((ids.len() - restored) * 6) as u16).to_le_bytes()) || wram.get(0x10) != Some(&1) {
         return Err("incomplete cartridge sequence".into());
     }
     for (pos, &id) in ids.iter().enumerate() {
-        let dst = (if ids.len() > 16 { 0x3000 } else { 0x1f50 }) + 2 * pos;
+        let dst = (if capacity > 16 { 0x3000 } else { 0x1f50 }) + 2 * pos;
         let expected = if pos < skipped { u16::MAX } else { id as u16 };
         if pos >= restored && wram.get(dst..dst + 2) != Some(&expected.to_le_bytes()) {
             return Err(format!("greedy sequence differs at position {pos}"));
@@ -1057,13 +1083,24 @@ fn verify_layer_trace(
     prompt_len: usize,
     restored: usize,
 ) -> Result<u16, String> {
+    verify_layer_capacity(wram, residuals, ids, prompt_len, restored, ids.len())
+}
+
+fn verify_layer_capacity(
+    wram: &[u8],
+    residuals: &[i16],
+    ids: &[usize],
+    prompt_len: usize,
+    restored: usize,
+    capacity: usize,
+) -> Result<u16,String> {
     if residuals.len() != ids.len() * 5 * 64 {
         return Err("incomplete reference layer trace".into());
     }
     for (index, layer) in residuals.as_chunks::<64>().0.iter().enumerate().skip(restored * 5) {
         let pos = index / 5;
         let layer_id = index % 5;
-        let slot = if ids.len() > 16 {
+        let slot = if capacity > 16 {
             let crc = layer.iter().fold(0xffff, |crc, word| crate::ref_model::crc16_update_token(crc, *word as u16));
             let at = 0x1cc00 + 2 * index;
             if wram.get(at..at+2) != Some(&crc.to_le_bytes()) {
@@ -1073,7 +1110,7 @@ fn verify_layer_trace(
                 0..=15 => pos,
                 84 => 16,
                 255 => 17,
-                _ if pos + 1 == ids.len() => 18,
+                _ if pos + 1 == capacity => 18,
                 _ => continue,
             }
         } else { pos };
@@ -1090,7 +1127,7 @@ fn verify_layer_trace(
         if pos + 1 >= prompt_len {
             crc = crate::ref_model::crc16_update_token(crc, id as u16);
         }
-        let start = (if ids.len() > 16 { 0x2600 } else { 0x2080 }) + pos * 2;
+        let start = (if capacity > 16 { 0x2600 } else { 0x2080 }) + pos * 2;
         if pos >= restored && wram.get(start..start + 2) != Some(&crc.to_le_bytes()) {
             return Err(format!("generated token CRC mismatch at position {pos}"));
         }
@@ -1748,6 +1785,19 @@ pub(crate) fn action_desk(repo: &Path, args: &[String], check: bool) -> Result<S
 
 // Eight bytes plus BOS and the tokenizer's synthetic leading space can occupy ten positions.
 const WIDE_DRAFT_POSITIONS: u16 = 11;
+
+#[path = "chat_check.rs"]
+pub(crate) mod chat_check;
+
+pub(crate) fn chat_image(repo: &Path, tables: &Path, fast: bool, positions: u16) -> Result<Vec<u8>, String> {
+    let pack = layout::from_tables(tables)?;
+    let tokenizer = crate::ref_model::Tokenizer::load(&tables.join("tokenizer.bin"))?;
+    let rows = crate::tools::dispatch_rows(&tokenizer)?;
+    let rom = forward_image(repo, tables, &pack, fast, &rows,
+        ForwardMode::Chat { positions, tokenizer: &tokenizer })?;
+    sfc::preflight(&rom)?;
+    Ok(rom)
+}
 
 pub(crate) fn build_terminal(repo: &Path, args: &[String]) -> Result<String, String> {
     let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/terminal.sfc"));
@@ -2408,19 +2458,21 @@ pub(crate) fn synthetic_phrase_editor(repo: &Path, core: &Path) -> Result<String
     let pack = synthetic_pack(scratch.path())?;
     let (rom, tok) = synthetic_terminal_rom(repo, scratch.path(), &pack)?;
     terminal_decode::fixture(core,&rom,&tok,scratch.path())?;
+    let chat_receipt=chat_check::synthetic(repo,scratch.path(),&pack,core)?;
     let desk = forward_image(repo, scratch.path(), &pack, false, &SYNTHETIC_DISPATCH,
         ForwardMode::Keyboard { dry: false, positions: 32, tokenizer: &tok })?;
     terminal_starters::openings(core, &desk, &tok)?;
     station_play::synthetic_guide(repo, scratch.path(), &pack, &tok, core)?;
     let published = repo.join("docs/screens/terminal-phrase.png");
     terminal_starters::check_phrase(core, &rom, Some(&published), false)?;
-    Ok(format!("Synthetic terminal {}: eight-cell controller route passed, cancelled draft matched the published Mesen-S framebuffer at field 338", sfc::sha256_hex(&rom)))
+    Ok(format!("{chat_receipt}\nSynthetic terminal {}: eight-cell controller route passed, cancelled draft matched the published Mesen-S framebuffer at field 338", sfc::sha256_hex(&rom)))
 }
 
 pub(crate) fn synthetic_terminal(repo: &Path, core: &Path) -> Result<String, String> {
     const POSITIONS: usize = SYNTHETIC_POSITIONS;
     let scratch = Scratch::new("synthetic-terminal")?;
     let pack = synthetic_pack(scratch.path())?;
+    let chat_receipt=chat_check::synthetic(repo,scratch.path(),&pack,core)?;
     let (rom, tok) = synthetic_terminal_rom(repo, scratch.path(), &pack)?;
     terminal_decode::fixture(core,&rom,&tok,scratch.path())?;
     let desk = forward_image(repo, scratch.path(), &pack, false, &SYNTHETIC_DISPATCH,
@@ -2524,7 +2576,7 @@ pub(crate) fn synthetic_terminal(repo: &Path, core: &Path) -> Result<String, Str
         return Err("synthetic terminal accepted a stale prompt".into());
     }
     Ok(format!(
-        "Synthetic terminal ROM {} frame {}: AS, prefix {prompt:?}, generated {output:?}, CRC {crc:04X}, decoded {text:?}; five layers, cache, logits and framebuffer matched",
+        "{chat_receipt}\nSynthetic terminal ROM {} frame {}: AS, prefix {prompt:?}, generated {output:?}, CRC {crc:04X}, decoded {text:?}; five layers, cache, logits and framebuffer matched",
         sfc::sha256_hex(&rom),
         run.frames
     ))

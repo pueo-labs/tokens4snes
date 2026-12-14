@@ -619,6 +619,57 @@ pub(crate) fn inspected_turn(
 }
 
 /// Independently compose the prompt and decoded result in the period font.
+pub(crate) fn chat_picture(
+    frame: &EmuFrame,
+    prompt: &str,
+    continuation: &str,
+    used: usize,
+    capacity: usize,
+) -> Result<(),String>{
+    let active = crop_black(frame);
+    if (active.width, active.height) != (256, 224) {
+        return Err("missing terminal framebuffer".into());
+    }
+    let mut ink = vec![false; 256 * 224];
+    let full_label = if used == capacity { "FULL" } else { "" };
+    let title = "T4S CHAT V1";
+    for (base, start, text) in [(1, 1, "B EDIT"), (2,1,title), (3, 1, prompt), (6, 1, continuation), (24, 1, "CONTEXT"), (24, 26, full_label)] {
+        let skipped_rows = text.chars().count().div_ceil(30).saturating_sub(16);
+        for (i, c) in text.chars().skip(skipped_rows * 30).enumerate() {
+            let col = start + i % 30;
+            let row = base + i / 30;
+            for y in 0..8 {
+                let bits = crate::chat_font::rows(crate::chat_font::tile(c)).ok_or("missing chat glyph")?[y];
+                for x in 0..8 {
+                    ink[(8 * row + y) * 256 + 8 * col + x] = bits & (0x80 >> x) != 0;
+                }
+            }
+        }
+    }
+    for column in 0..128 {
+        let x = 9 * 8 + column;
+        for row in [1, 4] {
+            ink[(24 * 8 + row) * 256 + x] = matches!(column % 8, 0 | 7);
+        }
+        ink[(24 * 8 + 2) * 256 + x] = column * 2 < used;
+        ink[(24 * 8 + 3) * 256 + x] = column * 2 + 1 < used;
+    }
+    for (i, (&pixel, expected)) in active.rgb.iter().zip(ink).enumerate() {
+        if !(if expected {
+            is_cream(pixel)
+        } else {
+            is_field(pixel)
+        }) {
+            return Err(format!(
+                "terminal pixel differs at ({}, {})",
+                i % 256,
+                i / 256
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn terminal_picture(
     frame: &EmuFrame,
     prompt: &str,

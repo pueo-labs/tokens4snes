@@ -79,6 +79,9 @@ ROW_N    = 3
  .endif
     ; Layer code reaches the progress mark after the fixed entries above.
     jmp show_progress
+.ifdef CHAT_V1
+    jmp chat_piece_check
+.endif
 .endif
 
 .proc rti_stub
@@ -925,8 +928,37 @@ punctuation_glyphs:
     lda #$10
     sta VMADD+1
     jsr upload_tiles
+.ifdef CHAT_V1
+    ; Replace letter and fallback tiles. Tile zero stays blank.
+    lda #$08
+    sta VMADD
+    lda #$10
+    sta VMADD+1
+    ldx #0
+@chat_letters:
+    lda chat_font_letters,x
+    sta VMDATAL
+    stz VMDATAL+1
+    inx
+    cpx #27*8
+    bne @chat_letters
+    ; Keep digits and punctuation at their established tile numbers.
+    lda #$68
+    sta VMADD
+    lda #$11
+    sta VMADD+1
+    ldx #0
+@chat_symbols:
+    lda chat_font_symbols,x
+    sta VMDATAL
+    stz VMDATAL+1
+    inx
+    cpx #15*8
+    bne @chat_symbols
+.else
 .if .defined(TERMINAL_INPUT) .and (.not .defined(ACTION_PANEL))
     jsr upload_punctuation
+.endif
 .endif
     sep #$30
     .a8
@@ -1075,6 +1107,10 @@ bench_main:
     tax
     sep #$20
     .a8
+.ifdef CHAT_V1
+    lda #0
+    sta f:CHAT_DRAFT,x
+.endif
 @ascii:
     cpx #0
     beq @encode
@@ -1089,7 +1125,11 @@ bench_main:
     clc
     adc #64
 @store_ascii:
+.ifdef CHAT_V1
+    sta f:CHAT_DRAFT,x
+.else
     sta a:$1f72,x
+.endif
     bra @ascii
 @encode:
 .ifdef STATION_PLAY
@@ -1098,7 +1138,7 @@ bench_main:
     jmp station_panel
 :
 .endif
-.ifdef WIDE_DRAFT
+.if .defined(WIDE_DRAFT) .and (.not .defined(CHAT_V1))
     jsr compose_opening
 .if ::TERMINAL_CAPACITY >= 32
     jsr show_opening
@@ -1286,7 +1326,7 @@ pad_fault:
 .endif
 .endif
 .include "terminal_editor.inc"
-.ifdef WIDE_DRAFT
+.if .defined(WIDE_DRAFT) .and (.not .defined(CHAT_V1))
 .include "terminal_opening.inc"
 .endif
 .ifdef TERMINAL_SETTINGS
@@ -1297,6 +1337,12 @@ pad_fault:
 .ifndef ACTION_PANEL
 .include "terminal_inspector.inc"
 .endif
+.endif
+
+.ifdef CHAT_V1
+.byte "TOKENS4SNES-CHAT-FONT",0
+chat_font_letters: .res 27*8,0
+chat_font_symbols: .res 15*8,0
 .endif
 
 ; The marker and each table are one data line. The auditor judges the first

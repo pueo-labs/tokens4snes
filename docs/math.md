@@ -136,6 +136,10 @@ Assumption: 16 KiB of the 128 KiB WRAM is reserved for stack, direct page, activ
 | 358 | 114,560 | 121,720 | the most that fits at 320 B/pos ([derived] 114,688 / 320 = 358) |
 | 512 (trained context) | 163,840 | 174,080 (170 KiB) | no; needs 49 to 59 KiB beyond WRAM |
 
+The [chat cartridge](models/chat-v1.md) uses the packed 340-byte record. For a budget P from 18 through 256, KV occupies 340P bytes (21,760 at the default 64 and at most 87,040). A D-byte draft has six prefix bytes, one LF, a leading space and BOS. Joint byte-pair encoding only reduces the D + 9 bound. Limiting D to min(30, P - 10) leaves at least one position free. The final prompt position already produces the first decision. At most 39 two-byte IDs occupy $7e3240 through $7e328d. Raw letters and a guard occupy $7e3290 through $7e32ae, below scene state at $7e3300.
+
+A 512-byte ROM table gives the first LF offset in displayed characters per piece. The value 255 means there is no LF. Packing rejects a colliding offset. The stop word at $7e33ea and the visible character limit at $7e33ec keep a second line out of the transcript even when LF falls inside a piece. The dot products, quantization and KV layout stay the same.
+
 Cartridge SRAM is 32 KiB on most boards ([source] [research.md](research.md) section 2.3), so WRAM plus a 32 KiB SRAM gives 144 KiB after the reserve, which holds 433 to 460 positions ([derived] 147,456 / 340 = 433, / 320 = 460). Full 512 needs 160 to 170 KiB of KV, so it would need a 64 KiB or 128 KiB SRAM board, which is rarer ([source] same). The baseline therefore caps context at 256 and treats 512 as an optional lane.
 
 SRAM use in the baseline: the saved story (token ids and sampler state), a version byte, the model SHA-256, the tokenizer SHA-256, and a checksum. A KV snapshot does not fit in 32 KiB (32,768 / 340 = 96 positions). Copying 32 KiB between WRAM and SRAM by DMA is about 12 ms ([derived], [research.md](research.md) section 2.4).

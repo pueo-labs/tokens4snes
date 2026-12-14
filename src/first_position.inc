@@ -348,6 +348,10 @@ terminal_record_decision:
     jsl f:$0e8009
     bra @next_position
 @show_piece:
+.ifdef CHAT_V1
+    lda a:SEQ_TOKEN
+    jsl f:$0e800c
+.endif
     jsl f:$0e8003
 @next_position:
     rep #$30
@@ -360,11 +364,29 @@ terminal_record_decision:
     .a16
     .i16
 .endif
+.ifdef CHAT_V1
+    lda f:CHAT_STOP
+    bne @chat_finish
     lda a:SEQ_POS
     cmp #SEQ_COUNT
+    bne @chat_continue
+    lda #4
+    sta f:CHAT_STOP
+@chat_finish:
     sep #$20
     .a8
+    bra @seq_done
+@chat_continue:
+    .a16
+.else
+    lda a:SEQ_POS
+    cmp #SEQ_COUNT
+.endif
+    sep #$20
+    .a8
+.ifndef CHAT_V1
     beq @seq_done
+.endif
     .ifdef FASTPATH
         jml f:$808000
     .else

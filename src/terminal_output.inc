@@ -60,13 +60,33 @@
     inx
     cpx #12
     bne @edit_hint
+.ifdef CHAT_V1
+    ldx #0
+    ldy #0
+@chat_title:
+    lda chat_title,y
+    and #255
+    sta f:$7e2882,x
+    iny
+    inx
+    inx
+    cpy #chat_title_end-chat_title
+    bne @chat_title
+.endif
     ; Prompt tile numbers are contiguous A..Z. Keep the prompt on row 3.
     ldx #0
     ldy #0
 @prompt:
     cpy a:$1f70
     beq @answer
+.ifdef CHAT_V1
+    phx
+    tyx
+    lda f:CHAT_DRAFT,x
+    plx
+.else
     lda a:$1f72,y
+.endif
     and #255
 .ifdef WIDE_DRAFT
     cmp #32
@@ -118,6 +138,12 @@
     tay
     lda display_pieces,y
     and #255
+.ifdef CHAT_V1
+    cmp f:CHAT_TILE_LIMIT
+    bcc :+
+    lda f:CHAT_TILE_LIMIT
+:
+.endif
     sta a:$66
     beq @upload
     lda a:$68
@@ -226,11 +252,20 @@
     lda a:$1f42
     bne @map
     ; Tile 27 is a question mark for pieces outside the compact alphabet.
+.ifdef CHAT_V1
+    ; The chat editor has already installed its five-column question mark.
+    lda #$e0
+.else
     lda #$d8
+.endif
     sta VMADD
     lda #$10
     sta VMADD+1
+.ifdef CHAT_V1
+    ldy #8
+.else
     ldy #0
+.endif
 @glyph:
     lda unknown_glyph,y
     sta VMDATAL
@@ -370,3 +405,38 @@ budget_glyph_end:
 .byte "TOKENS4SNES-DISPLAY",0
 display_offsets: .res 1024,0
 display_pieces: .res 8192,0
+
+.ifdef CHAT_V1
+; Classifier winner in A16. Record a stop and the maximum tile count for
+; the final piece. $ff marks pieces with no LF; BOS/EOS emit no tiles.
+.proc chat_piece_check
+    .a16
+    .i16
+    phb
+    phk
+    plb
+    cmp #1
+    beq @special
+    cmp #2
+    beq @special
+    tax
+    lda chat_lf,x
+    and #255
+    sta f:CHAT_TILE_LIMIT
+    cmp #255
+    beq @done
+    lda #3
+    sta f:CHAT_STOP
+    bra @done
+@special:
+    sta f:CHAT_STOP
+    lda #0
+    sta f:CHAT_TILE_LIMIT
+@done:
+    plb
+    rtl
+.endproc
+.byte "TOKENS4SNES-CHAT-LF",0
+chat_lf: .res 512,$ff
+.byte $ff ; Guard the high byte of the final 16-bit table load.
+.endif

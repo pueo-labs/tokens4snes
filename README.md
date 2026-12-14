@@ -6,12 +6,12 @@
 
 Machine learning on a stock Super Nintendo, from games and a text terminal to speech and music tools.
 
-Every model runs on the console's own 5A22 CPU in original 65816 assembly, on a plain LoROM cartridge with no added chip, and sound comes from native SPC700 code. The host tools that train, fit, pack and verify the models are Rust. Two independent emulators must match the Rust integer reference byte for byte before any result is claimed.
+The cartridge models run on the console's own 5A22 CPU in original 65816 assembly, on plain LoROM with no added chip. Sound comes from native SPC700 code. The Rust tools train, pack and check each model. A host experiment becomes a cartridge result only after two independent emulators match the Rust integer reference.
 
-| **Rune's Desk** · [Write a scene](docs/rune.md) | **Super Midnight Signal** · [Follow the beam](docs/games.md) |
+| **T4S Chat v1** · [Try the assistant](docs/models/chat-v1.md) | **Super Midnight Signal** · [Follow the beam](docs/games.md) |
 | :--- | :--- |
-| ![Rune beside the OWL topic and the model's dialogue](docs/previews/terminal-reply.png) | ![Cape Orion lighthouse and the three-pulse clue](docs/previews/cape-orion.png) |
-| Pick a topic and an opening. Watch the console [generate the next lines](docs/verification.md#story-terminal-transcript). | Read the watch log, catch the flashes and decide which broadcast to file. |
+| ![The chat cartridge replies to HELLO with a greeting and an offer to help](docs/previews/chat-v1.png) | ![Cape Orion lighthouse and the three-pulse clue](docs/previews/cape-orion.png) |
+| Type with the controller. Watch a [scratch-trained model](docs/models/chat-v1.md#controller-replays) write its reply on the 5A22. | Read the watch log, catch the flashes and decide which broadcast to file. |
 | **Super TURTLE** · [Explore the pond](docs/games.md) | **Night Bus** · [Hear a drum fill](docs/audio/slipstream-fill.wav) |
 | ![A school of minnows beneath the willow roots](docs/previews/turtle-dive.png) | ![Salt Air with eight voice lights and live controls](docs/previews/night-bus.png) |
 | Dive beneath the willow roots and choose a memory to keep for tomorrow. | Play the last ride to the sea. Tap Right to change the drums for one bar. |
@@ -22,8 +22,8 @@ Open any preview for a 3x enlargement of a 256 by 224 emulator frame. The Rust `
 
 ## What is here
 
-- **A transformer on the cartridge.** The published TinyStories `stories260K` model in int8 runs all five layers with a 256-position key-value cache in work RAM. It matches the Rust reference token for token on SlowROM and FastROM boards.
-- **Custom model development.** Rust tools build corpora, train on CUDA and compare checkpoints with integer evaluation. Six 260K assistant students reproduce short token sequences on both emulators. The 1.1M and 3.5M students run on the host. The assistant still misses the tool-use probes. [Custom models](docs/models/README.md) · [18 training runs and cartridge results](docs/models/assistant.md#prompt-weight-experiment)
+- **A chat model on a 512 KiB cartridge.** [T4S Chat v1](docs/models/chat-v1.md) runs a 260,032-parameter transformer trained from random weights on conversation data. It takes one short request at a time. Both emulators check tokens, cache, logits, layer checksums and the displayed reply. It can greet you, but often misses the point of a question.
+- **Custom model development.** Rust tools build corpora, train on CUDA and test integer checkpoints. Chat uses its own weights. [Rune's Desk](docs/rune.md) and the original diagnostics retain the published story model for [replay](docs/verification.md#story-terminal-transcript). Larger 1.1M and 3.5M students are host experiments. [Custom models](docs/models/README.md) · [Training and cartridge results](docs/models/assistant.md#prompt-weight-experiment)
 - **Games that use them.** The game owns the rules, controls and saves. The models supply words, pictures, voices and choices, and most games have an authored edition that plays with no model at all. [Cartridge catalog](docs/games.md)
 - **A reusable kit.** A 65816 runtime with a cancel-safe lifecycle ABI, an offline game maker and a playtest kit. [Kit guide](docs/kit-guide.md) · [Game maker](docs/game-maker.md) · [Playtest](docs/playtest.md)
 - **Verification you can rerun.** A Rust integer reference, a native auditor, a ROM preflight and replays in two emulator lineages. [Verification](docs/verification.md)
@@ -39,9 +39,11 @@ cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
 "$cli" build --target good-measure
 ```
 
-Open `build/midnight.sfc` or `build/good-measure.sfc` in any SNES emulator. To add the live model, put the pinned `stories260K.bin` and `tok512.bin` in `models/` ([upstream files](https://huggingface.co/karpathy/tinyllamas/tree/main/stories260K)). The builder checks both against their SHA-256 digests. Then build with `--model-on`. [Midnight Signal guide](docs/midnight-signal.md) · [Every build command](docs/games.md)
+Open `build/midnight.sfc` or `build/good-measure.sfc` in a SNES emulator. For the optional story model in Midnight Signal, see the [game guide](docs/midnight-signal.md).
 
-`"$cli" playtest-kit` builds every cartridge into `build/playtest/` with a portable [playtest guide](docs/playtest.md). Use `"$cli" playtest-check` to verify the copied kit. For a kit without external checkpoints, add `--authored-only` to both commands.
+**Chat is a separate local build.** With the [verified chat checkpoint and tokenizer](docs/models/chat-v1.md#build-and-play) in `models/`, run `"$cli" build --target chat`. Open `build/chat-v1.sfc` and press Y, then Start. The cartridge generates the reply itself. Checkpoints are outside Git and the chat builder has no story fallback.
+
+`"$cli" playtest-kit` builds the [playtest lineup](docs/playtest.md) into `build/playtest/`. Use `"$cli" playtest-check` to verify the copied kit. For a kit without external checkpoints, add `--authored-only` to both commands.
 
 ## Games
 
@@ -57,6 +59,7 @@ Open `build/midnight.sfc` or `build/good-measure.sfc` in any SNES emulator. To a
 | Pulse Deck, Afterimage Sessions | A six-voice call and response game, a blind listening quiz and [shareable mixes](docs/save-format.md#afterimage-sessions) of [Glass Ferry](docs/audio/glass-ferry.wav). | None | [Pulse Deck](docs/pulse-deck.md) · [Afterimage](docs/afterimage-sessions.md) |
 | Voice Workshop, Signal Voice | Type a phrase and hear it, with a portrait that follows the sound CPU. | Duration model | [Voice](docs/voice-and-portrait.md) |
 | Rune's Desk, Action Desk | The model as an instrument: decoding controls, a cache inspector and legal-action scoring. | `stories260K` | [Verification](docs/verification.md#playable-terminal-decoding-settings) |
+| T4S Chat v1 | Type up to 30 letters and spaces, interrupt a turn or inspect its cache. | Local chat checkpoint | [Build and replay](docs/models/chat-v1.md) |
 
 You can [export Postcard Harbor saves](docs/save-format.md) as PNG artwork, full captions and single-card batteries, or restore a complete backup.
 
