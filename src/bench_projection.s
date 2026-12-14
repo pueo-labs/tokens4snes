@@ -639,6 +639,15 @@ edit_entry:
     jsl f:$8e8000
 .else
     jsl f:$0e8000
+.ifdef CHAT_QUICK
+    ; The encoder has returned with the complete joint BPE result.
+    ; DMA is ours until joypad auto-read and the cancel NMI are re-enabled.
+    rep #$30
+    .a16
+    .i16
+    jsl f:$0e800f
+    sta f:$7e33ee
+.endif
 .endif
 .ifdef TERMINAL_SETTINGS
     ; Each submission owns a fresh draw stream, including a retry after B.
@@ -699,6 +708,9 @@ action_next:
     ; Only a confirmed follow-up reaches here with a resident prefix. Later
     ; speculative phrase slots get overwritten as new observations advance.
     lda f:$7e38b6
+    sta a:SEQ_POS
+.elseif .defined(CHAT_QUICK)
+    lda f:$7e33ee
     sta a:SEQ_POS
 .else
     stz a:SEQ_POS

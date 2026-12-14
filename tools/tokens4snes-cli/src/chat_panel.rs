@@ -130,7 +130,11 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         |request| {
             let turn = reference(scratch.path(), &tok, usize::from(capacity), request)?;
             if let Some(path) = &core {
-                let proof = compare(path, &rom, usize::from(capacity), &turn, None)
+                let cached = args
+                    .iter()
+                    .any(|a| a == "--quick")
+                    .then(|| super::prefix::matched(&tok, &turn.prompt));
+                let proof = compare(path, &rom, usize::from(capacity), &turn, None, cached)
                     .map_err(|e| format!("chat replay {request:?} failed: {e}"))?;
                 writeln!(receipts, "{request:?} {proof}").unwrap();
             }

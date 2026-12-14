@@ -3,6 +3,7 @@
 //! optional typed probe executes pure host references without game effects.
 
 pub(crate) mod cart;
+pub(crate) mod quick_study;
 mod decode;
 mod typed;
 pub(crate) use typed::{intent, rules, slots};

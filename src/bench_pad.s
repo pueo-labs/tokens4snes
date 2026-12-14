@@ -81,6 +81,9 @@ ROW_N    = 3
     jmp show_progress
 .ifdef CHAT_V1
     jmp chat_piece_check
+.ifdef CHAT_QUICK
+    jmp quick_restore
+.endif
 .endif
 .endif
 
@@ -737,7 +740,11 @@ ROW_N    = 3
     dec a:COL
     lda a:PAL
     beq :+
+.ifdef CHAT_QUICK
+    lda #28
+.else
     lda #KEY_MARK
+.endif
 :
     sta a:TILE
     jsr plot
@@ -942,6 +949,17 @@ punctuation_glyphs:
     inx
     cpx #27*8
     bne @chat_letters
+.ifdef CHAT_QUICK
+    ; Tile 27 is the chat font fallback, so give the cursor its own tile.
+    ldx #0
+@cursor:
+    lda quick_cursor,x
+    sta VMDATAL
+    stz VMDATAL+1
+    inx
+    cpx #8
+    bne @cursor
+.endif
     ; Keep digits and punctuation at their established tile numbers.
     lda #$68
     sta VMADD
@@ -1367,6 +1385,11 @@ pad_fault:
 .byte "TOKENS4SNES-CHAT-FONT",0
 chat_font_letters: .res 27*8,0
 chat_font_symbols: .res 15*8,0
+.endif
+.ifdef CHAT_QUICK
+.include "quick_math.inc"
+.include "quick_search.inc"
+.include "quick_prefix.inc"
 .endif
 
 ; The marker and each table are one data line. The auditor judges the first

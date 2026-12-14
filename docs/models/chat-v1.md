@@ -21,9 +21,59 @@ cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
 
 Open `build/chat-v1.sfc`. Press Y, then Start to try HEY. L and R browse HEY, WHY and SUN. For your own message, move with the D-pad, use A for a letter, Select for space and B to erase. Start submits the draft. During inference B interrupts and restores it. After a reply Y opens the layer cache display. B closes that page or returns from the reply to the editor.
 
-The cartridge has no conversation history or tool execution. Each request starts a new cache. It lowercases the draft except for the first byte, then encodes `User: `, the draft and LF together. The network writes the role marker too. Greedy decoding stops at BOS, EOS, the first LF (even inside a piece) or the position limit. A limit stop can cut a word short.
+The default cartridge has no conversation history or tool execution. Each request starts a new cache. It lowercases the draft except for the first byte, then encodes `User: `, the draft and LF together. The network writes the role marker too. Greedy decoding stops at BOS, EOS, the first LF (even inside a piece) or the position limit. A limit stop can cut a word short.
 
 FastROM and 64 total positions are the defaults. Use `--slowrom` for the slower bus or `--count 18` through `--count 256` to change the budget. The prompt consumes part of it. The editor accepts at most 30 letters and spaces, or ten fewer than the budget if that is smaller. See [the WRAM bounds](../math.md).
+
+## Quick mode
+
+Build `"$cli" build --target chat --quick` with the same two local files. Open `build/chat-quick.sfc`. This version needs 40 to 256 positions. The 512 KiB cartridge gives you two ways to answer the same draft.
+
+| From reset | What happens |
+| --- | --- |
+| Y, Start | The transformer answers HEY. Start runs the network on any draft. |
+| R, Y, X | The calculator evaluates SIX TIMES NINE and prints 54. |
+| L, Y, X | The search finds MARS and displays reference card 03. |
+
+![The controller draft SEVEN DIVIDED BY TWO and the native result 3 R 1](../previews/chat-quick.png)
+
+Use both shoulders together to clear the line. An edit clears the result. X reads the letters directly, leaves the draft intact and never invokes the network. It accepts number words ZERO through NINETY NINE with PLUS, MINUS, TIMES or DIVIDED BY. Try DOUBLE FOUR or HALF OF SEVEN. R means remainder. A zero divisor produces a notice. For other requests, X intersects keywords in a [64-card deck](../../test/assist/quick-cards.tsv). It shows a card only if exactly one matches and every non-filler word is known. A unique keyword match can still miss your intent.
+
+### What the controller tests measure
+
+Set `$core` to each libretro library in turn. Use a fresh file path for a capture.
+
+```sh
+"$cli" quick-check --core "$core"
+"$cli" quick-check --core "$core" --card-probes test/assist/quick-questions.tsv
+"$cli" quick-check --core "$core" --request "SEVEN DIVIDED BY TWO" --capture division.png
+"$cli" chat-check --quick --core "$core" --request HEY
+"$cli" chat-check --quick --prefix-miss --core "$core" --request HEY
+```
+
+X and Start have separate scores. The X regression set uses [40 arithmetic examples](../../test/assist/quick-math.tsv), [82 search examples](../../test/assist/quick-search.tsv) and the [20 controller prompts](../../test/assist/chat-pad.tsv). The Rust tests separately check all 40,000 ordered pairs and operators, including requests too long for the controller.
+
+**T0 matched on Snes9x and Mesen-S for all 142 X replays per core.** The draft, result, operand receipt, candidate bits and displayed answer agreed with the Rust reference. The harness checked that B cleared stale results. Every response was visible two emulated fields after pressing X, about 33 ms at 60 Hz excluding typing. The arithmetic set returned 24 numeric answers, two zero-divisor notices and 14 refusals. Search returned 64 expected cards and 18 refusals. On the 20 controller prompts, X answered the five arithmetic questions correctly and declined 15. The model alone hit one keyword on that same panel. These are public regression cases, with no blind estimate of general accuracy.
+
+The separate [card adaptation study](chat-grounding.md) compares six fine-tunes with X on more natural questions. X found 6 of 32 supported answers and declined all 32 unsupported requests on both emulators. The two strongest fine-tunes reproduced 10 of 32 supported answers each in host scoring, but both frequently responded with the wrong fact. They remain experiments.
+
+Start saves work by [restoring six shared positions](../math.md#reuse-the-fixed-chat-prefix) after the live tokenizer checks the IDs. The paired control flips one bit of the last stored ID and repairs the ROM checksum in memory. The model, inputs, editor and bus speed stay fixed. The cold reference checks the entire used cache, all generated IDs, final logits, live layer checksums and transcript pixels. No answer is cached.
+
+**T1/T2 matched on Snes9x and Mesen-S.** These are FastROM candidate D results on the new display with 64 positions. Counts are emulated fields from reset, including controller entry. Where counts differ the table gives Snes9x first, then Mesen-S. Plants is HOW DO PLANTS GET THEIR ENERGY.
+
+| Request | CRC on both paths | First decision on miss | First decision on hit | Full turn on hit |
+| --- | --- | ---: | ---: | ---: |
+| HEY | 8FB9 | 4,825 | 1,841 | 35,937 / 35,939 |
+| HELLO | 6BDF | 5,672 / 5,673 | 2,688 | 19,172 |
+| Plants | 24B2 | 16,212 | 13,227 | 37,589 |
+
+At 60 Hz the HEY first decision falls from 80.4 to 30.7 seconds. The next 36 visible IDs average 15.24 seconds each, excluding EOS. Three decisions spell `Bot:`. Both cores reach the first letters of the answer (` He`) at field 3,892 for HEY and 4,791 for HELLO, about 65 and 80 seconds respectively. These are decision fields just before drawing each piece. The same wrong answer to Plants arrives sooner. No physical hardware timing is available.
+
+| Current candidate D build | FastROM SHA-256 at 64 positions |
+| --- | --- |
+| Quick | `56eb38f7439be06d830afb45cc493ebbd2686903ea40a4f17e1ac2f79a922a4a` |
+| Quick with deliberate miss | `c361b3b57e20a768cfb3f95a11eca4d3bdf32592f4a4c1a8b5e125d52a51fe71` |
+| Default with the new display | `9366b2658c42776cbd82505b1f13d2c5d1289cfbe1e60ae6aea57152f7193c72` |
 
 ## Training and selection
 

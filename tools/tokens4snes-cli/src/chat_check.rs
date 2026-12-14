@@ -4,6 +4,10 @@ use crate::ref_model::Tokenizer;
 
 #[path = "chat_panel.rs"]
 pub(crate) mod panel;
+#[path = "quick_prefix.rs"]
+pub(crate) mod prefix;
+#[path = "quick_chat.rs"]
+pub(crate) mod quick;
 
 const LF_MARKER: &[u8] = b"TOKENS4SNES-CHAT-LF\0";
 const STARTER: &str = "HEY";
@@ -175,7 +179,7 @@ fn reference(
     Err("chat failed to stop at capacity".into())
 }
 
-fn proof(w: &[u8], turn: &Turn, capacity: usize) -> Result<u16, String> {
+fn proof(w: &[u8], turn: &Turn, capacity: usize, cached: Option<usize>) -> Result<u16, String> {
     let word = |at: usize| -> Result<u16, String> {
         let row = w.get(at..at + 2).ok_or("truncated chat receipt")?;
         Ok(u16::from_le_bytes([row[0], row[1]]))
@@ -210,13 +214,17 @@ fn proof(w: &[u8], turn: &Turn, capacity: usize) -> Result<u16, String> {
             return Err(format!("chat cache count differs at layer {layer}"));
         }
     }
+    let restored = cached.unwrap_or(0);
+    if restored >= turn.prompt.len() || (cached.is_some() && word(0x33ee)? as usize != restored) {
+        return Err("chat prefix restore length differs".into());
+    }
     verify_sequence_capacity(
         w,
         &turn.ids,
         &turn.kv,
         &turn.logits,
         turn.prompt.len() - 1,
-        0,
+        restored,
         capacity,
     )?;
     verify_layer_capacity(
@@ -224,7 +232,7 @@ fn proof(w: &[u8], turn: &Turn, capacity: usize) -> Result<u16, String> {
         &turn.residuals,
         &turn.ids,
         turn.prompt.len(),
-        0,
+        restored,
         capacity,
     )
 }
@@ -236,6 +244,7 @@ fn proof(w: &[u8], turn: &Turn, capacity: usize) -> Result<u16, String> {
 struct Timeline {
     initialized: bool,
     positions: Vec<u32>,
+    restored: usize,
 }
 
 impl Timeline {
@@ -245,15 +254,14 @@ impl Timeline {
             .ok_or("missing chat position counter")?;
         let pos = usize::from(u16::from_le_bytes([bytes[0], bytes[1]]));
         if !self.initialized {
-            self.initialized = pos == 0;
+            self.initialized = pos == self.restored;
             return Ok(());
         }
-        if pos == self.positions.len() {
+        let count = self.positions.len() + self.restored;
+        if pos == count {
             return Ok(());
         }
-        if pos != self.positions.len() + 1
-            || pos > 256
-            || self.positions.last().is_some_and(|&prev| frame <= prev)
+        if pos != count + 1 || pos > 256 || self.positions.last().is_some_and(|&prev| frame <= prev)
         {
             return Err(format!(
                 "nonsequential chat position {pos} at field {frame}"
@@ -264,10 +272,13 @@ impl Timeline {
     }
 
     fn decisions(&self, prompt: usize, total: usize) -> Result<&[u32], String> {
-        if prompt == 0 || prompt > total || self.positions.len() != total {
+        if prompt <= self.restored
+            || prompt > total
+            || self.positions.len() + self.restored != total
+        {
             return Err("incomplete chat position timeline".into());
         }
-        Ok(&self.positions[prompt - 1..])
+        Ok(&self.positions[prompt - self.restored - 1..])
     }
 }
 
@@ -345,9 +356,14 @@ fn compare(
     capacity: usize,
     turn: &Turn,
     capture: Option<&Path>,
+    cached: Option<usize>,
 ) -> Result<String, String> {
     let keys = script(&turn.request, capacity as u16)?;
-    let mut trace = Timeline::default();
+    let restored = cached.unwrap_or(0);
+    let mut trace = Timeline {
+        restored,
+        ..Timeline::default()
+    };
     let submit = 12 * keys.len() as u32;
     let run = emu::drive_observed_until(
         core,
@@ -362,7 +378,7 @@ fn compare(
             Ok(())
         },
     )?;
-    let crc = proof(&run.wram, turn, capacity)?;
+    let crc = proof(&run.wram, turn, capacity, cached)?;
     let frame = run.frame.as_ref().ok_or("missing chat output frame")?;
     emu::chat_picture(frame, &turn.request, &turn.text, turn.ids.len(), capacity)?;
     let fields = trace.decisions(turn.prompt.len(), turn.ids.len())?;
@@ -370,7 +386,7 @@ fn compare(
         crate::rombuild::publish_file(path, &emu::encode_png(&emu::crop_black(frame))?, false)?;
     }
     Ok(format!(
-        "T1/T2 chat parity on {}. ROM {}. {}/{} positions, {} frames from reset. Prompt IDs {:?}, decisions {:?}, stop {}, CRC {crc:04X}. {} KV bytes, all 512 final logits, {} layer CRCs and transcript pixels matched. Decision fields from reset {fields:?}. Text {:?}.",
+        "T1/T2 chat parity on {}. ROM {}. {}/{} positions, {} frames from reset. Prompt IDs {:?}, decisions {:?}, stop {}, CRC {crc:04X}. {restored} restored positions. {} KV bytes, all 512 final logits, {} live layer CRCs and transcript pixels matched. Decision fields from reset {fields:?}. Text {:?}.",
         core.display(),
         sfc::sha256_hex(rom),
         turn.ids.len(),
@@ -380,7 +396,7 @@ fn compare(
         &turn.ids[turn.prompt.len() - 1..],
         turn.reason,
         turn.kv.len(),
-        turn.ids.len() * 5,
+        (turn.ids.len() - restored) * 5,
         turn.text
     ))
 }
@@ -395,19 +411,29 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         return Err("chat capture needs a .png path".into());
     }
     let scratch = Scratch::new("chat-check")?;
-    let (rom, _, hash, capacity) = crate::chat_v1::verify_image(repo, args, scratch.path())?;
+    let (mut rom, _, hash, capacity) = crate::chat_v1::verify_image(repo, args, scratch.path())?;
     let tok = Tokenizer::load(&scratch.path().join("tokenizer.bin"))?;
     let request = crate::flag_value(args, "--request")
         .unwrap_or_else(|| STARTER.into())
         .to_ascii_uppercase();
     script(&request, capacity)?;
     let turn = reference(scratch.path(), &tok, usize::from(capacity), &request)?;
+    let cached = if args.iter().any(|a| a == "--prefix-miss") {
+        prefix::mismatched_fixture(&mut rom)?;
+        sfc::preflight(&rom)?;
+        Some(0)
+    } else if args.iter().any(|a| a == "--quick") {
+        Some(prefix::matched(&tok, &turn.prompt))
+    } else {
+        None
+    };
     let report = compare(
         &core,
         &rom,
         usize::from(capacity),
         &turn,
         capture.as_deref(),
+        cached,
     )?;
     Ok(format!(
         "Chat v1 model {hash}. Request {request:?}. {report}"
@@ -439,6 +465,7 @@ pub(super) fn synthetic(
         &SYNTHETIC_DISPATCH,
         ForwardMode::Chat {
             positions: 18,
+            quick: false,
             tokenizer: &tok,
         },
     )?;
@@ -446,7 +473,7 @@ pub(super) fn synthetic(
     if turn.reason != 3 || turn.ids.len() >= 18 {
         return Err("synthetic chat did not reach an early line boundary".into());
     }
-    let short = compare(core, &rom, 18, &turn, None)?;
+    let short = compare(core, &rom, 18, &turn, None, None)?;
     // The maximum length test uses actual d-pad navigation. Feed an extra
     // letter after the thirtieth and check that cancel restores exactly 30.
     let wide = forward_image(
@@ -457,6 +484,7 @@ pub(super) fn synthetic(
         &SYNTHETIC_DISPATCH,
         ForwardMode::Chat {
             positions: 40,
+            quick: false,
             tokenizer: &tok,
         },
     )?;
@@ -502,8 +530,28 @@ pub(super) fn synthetic(
         }
         Ok(())
     })?;
+    let mut tools = forward_image(
+        repo,
+        tables,
+        pack,
+        true,
+        &SYNTHETIC_DISPATCH,
+        ForwardMode::Chat {
+            positions: 64,
+            tokenizer: &tok,
+            quick: true,
+        },
+    )?;
+    let quick_report = quick::synthetic(&tools, core)?;
+    let restored = prefix::matched(&tok, &turn.prompt);
+    if restored == 0 {
+        return Err("synthetic prefix never matched".into());
+    }
+    let warm = compare(core, &tools, 64, &turn, None, Some(restored))?;
+    prefix::mismatched_fixture(&mut tools)?;
+    let cold = compare(core, &tools, 64, &turn, None, Some(0))?;
     Ok(format!(
-        "{short}\nFull chat draft restored on cancel and resubmitted, ROM {}",
+        "{short}\nFull chat draft restored on cancel and resubmitted, ROM {}\n{quick_report}\n{warm}\nMismatched key: {cold}",
         sfc::sha256_hex(&wide)
     ))
 }
@@ -627,17 +675,18 @@ mod tests {
             let at = 0x1cc00 + 2 * i;
             w[at..at + 2].copy_from_slice(&crc.to_le_bytes());
         }
-        proof(&w, &turn, 18).unwrap();
+        proof(&w, &turn, 18, None).unwrap();
+        assert!(proof(&w, &turn, 18, Some(1)).is_err());
         for addr in [
             4, 0x10, 0x1f46, 0x1f4e, 0x1f70, 0x3290, 0x3293, 0x33ea, 0x3218, 0x3246, 0x300e,
             0x2608, 0x18801, 0x1803, 0xc802, 0x1cc02,
         ] {
             w[addr] ^= 1;
-            assert!(proof(&w, &turn, 18).is_err(), "{addr:x}");
+            assert!(proof(&w, &turn, 18, None).is_err(), "{addr:x}");
             w[addr] ^= 1;
         }
-        assert!(proof(&[], &turn, 18).is_err());
-        assert!(proof(&w, &turn, 11).is_err());
+        assert!(proof(&[], &turn, 18, None).is_err());
+        assert!(proof(&w, &turn, 11, None).is_err());
     }
     #[test]
     fn single_line_preserves_prefix_and_stop_priority() {

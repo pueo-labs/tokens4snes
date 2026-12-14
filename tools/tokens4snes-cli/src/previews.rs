@@ -130,6 +130,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn quick_screen_shows_the_draft_quotient_and_remainder() {
+        let image = decode(include_bytes!("../../../docs/screens/chat-quick.png")).unwrap();
+        let mut frame = crate::emu::EmuFrame {
+            width: image.width,
+            height: image.height,
+            rgb: image.rgb,
+        };
+        let check = crate::projection::chat_check::quick::recorded_division;
+        check(&frame).unwrap();
+        frame.rgb[23 * 8 * 256 + 9] = [0, 0, 0];
+        assert!(check(&frame).is_err());
+    }
+
+    #[test]
     fn chat_screen_matches_the_recorded_controller_turn() {
         let image = decode(include_bytes!("../../../docs/screens/chat-v1.png")).unwrap();
         let mut frame = crate::emu::EmuFrame {
