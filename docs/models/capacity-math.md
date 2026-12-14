@@ -30,7 +30,7 @@ The repository's own history is that cycle-table estimates landed 2.3 to 2.5 tim
 | live factor | 1.25 for display, NMI and audio service during inference | repository planning factor |
 | V, context | 512 tokens, 256 positions | task statement |
 
-Repository receipts used as anchors: the stock int8 model costs 7.21 s per token at position 1 and 27.73 s at position 255 [receipt, T1/T2 parity, FastROM bus model]; the useful int8 loop fits 1,115 + 313.3 x cols clocks per row and each classifier row pays 5,466 clocks outside the loop [receipt, docs/models/language-models.md]. The group-of-three ternary kernel figure of 58 clocks per group in that document is itself a cycle-table estimate, not a receipt.
+Repository receipts used as anchors: the stock int8 model costs 7.21 s per token at position 1 and 27.75 s at position 255 [receipt, T1/T2 parity, FastROM bus model]; the useful int8 loop fits 1,115 + 313.3 x cols clocks per row and each classifier row pays 5,466 clocks outside the loop [receipt, docs/models/language-models.md]. The group-of-three ternary kernel figure of 58 clocks per group in that document is itself a cycle-table estimate, not a receipt.
 
 ### 0.3 Instruction timings used
 

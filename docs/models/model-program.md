@@ -57,7 +57,7 @@ Speeds are planning estimates with no parity tier unless a tier is named.
 
 | Type | Job | Shape | Planning speed | What matters most | Issues |
 | --- | --- | --- | --- | --- | --- |
-| Stock reference | Story text; the baseline for everything | `stories260K` int8 transformer, unchanged | 7.21 s per token at position 1, 27.73 s at 255 (T1/T2 parity, measured) | Stays buildable and verified | #1, #24 |
+| Stock reference | Story text; the baseline for everything | `stories260K` int8 transformer, unchanged | 7.21 s per token at position 1, 27.75 s at 255 (T1/T2 parity, measured) | Stays buildable and verified | #1, #24 |
 | Stock-shape student | A trained-for-the-job model on today's kernels | Same shape as stock, our data | Same as stock | Runs now; first parity receipts for our own training | #39 |
 | Fast dialogue model | Lines for characters, hints, lyrics, drafts | Ternary recurrent core, about 0.3M to 0.5M active, ROM lookup memory | About 1 token per second | Persona states, slots filled from game facts, never a wrong name | #76 |
 | General assistant | Typed questions, tools, notes, facts | Recurrent trunk plus routed experts in the upper layers; about 2M active, 18M to 22M stored on 6 MiB (up to 27M if a five-per-byte format passes) | 4 to 10 s per token | Steps per turn, honest refusal, exact numbers, resume after power-off | #90, #149 |

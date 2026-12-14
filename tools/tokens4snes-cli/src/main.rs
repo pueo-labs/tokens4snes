@@ -77,6 +77,7 @@ mod ternarybench;
 mod tokbench;
 mod tokenizer_cart;
 mod tools;
+mod turn_budget;
 mod tile_spans;
 
 #[allow(unused_imports)]
@@ -204,6 +205,7 @@ fn dispatch() -> Result<(), String> {
         "t3" => cmd_t3(&repo, &args, json),
         "fixup" => cmd_fixup(&repo, &args, json),
         "prefill" => cmd_prefill(&repo, &args, json),
+        "turn-budget" => finish("turn-budget", json, turn_budget::run(&repo, &args)),
         "context" => finish("context", json, context::check()),
         "tools" => cmd_tools(&repo, &args, json),
         "prefix" => cmd_prefix(&repo, &args, json),
@@ -867,6 +869,10 @@ VERBS:
             five receipt prompts (48 greedy steps) and one held-out paragraph.
             This does not choose the packed-ROM multiply form. It is not part
             of all. CI has no model file.
+  turn-budget (--prompt <text> | --prompt-ids N) --reply-ids N [--shape stock|s1|s2]
+            [--cached-ids N] [--call-ids N] [--result-ids N] [--tokenizer <path>] [--json]
+            Count work through the last decision. Prompt IDs include BOS and the cached prefix.
+            Zero reply IDs means a tool renders its answer. Only stock has bus estimates.
   prefill   [--model <path>] [--tokenizer <path>] [--json]
             Compare KV CRC and greedy token ids with the classifier skip on
             and off. Prompt tokens other than the last skip final RMSNorm and

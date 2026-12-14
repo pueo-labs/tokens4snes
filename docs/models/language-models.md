@@ -39,7 +39,7 @@ All rows below are FastROM, T1/T2 parity with the integer reference (layer CRCs,
 
 | Measurement | Value |
 | --- | --- |
-| Stock token, position 1 / 50 / 255 (five layers plus classifier, both cutoffs) | 7.21 / 13.99 / 27.73 s per token, i.e. 0.139 / 0.071 / 0.036 tok/s |
+| Stock token, position 1 / 50 / 255 (five layers plus classifier, both cutoffs) | 7.21 / 13.99 / 27.75 s per token, i.e. 0.139 / 0.071 / 0.036 tok/s |
 | Useful compact-chain loop, width 64 / 172 | 21,164 / 54,996 clocks per row, i.e. 330.7 / 319.7 clocks per MAC; linear fit 1,115 + 313.3 x cols |
 | Share of position-1 time inside useful multiply loops | 85.2M of 154.9M clocks = 55% [derived] |
 | Classifier per-row cost outside the useful loop | 5,466 clocks per output row [derived] |

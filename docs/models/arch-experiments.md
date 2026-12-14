@@ -37,7 +37,7 @@ Code: `src/cost.rs` in the scratch crate (section 8). The unit is FastROM bus ma
 | --- | ---: | --- | --- |
 | Stock int8 useful row loop | 1,115 + 313.3 x cols clocks | measured | language-models.md 1.2; 313 to 331 clocks per MAC |
 | Stock int8 per-row cost outside the loop | 5,466 clocks | derived from measured | classifier receipt 13,634,572 / 512 rows minus useful loop |
-| Stock whole token (layers + classifier), pos 1 / 50 / 255 | 154.9M / 300.5M / 595.6M clocks | measured | `sequence --cache-traffic`, both cutoffs (bus model) |
+| Stock whole token (layers + classifier), pos 1 / 50 / 255 | 154.9M / 300.5M / 596.0M clocks | measured, T1/T2 parity | `sequence --cache-traffic`, both cutoffs (bus model) |
 | Stock attention per (head, key), keys 1 to 50 / beyond 50 | 74,307 / 35,994 clocks | derived from measured | same receipts |
 | Stock non-matrix cost per element op (6d + 2ff per layer) | 12,240 clocks | fitted here | makes the stock shape reproduce pos 1 exactly |
 | Live factor (game running) | 1.25 | measured | radio-phases, 1.245 to 1.249 |
@@ -59,7 +59,7 @@ Matrices per layer: Q, K and V share one table build, O has its own, the SwiGLU 
 
 ### 1.2 Calibration check
 
-The stock shape under the family (a) model gives 154.9M / 299.0M / 594.1M clocks at positions 1 / 50 / 255, against 154.9M / 300.5M / 595.6M measured (0.0% / -0.5% / -0.3%). Position 1 is fitted, and the attention constants come from the same receipts, so this is a consistency check, not a held-out validation. Mean over positions 0 to 255: **18.8 s/token bus, 23.5 s live**. The most important unverified term is attention for (b). Its estimated static-scale head is 30% (B1) and 25% (B2) of the (b) token. If attention instead cost what the stock head measures per (head, key), (b) would cost 1.35 s rather than 0.93 s at B1, and 4.56 s rather than 3.96 s at B2. That moves (b) further behind (c), not ahead.
+The stock shape under the family (a) model gives 154.9M / 299.0M / 594.1M clocks at positions 1 / 50 / 255, against 154.9M / 300.5M / 596.0M measured with T1/T2 parity (0.0% / -0.5% / -0.3%). Position 1 is fitted, and the attention constants come from the same receipts, so this is a consistency check, not a held-out validation. Mean over positions 0 to 255: **18.8 s/token bus, 23.5 s live**. The most important unverified term is attention for (b). Its estimated static-scale head is 30% (B1) and 25% (B2) of the (b) token. If attention instead cost what the stock head measures per (head, key), (b) would cost 1.35 s rather than 0.93 s at B1, and 4.56 s rather than 3.96 s at B2. That moves (b) further behind (c), not ahead. The original transcript below uses an older rounded total at position 255. The [current bus receipt](../math.md#packed-attention-reads-across-both-stock-wram-banks) gives 595,975,122 clocks.
 
 ## 2. Data and evaluation
 
