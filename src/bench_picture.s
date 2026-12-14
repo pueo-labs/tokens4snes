@@ -304,6 +304,9 @@ MAP = $0800
     bne @browse
     bit #$0040
     beq @open
+    ldx a:LAST_PAD
+    cpx #$0040
+    bne @view
     jsr gallery_file
     jmp @display
 @open:

@@ -2,6 +2,16 @@
 
 For music, see [Pulse Deck Jam](#pulse-deck-jam) or [Afterimage Sessions](#afterimage-sessions).
 
+## Pair a save with its game
+
+Postcard Harbor, Pulse Deck Jam and Afterimage Sessions all use 2,048-byte batteries. The same file size does not make them interchangeable. Keep a copy of the original before importing or moving a save.
+
+**OTHER GAME SAVE** means a cartridge recognized another game's journal and blocked writing. You can still play. Close the emulator, preserve the file and pair it with the correct cartridge. Give each game its own battery file.
+
+The [cartridge check](../src/creative_battery.inc) reads the two-byte marker and version at offsets 0 and 1,024. It recognizes the other two games' version 1 headers, even on a page with a damaged checksum. A cleared commit marker still permits the normal interrupted-write recovery. This check cannot identify unrelated formats or a file whose identifying bytes have been lost.
+
+Press the save button by itself. Use X for a postcard, Select for a reply or Up for a finished mix. Release the button before confirming a replacement.
+
 ## Postcard Harbor on a computer
 
 Save a print with X in Postcard Harbor or its turntable edition. Close the emulator so it finishes writing the battery, then work on a copy of the 2,048-byte `.srm`. An emulator save state contains more than battery RAM and will not work here.

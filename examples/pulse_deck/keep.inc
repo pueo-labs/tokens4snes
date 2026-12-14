@@ -120,8 +120,10 @@ SONG_FIRST=JAM
     beq @done
     ldx a:TRANSFER
     bne @done
+    ldx a:READ_ONLY
+    bne @done
     lda a:LAST_PAD
-    bit #$8000
+    cmp #$2000
     bne @done
     lda a:ARMED
     bne @toggle

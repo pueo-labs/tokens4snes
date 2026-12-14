@@ -93,10 +93,15 @@ keep_light:
     sta VMDATAL
     ; Swap the instruction strip only when the question opens or closes.
     ; Row 28 is below the visible screen. Row 25 holds the usual controls.
+    lda a:READ_ONLY
+    beq @question
+    lda #2
+    bra @strip_id
+@question:
     lda a:CONFIRM
-    beq :+
+    beq @strip_id
     lda #1
-:
+@strip_id:
     cmp a:PROMPT
     beq @done
     sta a:PROMPT
@@ -104,6 +109,9 @@ keep_light:
     cmp #0
     beq :+
     ldx #28*64
+    cmp #1
+    beq :+
+    ldx #29*64
 :
     ldy #25*32
     sty VMADD

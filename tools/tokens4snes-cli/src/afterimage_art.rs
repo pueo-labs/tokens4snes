@@ -66,7 +66,7 @@ pub(super) const QUIZ: [&str; 6] = [
     "THREE IN A ROW",
 ];
 
-pub(super) const STATUS: [&str; 7] = [
+pub(super) const STATUS: [&str; 8] = [
     "UP KEEP AT END",
     "DOWN PLAY SAVED",
     "UP KEEP THIS TAKE",
@@ -74,6 +74,7 @@ pub(super) const STATUS: [&str; 7] = [
     "SAVED MIX",
     "KEPT  DOWN PLAY",
     "THREE TO WIN",
+    "OTHER GAME SAVE",
 ];
 
 pub(super) fn strip(caption: &str) -> Vec<u8> {

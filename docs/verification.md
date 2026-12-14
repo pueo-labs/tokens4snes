@@ -398,6 +398,8 @@ Run `notice-check --core <library>`. The route checks every room pixel, the key 
 
 For a proposed row schedule, use `tile-spans --setup 48 --cell 16 --dirty 1,2,6,7,8,20,21,30`. With those illustrative clock costs, the optimal spans are 1 through 8, 20 through 21 and 30 alone. They cost 320 units versus 512 for isolated cells and 560 for the full row. The offline tool only combines cells in one legal row. The native game uses the simpler one-span-per-changed-row rule measured above.
 
+The stage replay presses Right with Y or A, then Left with B. It checks the cue on the right and a single swap on the left while the buttons stay down.
+
 The Vanishing Act also keeps the stage map resident. Replaying the same wing uploads zero bytes, moving the hand uploads ten, and changing the message alone uploads 64. In the three-act emulator replay the gaze and message together used 1344 bytes. The largest act transition used 1728 bytes, down from the previous full 2048-byte map. The stage now reads the controller during the VBlank reserved for each live upload and dispatches its fresh edges immediately afterwards. All eight sampled transfers started on NTSC scanline 228, after auto-read. The largest finished on line 239 on both Mesen-S and Snes9x. A regression alternates silk, swap and encore on adjacent fields. It checks a caught swap held for four fields, the omitted-cue control, a fresh reveal, an immediate encore and the visible response to a swap on the next field. The earlier cartridge missed that last input. The stage suite also checks the volunteer, sound and interrupted saves.
 
 The stage also keeps the 2048-byte tilemap in WRAM between controller fields. Changing wings rewrites five tile words. A message change writes the new text and clears the rest of its 30-word caption area, so shorter messages erase their predecessors. Either edit previously rebuilt the entire shadow map and all its labels. A diagnostic seeds two untouched tile words after boot. Both survive the message and hand edits, then the next gaze change replaces them. The VRAM transfer sizes above are unchanged. Before and after this change, the curtain-call PNG matched byte for byte on each core and the eight interrupted-save checks passed.
@@ -440,25 +442,25 @@ The README features six of the captures below. Mesen-S supplies the two watch lo
 | [cape-orion](screens/cape-orion.png) | Mesen-S | `57656cdca0da8e8dd64cc3d83de98a2dfcdd5db79ab0b1b22e8d81664e8009df` |
 | [cape-orion-ja](screens/cape-orion-ja.png) | Mesen-S | `0adc85a698c49fbe501242d6a75dcb2265a3d4fa658ee0267c99d999e4b7226c` |
 | [notices](screens/notices.png) | Mesen-S | `0ed17bd38a6063113b6b975004673395c948c5465bf83634cffb62af951a7a88` |
-| [postcard-harbor](screens/postcard-harbor.png) | Snes9x | `dddffb0720ccd0af63e0706743ac71b98c4b62961400d4416f86974c39aab80e` |
-| [picture-pair](screens/picture-pair.png) | Snes9x | `5a795654f6a094926e7eef396b7395f8f3c2167598ba5c54cbb81b875d33862f` |
-| [vanishing-act](screens/vanishing-act.png) | Snes9x | `1bfeba96c05d96077299c589a268039e2a4071300347b41ef4cf4ab3f4b312e0` |
+| [postcard-harbor](screens/postcard-harbor.png) | Snes9x | `5c712666177383160efd2810ef4c6064678a86a81f7bf9a2eb4f99a7f27e4be1` |
+| [picture-pair](screens/picture-pair.png) | Snes9x | `058ca6ca6568063c8c2873819272758456554d75a8d4616f9548ea898514cc4a` |
+| [vanishing-act](screens/vanishing-act.png) | Snes9x | `f8bfcbdb300e0155722680d7cc93b9a00e4abb7843e0d8a6b108a9599db531e4` |
 | [intermission-matinee](screens/intermission-matinee.png) | Snes9x | `7e095c6ada518db3a6d98028d94a7bccf0f55b16fb957dfa2ba787200174935d` |
 | [turtle-dive](screens/turtle-dive.png) | Snes9x | `51f27794e353cf6b1f235f16ddbb094c66ddcce1305946c008bc8a8471daaf5f` |
 | [comet-dispatch](screens/comet-dispatch.png) | Snes9x | `0b1ab728d3bb3e0597416d94e98a2a5010d8cf27cfaed30f1172927a97000647` |
 | [measure-yard](screens/measure-yard.png) | Snes9x | `5954d031f8c45568e03898323cdd0714a701eef6516b9ffa5bdbf8abab33e765` |
 | [pulse-deck](screens/pulse-deck.png) | Snes9x | `4cb7ba0a8f28bf087e574fbe0cb9390b05bbc729261c307efa27b13fc2e9bbcb` |
-| [pulse-jam](screens/pulse-jam.png) | Snes9x | `796374de5500edce4790840ee9764c706440b900509d3a561b1fc47d3073e07b` |
+| [pulse-jam](screens/pulse-jam.png) | Snes9x | `e2de1e3475e9df90ab3668764da308cbbcb3eb5dd30dcc7d537345ae9e335751` |
 | [pulse-glass-echo](audio/pulse-glass-echo.wav) | Snes9x | `47bf2fecc6f50afb6fe946171314d8702d91fbc1ce1cca46587e5364ebd9c8f5` |
 | [night-bus](screens/night-bus.png) | Snes9x | `a3be9de198a98c6ff1d4ec9fbfda5501dfadf1694c6b6e3473569f965674bbdc` |
-| [afterimage-sessions](screens/afterimage-sessions.png) | Snes9x | `5ea70a2133f9ebd1c4d7f70676ee145ccd1c80c01e35b7cc01051dd472863844` |
+| [afterimage-sessions](screens/afterimage-sessions.png) | Snes9x | `208122ce3854d0262e1a73830374e8363ca48d6925f21a9ef88edd0f5de1e60f` |
 | [last-waltz](screens/last-waltz.png) | Snes9x | `26e261b4d6d1ecd8c02620b1c02dc5c9b2de3aa92ee8ca0b785a41c852695a88` |
 | [ferry-chest](screens/ferry-chest.png) | Snes9x | `7748db2b12f689a8bf882766b26842c1fa6bcc7d56158f4f3f7ef6fb4b554f17` |
 | [measure-cadence](screens/measure-cadence.png) | Snes9x | `740a92ff6cc0a4267cdc6c0f7c907570ac174cedefed5e6eb7292a3a5336fb0a` |
-| [picture-turntable](screens/picture-turntable.png) | Snes9x | `6727644e0764ef2daf71a4c57b8dff5388cc9aa67542656a09d4548329150f69` |
-| [wharf-lantern](screens/wharf-lantern.png) | Snes9x | `00718601960ef8e459cccf120c6ef59196eb6870897d31bbcdc394016edfb0bd` |
-| [signal-flags](screens/signal-flags.png) | Snes9x | `fda66622790173cfbe8bd2a4047932ad95587fcda0dab721fcf398501dd6fe31` |
-| [gatehouse](screens/gatehouse.png) | Snes9x | `e562997966bcf996728fecba8651c7f02401cb9dd132f8840dd23b17ef731c4e` |
+| [picture-turntable](screens/picture-turntable.png) | Snes9x | `6436772bc2a80b2b528c10dc9ee2049611e2ea9b428d810d421c3673d5802101` |
+| [wharf-lantern](screens/wharf-lantern.png) | Snes9x | `39adf20d709db3fa498b2c6a5c182654609b9e6ea25a2fae205392d53d901ed2` |
+| [signal-flags](screens/signal-flags.png) | Snes9x | `fc09fd254973084caf879f8cbde6cfecd125228f3c94ba4e5f0766acac3a5a04` |
+| [gatehouse](screens/gatehouse.png) | Snes9x | `69dd83eecaa64962d197507da3afa42b94158ecc7cfb81ea41a3ccc63e997c75` |
 
 ```sh
 cli=tools/tokens4snes-cli/target/release/tokens4snes-cli

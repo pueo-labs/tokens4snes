@@ -72,7 +72,7 @@ A held key gives one note. Two different taps before a sixteenth use the last ta
 
 Open `build/pulse-deck-jam.sfc` or kit image 40. The Jam and Glass Echo editions are separate. Jam uses a fixed musical rule and needs no checkpoint. The replay compares a pinned performance with an untouched run on the same core. It checks step order, the sixteenth grid, both note rows, the loop lamp, stereo differences, cancellation and return to the original mix. The [audio and memory layout](math.md#pulse-deck-jam) describes the two alternating bars.
 
-On both cores, the 590-field replay of ROM `776839d563ac04a4ea67a6228a5a07da05a0519d45fe17a16f326cd040214366` logged 77 successive steps. Counts below are samples differing from the untouched performance by more than two PCM counts. The second call overlaps the held reply.
+On both cores, the 590-field replay of ROM `e2de1e3475e9df90ab3668764da308cbbcb3eb5dd30dcc7d537345ae9e335751` logged 77 successive steps. Counts below are samples differing from the untouched performance by more than two PCM counts. The second call overlaps the held reply.
 
 | Jam passage | Snes9x left / right | Mesen-S left / right |
 | --- | ---: | ---: |
@@ -83,7 +83,7 @@ On both cores, the 590-field replay of ROM `776839d563ac04a4ea67a6228a5a07da05a0
 
 ### Keep a favorite answer
 
-**Select** arms a first save. If a reply already exists, release Select and press it again at REPLACE to arm a replacement. B dismisses the question without clearing the live loop. The question expires after 180 controller fields. The SAVED lamp glows amber until the last step of a nonempty Pilot bar, then turns green. The saved part is the 16-step reed melody, including its rests. You can arm it during your call. Once armed, press Select to disarm it. Silence leaves the last saved reply intact.
+Release other buttons and tap **Select** to arm a first save. If a reply already exists, release Select and press it again at REPLACE to arm a replacement. B dismisses the question without clearing the live loop. The question expires after 180 controller fields. The SAVED lamp glows amber until the last step of a nonempty Pilot bar, then turns green. The saved part is the 16-step reed melody, including its rests. You can arm it during your call. Once armed, press Select to disarm it. Silence leaves the last saved reply intact.
 
 **L** brings the saved part back. The lamp turns amber during transfer. The R lamp shows when looping starts at the next bar boundary after transfer. Try changing from House to Break underneath the same melody. **B** cancels an armed save or a pending recall and releases the loop at the boundary. It leaves the battery intact.
 

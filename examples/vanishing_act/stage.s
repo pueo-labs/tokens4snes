@@ -168,12 +168,17 @@ MAP = $0800
     bit #$0200
     beq @right
     stz a:WING
-    jmp @update
+    bra @moved
 @right:
     bit #$0100
     beq @silk
-    lda #1
-    sta a:WING
+    ldx #1
+    stx a:WING
+@moved:
+    ; Keep the same edge in A so a simultaneous cue or swap uses the
+    ; new hand position. Paint once, after both changes have landed.
+    bit #$c080
+    bne @silk
     jmp @update
 @silk:
     bit #$0080

@@ -26,7 +26,7 @@ The room hides the take name and replaces the trigger lamps with three score lig
 
 ## Keep your performance
 
-Play a complete A, B or Y take. Try starting Glass Ferry with L held, adding R for the second bass phrase, then letting go of both for the return. Wait for UP KEEP THIS TAKE and tap Up. If a mix already exists, release and tap Up again within 180 fields to replace it. Wait for KEPT before switching off.
+Play a complete A, B or Y take. Try starting Glass Ferry with L held, adding R for the second bass phrase, then letting go of both for the return. Wait for UP KEEP THIS TAKE and tap Up by itself. If a mix already exists, release and tap Up again within 180 fields to replace it. Wait for KEPT before switching off.
 
 Tap Down to play the saved performance, including after a restart. During saved playback the shoulder buttons leave the original choices intact. Start opens the same song for a fresh live performance. X stops without erasing the save. The listening quiz never writes to the battery.
 
@@ -46,4 +46,4 @@ cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
 
 Use fresh output paths for `--capture room.png --wav early.wav --late-wav late.wav --glass-capture glass.png --glass-wav glass.wav --quiz-capture win.png`. The [original room view](screens/afterimage-sessions.png) shows the early take.
 
-Both cores replay ROM SHA-256 `5ea70a2133f9ebd1c4d7f70676ee145ccd1c80c01e35b7cc01051dd472863844`. The check compares all three 256-step attack logs, swing timing, stereo placement, endings, both shoulder orders, ferry position and the quiz display. The two control scores differ by eight kick hits. A scripted player checks the actual drum attacks before guessing. Human recognition and listening preference remain open in [issue #52](https://github.com/pueo-labs/tokens4snes/issues/52).
+Both cores replay ROM SHA-256 `208122ce3854d0262e1a73830374e8363ca48d6925f21a9ef88edd0f5de1e60f`. The check compares all three 256-step attack logs, swing timing, stereo placement, endings, both shoulder orders, ferry position and the quiz display. The two control scores differ by eight kick hits. A scripted player checks the actual drum attacks before guessing. Human recognition and listening preference remain open in [issue #52](https://github.com/pueo-labs/tokens4snes/issues/52).

@@ -86,6 +86,8 @@ These increments fit inside Waves 12 to 20. They let the kit, instruments and ga
 | 17 to 19. Games and maker (#55, #19, #20, #97, #26) | Give the maker one reusable cancel and resume route. Port it to an edited village and a second genre. Try a real layer indicator in the terminal before spending sprite and DMA budget in a game. | An edited scene survives cancellation and reload. Check opponent legality, clue truth and player control with inference off. Compare IDs, NMI peak and controller response with the indicator on and off. |
 | 20. Qualification (#68, #49) | Freeze image digests and rights inventory. Test region independently from language. Record physical board, console, video standard and controller. | Compare physical IDs and CRC to the same revision. Keep releases source only until the rights gate is met. |
 
+For #82 and #102, Postcard Harbor, Pulse Deck Jam and Afterimage Sessions now protect each other's [version 1 saves](docs/save-format.md) and require a separate save press. Next, check the other battery games for shared file sizes and conflicting headers. The Vanishing Act (#55) now accepts a move and an action together. Try a bell on the right followed by a swap on the left in the [playtest](docs/playtest.md#the-vanishing-act).
+
 ### Listening and playtests during training
 
 1. Compare the two [club rooms](docs/intermission-club.md) (#9). Check the opening cue, punchline, miss and room cut on the same volume setting. In [Afterimage](docs/afterimage-sessions.md) (#52), press Select for a blind test of the two kick returns. Compare the first and last guesses, then ask which part players solo in Glass Ferry. After a full set, keep the mix with Up and try exchanging the exported battery and MIDI (#82).

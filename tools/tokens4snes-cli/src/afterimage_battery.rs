@@ -46,6 +46,17 @@ pub(super) fn check(core: &Path, rom: &[u8]) -> Result<(), String> {
         2410..=2420 => UP,
         _ => 0,
     };
+    // One real-format postcard with a one-letter caption and blank print.
+    let mut foreign = vec![0; 2048];
+    foreign[..8].copy_from_slice(&[0xa7, 1, 1, 0, 1, 1, 0, b'A']);
+    let crc = crate::ref_model::crc16_ccitt(&foreign[1..779], 0xffff);
+    foreign[779..781].copy_from_slice(&crc.to_le_bytes());
+    let before = foreign.clone();
+    let locked = emu::drive_battery(core, rom, 2440, play, &mut foreign)?;
+    if foreign != before {
+        return Err("River Room changed a postcard battery".into());
+    }
+    status(&locked, 7)?;
     let live = emu::drive_battery(core, rom, 2440, play, &mut bytes)?;
     status(&live, 5)?;
     let Some((1, first)) = mix::read(&bytes) else {
@@ -90,6 +101,8 @@ pub(super) fn check(core: &Path, rom: &[u8]) -> Result<(), String> {
     let old = bytes.clone();
     let replace = |f| match f {
         65 => 256,
+        // An overlapping shoulder must not count as the first confirmation.
+        2390..=2395 => UP | L,
         2410..=2610 | 2630 | 2645 => UP,
         _ => 0,
     };

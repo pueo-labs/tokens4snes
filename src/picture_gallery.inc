@@ -17,6 +17,8 @@ G_WORK = $1400
 CARD = 258
 G_BYTES = 4+3*CARD
 G_MAGIC = $a7
+OWNER_TAG = G_MAGIC
+.include "creative_battery.inc"
 
 .proc gallery_crc
     .a8
@@ -285,6 +287,12 @@ G_MAGIC = $a7
 .proc gallery_file
     .a16
     .i16
+    jsr foreign_battery
+    bcc :+
+    lda #5
+    sta a:G_TAG
+    rts
+:
     jsr gallery_same
     bcc @save
     lda #3
@@ -372,6 +380,11 @@ G_MAGIC = $a7
     beq @empty
     cmp #3
     beq @same
+    cmp #5
+    bne :+
+    ldx #foreign_hint
+    bra @label
+:
 .ifdef POSTCARD_TURN
     ldx #turn_hint
     jmp gallery_text
@@ -463,6 +476,7 @@ picture_hint: .asciiz "START EDIT X SAVE Y GALLERY"
 .ifdef POSTCARD_TURN
 turn_hint: .asciiz "A POSTCARD TURNTABLE"
 .endif
+foreign_hint: .asciiz "OTHER GAME SAVE"
 saved_hint: .asciiz "POSTCARD SAVED"
 empty_hint: .asciiz "GALLERY EMPTY"
 same_hint: .asciiz "ALREADY SAVED"

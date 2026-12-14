@@ -3,6 +3,10 @@
 .assert SONG_BYTES > 0 .and SONG_BYTES < 256, error, "bad song length"
 .assert WORK+9+SONG_BYTES <= PLAYED, error, "journal overlaps live performance"
 .assert PLAYED+SONG_BYTES <= KEPT, error, "live performance overlaps kept take"
+OWNER_TAG=SONG_TAG
+READ_ONLY=$66
+.include "creative_battery.inc"
+
 .proc checksum
     .a8
     rep #$20
@@ -129,6 +133,10 @@
 @done:
     rep #$20
     .a16
+    jsr foreign_battery
+    lda #0
+    rol
+    sta a:READ_ONLY
     rts
 .endproc
 

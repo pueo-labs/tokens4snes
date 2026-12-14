@@ -581,7 +581,7 @@ rti_stub: rti
 .byte "AFTERIMAGE-ART",0
 palette: .res 32
 backdrop: .res 2048
-labels: .res 29*32
+labels: .res 30*32
 lamp: .res 6
 river: .res 32*42
 tiles: .res TILE_BYTES

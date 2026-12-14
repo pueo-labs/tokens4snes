@@ -118,7 +118,25 @@ pub(super) fn gallery_replay(
     prompt: &str,
     turn: bool,
 ) -> Result<(), String> {
+    // A full-sized battery from Jam can have its only reply on either page.
+    for offset in [0, PAGE] {
+        let mut foreign = vec![0; 2 * PAGE];
+        let p = &mut foreign[offset..];
+        p[..9].copy_from_slice(&[0xd5, 1, 1, 0, 2, 1, 0, 16, 3]);
+        let crc = crate::ref_model::crc16_ccitt(&p[1..24], 0xffff);
+        p[24..26].copy_from_slice(&crc.to_le_bytes());
+        let before = foreign.clone();
+        let locked = play(core, rom, &mut foreign, 70, &[(20, SAVE), (45, SAVE)])?;
+        if before != foreign {
+            return Err(format!("postcard changed Jam battery at page {offset}"));
+        }
+        status(&locked, weights, prompt, b"OTHER GAME SAVE")?;
+    }
     let mut battery = vec![0xff; 2 * PAGE];
+    play(core, rom, &mut battery, 70, &[(20, SAVE | 1)])?;
+    if battery.iter().any(|&b| b != 0xff) {
+        return Err("B and X together filed a postcard".into());
+    }
     let empty = play(core, rom, &mut battery, 70, &[(20, OPEN)])?;
     status(&empty, weights, prompt, b"GALLERY EMPTY")?;
     let saved = play(core, rom, &mut battery, 70, &[(20, SAVE)])?;

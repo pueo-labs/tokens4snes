@@ -27,7 +27,7 @@ The controls below were read from the 65816 input code. Emulator waits come from
 - **Only controller 1 is read.**
 - **A left and right pointer pair means the D-pad.** Intermission Club draws a left pointer and a right pointer before its paging and choice prompts for D-pad Left and Right. Notice Board and TURTLE spell out LEFT RIGHT. Intermission's set list also uses the R shoulder button for a reprise.
 - **B cancels inference on a fresh press.** If B was already held when the model started, release it and press it again.
-- **To replay a battery game from the beginning,** erase its save file on the flash cartridge.
+- **To start fresh,** close the emulator and move the battery file to a backup location. On a flash cartridge, back up the save before clearing it. If you see OTHER GAME SAVE, [check the cartridge and battery pairing](save-format.md#pair-a-save-with-its-game).
 
 ## Feedback form
 
@@ -148,7 +148,7 @@ Images 14 to 16. You are the emcee in two rooms. Land the callback that this aud
 
 Images 17 to 19 have three volunteers: learned, attentive and distracted. Cue the volunteer, then swap the prop while they look away.
 
-**Controls:** D-pad Left and Right move your hand. A raises a silk on your side. Y rings the bell. B swaps the prop. Select starts a new show. The opening line gives the rule: cue one side, then swap on the other while the volunteer looks away. The curtain call shows this show's result and the saved best show. Press A to revisit the trick with the most catches. Ties go to the later trick. A steps through the three reveals, B returns to the scores and Select starts over.
+**Controls:** D-pad Left and Right move your hand. A raises a silk on your side. Y rings the bell. B swaps the prop. Press a direction and an action together to move first and act on the new side. Select starts a new show. The opening line gives the rule: cue one side, then swap on the other while the volunteer looks away. The curtain call shows this show's result and the saved best show. Press A to revisit the trick with the most catches. Ties go to the later trick. A steps through the three reveals, B returns to the scores and Select starts over.
 
 **Try this:** press B with no cue. Cue the side you are swapping and get caught. Cue the other side, then swap. Finish three acts, then compare the same cues on the other two volunteers without knowing which is which.
 

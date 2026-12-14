@@ -90,6 +90,11 @@ SONG_FIRST=PAGE
 ; Only a finished live set can replace a take. A second fresh Up confirms.
 .proc keep_mix
     .a16
+    lda a:READ_ONLY
+    bne @done
+    lda a:LAST_PAD
+    cmp #$0800
+    bne @done
     lda a:REPLAY
     bne @done
     lda a:COUNT
@@ -134,6 +139,11 @@ SONG_FIRST=PAGE
 @check:
     lda a:QUIZ
     bne @quiz
+    lda a:READ_ONLY
+    beq :+
+    lda #7
+    bra @show
+:
     lda a:REPLAY
     beq @live
     lda a:MASK

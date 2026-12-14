@@ -269,6 +269,18 @@ fn battery(core: &Path, rom: &[u8]) -> Result<(), String> {
         175..=177 => 1 << 2,
         _ => 0,
     };
+    // A River Room performance must survive a Jam save attempt unchanged.
+    let mut foreign = vec![0; 2048];
+    foreign[..9].copy_from_slice(&[0xd6, 1, 1, 0, 2, 2, 0, 65, 3]);
+    let crc = crate::ref_model::crc16_ccitt(&foreign[1..73], 0xffff);
+    foreign[73..75].copy_from_slice(&crc.to_le_bytes());
+    let before = foreign.clone();
+    let locked = emu::drive_battery(core, rom, 270, take, &mut foreign)?;
+    if foreign != before {
+        return Err("Jam changed a River Room battery".into());
+    }
+    let view = emu::crop_black(locked.frame.as_ref().ok_or("missing save warning")?);
+    scene_tiles::verify_caption(&view, 25, "OTHER GAME SAVE")?;
     let mut phrase = [0; 16];
     phrase[7] = 1;
     phrase[10] = 2;
@@ -303,6 +315,8 @@ fn battery(core: &Path, rom: &[u8]) -> Result<(), String> {
     // is required even if the first press lasts longer than the prompt.
     let held = |f| match f {
         63..=65 => MID,
+        // A chord must not open the question before the held press.
+        150..=152 => (1 << 2) | (1 << 9),
         175..=385 => 1 << 2,
         _ => 0,
     };

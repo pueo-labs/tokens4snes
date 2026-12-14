@@ -375,6 +375,33 @@ fn visible_rehearsal(core: &Path, rom: &[u8]) -> Result<String, String> {
         [GLOVE, "THE HAND WAS QUICKER", LEFT],
         [BIRD, LESSON, LEFT],
     ];
+    // Moving and acting in the same field should match the two separate
+    // presses. Keep the swap held across the paint to catch repeated actions.
+    for cue in [1 << 1, 1 << 8] {
+        let pad = |field| match field {
+            12 => (1 << 7) | cue,
+            24..=30 => (1 << 6) | 1,
+            _ => 0,
+        };
+        emu::drive_pad_checkpoints(core, rom, pad, &[16, 30], 0x50, |run| {
+            let image = emu::crop_black(run.frame.as_ref().ok_or("missing moving cue")?);
+            let w = &run.wram;
+            if run.frames == 16 {
+                if w[0x46] != 1 || w[0x4e] != if cue == 2 { 5 } else { 1 } {
+                    return Err(format!("moving cue {cue} lost or used the old wing"));
+                }
+                scene_tiles::verify_caption(&image, 20, EYES)?;
+                scene_tiles::verify_caption(&image, 22, RIGHT)?;
+            } else {
+                scene_tiles::verify_caption(&image, 22, LEFT)?;
+                if cue == 2 {
+                    scene_tiles::verify_caption(&image, 18, GLOVE)?;
+                    scene_tiles::verify_caption(&image, 20, "THE HAND WAS QUICKER")?;
+                }
+            }
+            Ok(())
+        })?;
+    }
     let moves = [(12, 1 << 7), (24, 1 << 1), (36, 1 << 6), (48, 1), (60, 1 << 2)];
     let fields: Vec<_> = moves.iter().flat_map(|&(edge, _)| edge..=edge + 5).collect();
     let (_, trace) = emu::drive_audio_views(core, rom, 200, |f| {

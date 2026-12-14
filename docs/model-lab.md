@@ -180,7 +180,7 @@ The build fits the signed cell classifiers on your computer and packs the distin
 
 ![The wharf training cartridge renders a copper lantern on cream paper](screens/wharf-lantern.png)
 
-The wharf model reproduced every cell for all six training captions. The Snes9x screenshot shows `lamp at the wharf` on ROM `00718601960ef8e459cccf120c6ef59196eb6870897d31bbcdc394016edfb0bd`. Compare a new subject or paraphrase with the intended drawing before drawing conclusions about recognition. The earlier held-out study still uses only the original four training prints.
+The wharf model reproduced every cell for all six training captions. The Snes9x screenshot shows `lamp at the wharf` on ROM `39adf20d709db3fa498b2c6a5c182654609b9e6ea25a2fae205392d53d901ed2`. Compare a new subject or paraphrase with the intended drawing before drawing conclusions about recognition. The earlier held-out study still uses only the original four training prints.
 
 Run the same scoring rule against your own evaluation file:
 
@@ -211,7 +211,7 @@ The gatehouse study gives the same picture decoder six original drawings. Each h
 
 The last column gives retrieval access to the **correct target image** to select the best possible whole training drawing. All six predictions differed from every training drawing. Four beat even that whole-drawing upper bound. The pointed arch was harder, and changing the word order affected both of its outputs. A hand-written builder could also combine these particular pieces. The experiment demonstrates learned reuse on three held-out combinations in a controlled drawing family. Unfamiliar objects, layouts and open-ended image quality still need independent evaluation.
 
-Snes9x and Mesen-S checked all six prompt builds, including all predicted cells, 57,344 displayed pixels per frame and gallery recovery. The screenshot is from Snes9x on stock LoROM `e562997966bcf996728fecba8651c7f02401cb9dd132f8840dd23b17ef731c4e`. Reproduce it with `console-bench --suite picture` using the same prints and prompt, plus `--core` and `--capture`.
+Snes9x and Mesen-S checked all six prompt builds, including all predicted cells, 57,344 displayed pixels per frame and gallery recovery. The screenshot is from Snes9x on stock LoROM `69dd83eecaa64962d197507da3afa42b94158ecc7cfb81ea41a3ccc63e997c75`. Reproduce it with `console-bench --suite picture` using the same prints and prompt, plus `--core` and `--capture`.
 
 ### A postcard on the turntable
 
@@ -250,7 +250,7 @@ operation after the Mode 0 restore, and their native cells and pixels
 match the ordinary cartridge.
 
 The sailboat turntable ROM has SHA-256
-`6727644e0764ef2daf71a4c57b8dff5388cc9aa67542656a09d4548329150f69`.
+`6436772bc2a80b2b528c10dc9ee2049611e2ea9b428d810d421c3673d5802101`.
 The replay checks nine complete displayed frames against an independent
 fixed-point transform, including reversals, held input and both angular
 limits. Both emulator lineages reproduce the exact 15-bit SNES
@@ -282,7 +282,7 @@ The training sheet shows eight ordered combinations on a two-flag mast. Four com
 "$cli" build --target picture --prints test/painter/signal-flags.txt --ordered-features --prompt "the diamond flag over the bars flag" --out build/signal-flags.sfc
 ```
 
-For each of the eight prompts, Snes9x and Mesen-S checked all 192 predicted cells, 57,344 displayed pixels and gallery recovery. Both also replayed a two-panel dusk prompt with the same model. The pictured cartridge has SHA-256 `fda66622790173cfbe8bd2a4047932ad95587fcda0dab721fcf398501dd6fe31`. [Training sheet](../test/painter/signal-flags.txt) · [Held-out sheet](../test/painter/signal-flags-eval.txt)
+For each of the eight prompts, Snes9x and Mesen-S checked all 192 predicted cells, 57,344 displayed pixels and gallery recovery. Both also replayed a two-panel dusk prompt with the same model. The pictured cartridge has SHA-256 `fc09fd254973084caf879f8cbde6cfecd125228f3c94ba4e5f0766acac3a5a04`. [Training sheet](../test/painter/signal-flags.txt) · [Held-out sheet](../test/painter/signal-flags-eval.txt)
 
 ## The Vanishing Act
 
