@@ -38,11 +38,18 @@
     tay
     load_generated_id
     sta a:$68
+.ifdef CHAT_V1
+    jmp @token
+.else
     bra @token
+.endif
 @first:
-.ifdef TERMINAL_SETTINGS
+.if .defined(TERMINAL_SETTINGS) .or .defined(CHAT_V1)
     lda #0
     sta f:$7e323a
+.ifdef CHAT_V1
+    sta f:CHAT_BREAK
+.endif
 .endif
     lda #0
     ldx #0
@@ -55,7 +62,11 @@
     ldx #0
 @edit_hint:
     lda result_hint,x
+.ifdef CHAT_V1
+    sta f:$7e2e82,x
+.else
     sta f:$7e2842,x
+.endif
     inx
     inx
     cpx #12
@@ -66,12 +77,13 @@
 @chat_title:
     lda chat_title,y
     and #255
-    sta f:$7e2882,x
+    sta f:$7e2856,x
     iny
     inx
     inx
     cpy #chat_title_end-chat_title
     bne @chat_title
+    jsr chat_headings
 .endif
     ; Prompt tile numbers are contiguous A..Z. Keep the prompt on row 3.
     ldx #0
@@ -145,7 +157,13 @@
 :
 .endif
     sta a:$66
+.ifdef CHAT_V1
+    bne :+
+    jmp @upload
+:
+.else
     beq @upload
+.endif
     lda a:$68
     cmp #1
     bne @letter
@@ -178,7 +196,10 @@
     inc a:$70
     ldx #1346
 @room:
-.ifdef TERMINAL_SETTINGS
+.ifdef CHAT_V1
+    jsr chat_wrap
+    bcs @more
+.elseif .defined(TERMINAL_SETTINGS)
     jsr reading_wrap
 .endif
     iny
@@ -225,7 +246,7 @@
 @size:
     sta a:$6e
     jsr draw_budget
-.ifdef TERMINAL_SETTINGS
+.if .defined(TERMINAL_SETTINGS) .or .defined(CHAT_V1)
     jsr reading_space
 .endif
     sep #$20
@@ -236,6 +257,9 @@
 @wait_blank:
     lda a:$4212
     bpl @wait_blank
+.ifdef CHAT_V1
+    jsr chat_reply
+.endif
 .ifdef TERMINAL_SETTINGS
     lda a:$1f42
     bne :+
@@ -333,7 +357,7 @@
     bne @visible
     rep #$20
     .a16
-.ifdef TERMINAL_SETTINGS
+.if .defined(TERMINAL_SETTINGS) .or .defined(CHAT_V1)
     jsr reading_compact
 .endif
     inc a:$1f42
@@ -386,7 +410,11 @@
     ldx #0
 @full:
     lda full_label,x
+.ifdef CHAT_V1
+    sta f:$7e2e32,x
+.else
     sta f:$7e2e34,x
+.endif
     inx
     inx
     cpx #8
@@ -404,7 +432,12 @@ unknown_glyph: .byte $e0,$20,$40,0,$40,0,0,0
 budget_glyph_end:
 .byte "TOKENS4SNES-DISPLAY",0
 display_offsets: .res 1024,0
+.ifdef CHAT_V1
+display_pieces: .res 5120,0
+.byte "CHAT-PIECES-END",0
+.else
 display_pieces: .res 8192,0
+.endif
 
 .ifdef CHAT_V1
 ; Classifier winner in A16. Record a stop and the maximum tile count for

@@ -25,6 +25,7 @@ mod assistant_tools;
 mod int_replies;
 mod chat_v1;
 mod chat_font;
+mod chat_desk;
 mod decoding_eval;
 mod convert;
 mod cpu;

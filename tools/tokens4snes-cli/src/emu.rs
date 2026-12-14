@@ -618,8 +618,11 @@ pub(crate) fn inspected_turn(
     Ok(finished)
 }
 
+pub(crate) use crate::chat_desk::chat_picture;
+
 /// Independently compose the prompt and decoded result in the period font.
-pub(crate) fn chat_picture(
+#[cfg(test)]
+pub(crate) fn legacy_chat_picture(
     frame: &EmuFrame,
     prompt: &str,
     continuation: &str,

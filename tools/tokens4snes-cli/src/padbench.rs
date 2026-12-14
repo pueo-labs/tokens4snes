@@ -451,8 +451,9 @@ fn encode_tiles(
         .position(|b| b == marker)
         .ok_or("missing display directory")?
         + marker.len();
+    let limit = if rom.get(start + 1024 + 5120..).is_some_and(|tail| tail.starts_with(b"CHAT-PIECES-END\0")) { 5120 } else { 8192 };
     let directory = rom
-        .get_mut(start..start + 1024 + 8192)
+        .get_mut(start..start + 1024 + limit)
         .ok_or("truncated display directory")?;
     let (offsets, pieces) = directory.split_at_mut(1024);
     let mut used = 0;
@@ -557,6 +558,10 @@ pub fn linked_rom(repo: &Path) -> Result<Vec<u8>, String> {
 
 pub(crate) fn link_screen(repo: &Path, defines: &[&str]) -> Result<Vec<u8>, String> {
     let mut rom = crate::rombuild::diagnostic(repo, "bench_pad.s", defines, MARKER)?;
+    if defines.contains(&"CHAT_V1") {
+        crate::chat_desk::install(&mut rom, defines.contains(&"CHAT_QUICK"))?;
+        crate::sfc::fix_lorom_checksum(&mut rom)?;
+    }
     if defines.contains(&"TERMINAL_SETTINGS") {
         crate::rune::install(&mut rom)?;
         crate::reading_room::install(&mut rom)?;
