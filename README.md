@@ -83,7 +83,7 @@ Public CI builds pinned Snes9x and Mesen-S cores and replays controller input, k
 
 ## Roadmap
 
-Waves 1 to 11 built and proved the platform. Waves 12 to 20 bring console-made models for text, pictures, speech, music and decisions into the games, then qualify hardware and regions. [Cartridge work plan](ROADMAP.md#cartridge-work-while-training-runs-elsewhere) · [Roadmap](ROADMAP.md) · [Open issues](https://github.com/pueo-labs/tokens4snes/issues)
+Waves 1 to 11 built and proved the platform. Waves 12 to 20 bring console-made models for text, pictures, speech, music and decisions into the games, then qualify hardware and regions. [Issue-by-issue plan](docs/delivery-plan.md) · [Unattended playtests](docs/watch-check.md) · [Roadmap](ROADMAP.md) · [Open issues](https://github.com/pueo-labs/tokens4snes/issues)
 
 Harbor Almanac is the planned flagship assistant, targeting 4 MiB HiROM and 6 MiB ExHiROM. The model shape depends on native kernel measurements and routing experiments. [Model program](docs/models/model-program.md) · [Decision D25](docs/decisions.md#d25-a-general-assistant-cartridge-is-the-flagship-text-product) · [Model work index](https://github.com/pueo-labs/tokens4snes/issues/86)
 

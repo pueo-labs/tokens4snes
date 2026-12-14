@@ -43,6 +43,7 @@ mod museum_hdma;
 mod night_ja;
 mod notice;
 mod turtle;
+mod watch;
 mod maker;
 mod measure;
 mod afterimage;
@@ -163,6 +164,7 @@ fn dispatch() -> Result<(), String> {
         "picture-codebook" => finish("picture-codebook",json,picture_tiles::run(&repo,&args)),
         "picture-study" => finish("picture-study",json,picture::evaluate(&args)),
         "console-bench" => finish("console-bench", json, console_bench::run(&repo, &args)),
+        "watch-check" => finish("watch-check", json, watch::run(&repo, &args[1..])),
         "stage-trial" => finish("stage-trial",json,stage::trial::run(&repo,&args)),
         "student-refine" => finish("student-refine", json, student::refine(&repo, &args)),
         "student-train" => finish("student-train", json, ref_model::student_gradient::train::run(&repo, &args)),
@@ -802,6 +804,7 @@ VERBS:
   voice-study     --pcm <mono.s16le> --rate <8000|12000|16000> [--core <libretro.so> [--capture <new.wav>]]
                   Measure a speech clip in native filter-zero BRR blocks.
   picture-study   [--prints <training.txt> --held-out <evaluation.txt>] [--ordered-features] Compare held-out original prints against retrieval and paper controls.
+  watch-check --target turtle|good-measure --core <libretro.so> --fields <600..20000000> [--json]
   console-bench --suite dialogue|inference|picture|comet|measure|turtle|stage|stage-policies|mac-nmi|radio-stack|radio-phases|radio-prefix|voice|actions|controller|saves|audio [--core <libretro.so>] [--json]
   student-refine [--per-channel | --fact-contrast | --answer-rows] [--pause-after <1..23> | --keep-trial] [--resume <state>] --out <candidate.bin> [--model <parent> --model-sha256 <hash>]
   student-train (--eight-rows | --warmup <file> | --scenes <file>) [--sha256 <digest>] --out <trial.bin|pause.t4state> [--updates <1..1000>] [--pause-after <step>] [--resume <state.t4state>]
