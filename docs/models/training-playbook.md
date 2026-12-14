@@ -163,6 +163,15 @@ The [reference](../../tools/assistant_tools.rs) accepts positive integers only. 
 
 These are positive examples with six question templates and one singular dice variant. Test negative intent, ambiguous units, unsupported requests, no-tool controls and final state on independent families before judging tool choice. Keep the generated development and test splits separate from any sealed claim. No teacher, network service or cartridge is needed.
 
+**Score typed calls on the host.** Supply a separate ASCII development TSV without a header. Each row has seven tab-separated fields in this order. Use a unique case ID, family ID, unframed user request, canonical call, initial RNG state, expected value and final RNG state. For a no-call control use `-` for call and value and repeat the initial state. Write integers as unsigned decimal. Author the expected value and state independently. The scorer checks every row against the reference before decoding even a subset.
+
+```sh
+tokens4snes-cli probe-int --typed-tools --probes tool-dev.tsv --model student.bin --model-sha256 "$SHA" \
+  --rounding legacy --fraction-bits 11,11,11 --tokens 64 --positions 256 --show
+```
+
+The scorer supplies `User: ` and a trailing newline. Only a standalone canonical `Call: ` line terminated by a newline qualifies as a dispatch. Require exact typed arguments, result and RNG state. A different call with a coincidentally correct value is reported separately. Count lines starting with `Call:` on control cases as attempts, including malformed or truncated calls. A clean, nonempty one-line `Bot: ` response ending in a stop token earns form credit only. Assess whether its content or refusal was appropriate separately. A zero denominator means no examples in that stratum. No live effects are committed. No frozen benchmark uses the generator's own templates as independent evidence.
+
 **Commands for external text and assistant sources**
 
 ```sh

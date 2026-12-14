@@ -1,9 +1,10 @@
 //! Incremental int8 assistant generation for checked tok512 students.
-//! Scoring and stopping are shared with the float trainer. These runs do
-//! not execute tools, modify game state, or establish cartridge parity.
+//! Default scoring and stopping are shared with the float trainer. The
+//! optional typed probe executes pure host references without game effects.
 
 pub(crate) mod cart;
 mod decode;
+mod typed;
 
 use crate::assistant_cases::{self as cases, CaseProvenance, Kind};
 use crate::assistant_decode::Reply;
@@ -17,6 +18,7 @@ use std::path::Path;
 #[derive(Debug)]
 struct Options {
     heldout: bool,
+    typed: bool,
     show: bool,
     tsv: bool,
     offset: usize,
@@ -43,6 +45,7 @@ impl Options {
                 "--case-tsv" if heldout => continue,
                 "--conversations" if heldout => {}
                 "--probes" if !heldout => {}
+                "--typed-tools" if !heldout => continue,
                 "--model" | "--model-sha256" | "--tokenizer" | "--repo-root" | "--offset"
                 | "--limit" | "--tokens" | "--positions" | "--rounding" | "--fraction-bits" => {}
                 _ => return Err(format!("unknown {} option {flag}", args[0])),
@@ -52,6 +55,10 @@ impl Options {
                 .ok_or_else(|| format!("missing value for {flag}"))?;
         }
         let show = seen.contains("--show");
+        let typed = seen.contains("--typed-tools");
+        if typed && !seen.contains("--probes") {
+            return Err("--typed-tools requires --probes FILE".into());
+        }
         let tsv = seen.contains("--case-tsv");
         if tsv && (show || seen.contains("--json")) {
             return Err("--case-tsv cannot be combined with --show or --json".into());
@@ -69,6 +76,7 @@ impl Options {
         };
         Ok(Self {
             heldout,
+            typed,
             show,
             tsv,
             offset: number("--offset", 0, 0, usize::MAX)?,
@@ -241,6 +249,8 @@ fn evaluate(opts: &Options, inputs: Inputs, raw: &str) -> Result<String, String>
             total: 0,
         };
         heldout(&mut out, raw, opts, meta, generate)?;
+    } else if opts.typed {
+        typed::probe(&mut out, raw, opts, generate)?;
     } else {
         probe(&mut out, raw, opts, generate)?;
     }
@@ -286,6 +296,17 @@ mod tests {
 
     fn options(line: &str) -> Options {
         Options::parse(&args(line)).unwrap()
+    }
+
+    #[test]
+    fn typed_controls_use_the_normal_decoder_and_count_truncations() {
+        let opts = options("probe-int --probes data --typed-tools --tokens 1");
+        let data = "one\tgroup\tHello\t-\t1\t-\t1";
+        let report = evaluate(&opts, tiny(), data).unwrap();
+        assert!(report.contains(&sha256_hex(data.as_bytes())));
+        assert!(report.contains("typed 0 one group invalid-reply"));
+        assert!(report.contains("no-call reply form 0/1"));
+        assert!(report.contains("i16 clamps"));
     }
 
     fn tiny() -> Inputs {
