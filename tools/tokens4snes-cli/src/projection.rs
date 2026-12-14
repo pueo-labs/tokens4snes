@@ -2366,6 +2366,16 @@ fn synthetic_terminal_rom(
     Ok((rom, tok))
 }
 
+/// The keyboard and decode selector run before inference. Reuse the source-only
+/// terminal fixture so gallery CI can reproduce the stock editor without weights.
+pub(crate) fn synthetic_editor_capture(repo: &Path, core: &Path, capture: &Path) -> Result<String, String> {
+    let scratch = Scratch::new("terminal-editor")?;
+    let pack = synthetic_pack(scratch.path())?;
+    let (rom, _) = synthetic_terminal_rom(repo, scratch.path(), &pack)?;
+    terminal_decode::controls(core, &rom, Some(capture))?;
+    Ok(format!("Terminal editor {} at field 59, FOG and temperature two", sfc::sha256_hex(&rom)))
+}
+
 /// Called after mesen-s-check has verified the selected core's library name.
 pub(crate) fn synthetic_phrase_editor(repo: &Path, core: &Path) -> Result<String, String> {
     let scratch = Scratch::new("synthetic-editor")?;

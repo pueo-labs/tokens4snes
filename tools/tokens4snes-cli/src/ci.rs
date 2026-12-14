@@ -20,6 +20,16 @@ const MESEN: [(&str, Option<Language>); 3] = [
 const DIAGNOSTICS: [&str; 4] = ["boot.png", "pad.png", "title.png", "cursor.png"];
 const SNES9X: &[Scene] = &[
     (
+        "terminal-decoding",
+        &["terminal-editor"],
+        &[("--capture", "terminal-decoding.png")],
+    ),
+    (
+        "voice-workshop",
+        &["voice-pronounce"],
+        &[("--screenshot", "voice-workshop.png")],
+    ),
+    (
         "ferry-chest",
         &["museum-check"],
         &[
@@ -237,6 +247,8 @@ fn row_prefix(name: &str) -> String {
 fn check_rom(guide: &str, name: &str, core: &str, report: &str) -> Result<(), String> {
     // Picture receipts also contain training and cell digests. Only accept the ROM field.
     let field = match name {
+        "terminal-decoding" => "Terminal editor ",
+        "voice-workshop" => "Voice Workshop ",
         "cape-orion" | "cape-orion-ja" => "Midnight Signal ",
         "notices" => "Notice Board ",
         "intermission-matinee" => "Intermission Club ",
@@ -325,6 +337,12 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
                     }
                 }
                 let report = match command[0] {
+                    "terminal-editor" => crate::projection::synthetic_editor_capture(
+                        repo,
+                        &core,
+                        &crate::flag_path(&argv, "--capture").ok_or("terminal editor capture path")?,
+                    ),
+                    "voice-pronounce" => crate::voice::pronounce(repo, &argv),
                     "console-bench" => console_bench::run(repo, &argv),
                     "museum-check" => crate::museum::check(repo, &argv),
                     "pulse-check" => crate::pulse::run(repo, &argv, true),
@@ -442,6 +460,8 @@ mod tests {
                 }
             }
         }
+        // This capture must also be compared with the separate audio audition.
+        let mut workshop_audition = false;
         for workflow in [
             include_str!("../../../.github/workflows/ci.yml"),
             include_str!("../../../.github/workflows/mesen-s.yml"),
@@ -452,10 +472,16 @@ mod tests {
                 .filter(|s| s.starts_with("cmp "))
             {
                 if let Some((_, file)) = line.trim_end_matches('"').split_once("docs/screens/") {
-                    checked(file);
+                    if file == "voice-workshop.png" {
+                        assert!(!workshop_audition, "duplicate workshop audition");
+                        workshop_audition = true;
+                    } else {
+                        checked(file);
+                    }
                 }
             }
         }
+        assert!(workshop_audition, "missing workshop audition capture");
         // These scenes require the pinned weights and run locally.
         let local = BTreeSet::from([
             "comet-signoff.png",
@@ -468,7 +494,6 @@ mod tests {
             "intermission-long-wait.png",
             "notice-rumor.png",
             "station-shift.png",
-            "terminal-decoding.png",
             "terminal-inspector.png",
             "terminal-phrase.png",
             "terminal-starters.png",

@@ -451,13 +451,17 @@ After updating a capture, run `cargo run --release --manifest-path tools/tokens4
 
 The [recording inventory](audio-sha256.txt) covers every published WAV under `docs/audio/`. Snes9x CI regenerates a chorus from A Good Measure's first song, both bass-edit comparisons, the two pond calls and an English workshop phrase from controller input and compares each complete file. After a reviewed change to the instruments, score or route, regenerate the recordings with the guide commands and run `LC_ALL=C sha256sum docs/audio/*.wav > docs/audio-sha256.txt`. The guides identify the native instrument sources and controls. [Guitar recordings](good-measure.md) · [Pond recording](turtle.md)
 
-The README features six of the captures below. Mesen-S supplies the two watch logs and Notice Board at frame 48. Snes9x supplies the other nineteen routes, including the audio-only Glass Echo replay. The CLI removes overscan and writes native 256 by 224 RGB. The cores expand five-bit colors differently, so use the indicated core for byte comparisons. Each stage checks the ROM digest from the replay as well as the published file bytes. No external model is needed.
+The README features nine of the captures below, with four visible on opening. Mesen-S supplies the two watch logs and Notice Board at frame 48. Snes9x supplies the other routes, including the audio-only Glass Echo replay. The CLI removes overscan and writes native 256 by 224 RGB. The cores expand five-bit colors differently, so use the indicated core for byte comparisons. Each stage checks the ROM digest from the replay as well as the published file bytes. No external model is needed.
+
+The terminal gallery ROM uses the source-only fixture to reproduce [the editor](#playable-terminal-decoding-settings) before inference. It checks the FOG starter and all four decoding modes, capturing field 59. The stock-model reply checks still require the pinned files. Voice Workshop also runs in the separate pronunciation and listening checks.
 
 | Capture | Core | Cartridge SHA256 |
 | --- | --- | --- |
 | [cape-orion](screens/cape-orion.png) | Mesen-S | `57656cdca0da8e8dd64cc3d83de98a2dfcdd5db79ab0b1b22e8d81664e8009df` |
 | [cape-orion-ja](screens/cape-orion-ja.png) | Mesen-S | `0adc85a698c49fbe501242d6a75dcb2265a3d4fa658ee0267c99d999e4b7226c` |
 | [notices](screens/notices.png) | Mesen-S | `0ed17bd38a6063113b6b975004673395c948c5465bf83634cffb62af951a7a88` |
+| [terminal-decoding](screens/terminal-decoding.png) | Snes9x | `44c34a487f67c405e52c679b78e03610f88bd49ba76fade4b53c554698289d82` |
+| [voice-workshop](screens/voice-workshop.png) | Snes9x | `f7675787956e9c4f0865eaba1655ec38c3f4e07ea5ff17c2e1146c29917f2de7` |
 | [postcard-harbor](screens/postcard-harbor.png) | Snes9x | `5c712666177383160efd2810ef4c6064678a86a81f7bf9a2eb4f99a7f27e4be1` |
 | [picture-pair](screens/picture-pair.png) | Snes9x | `058ca6ca6568063c8c2873819272758456554d75a8d4616f9548ea898514cc4a` |
 | [vanishing-act](screens/vanishing-act.png) | Snes9x | `70decf20b21471e21c87d545a80e8c39f03cd647566f6611f73794a20bec2c4d` |
