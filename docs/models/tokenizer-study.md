@@ -72,6 +72,26 @@ Where tok512 loses on our text:
 
 The largest remaining lever is the byte-fallback block itself: half of the vocabulary serves bytes that are rare in ASCII text. A layout that kept fallback pieces only for bytes that occur would free up to about 250 slots for merges. The `+3` byte rule is built into the encoder on the host and on the cartridge (`src/bench_tok512.s` line 102, `tools/tokens4snes-cli/src/tokenizer_cart.rs` line 42, `ref_model::bpe_encode`), so that change was not measured here.
 
+## Reversible fallback study
+
+How many of the 63 proposed wire controls can fit without removing existing merge slots? `tok-fallback` checks [two escape layouts](../math.md#text-only-escape-study) using the original token segmentation. Both free 63 IDs. Corpus mode verifies the manifest, tokenizer identity and training split before counting. It never opens dev or test. Text mode uses pinned tok512. Each report includes all 256 fallback counts, extra IDs and newly oversized documents. The decoder must reproduce every original text ID including BOS and EOS.
+
+```sh
+tokens4snes-train tok-fallback --corpus corpora/assist
+tokens4snes-train tok-fallback --text "うみのむこうにあかりがみえる。"
+```
+
+| Input | Original IDs | Direct | Swap |
+| --- | ---: | ---: | ---: |
+| Corrected assistant train, 72,630 documents | 12,679,467 | 12,679,467 | 12,679,467 |
+| `うみのむこうにあかりがみえる。` | 48 | 63 | 48 |
+| `Привет` | 15 | 21 | 21 |
+| `café` | 6 | 6 | 6 |
+
+The assistant manifest is `c471296885cb8cdf721e1630ddb3d8d2ea33fafb2bb1caec47641a7d436ba3cb`. Eight distinct bytes account for all 246,133 fallback occurrences. Newline alone accounts for 221,321. Neither layout expanded any document. [Counts by ID](https://github.com/pueo-labs/tokens4snes/issues/136)
+
+The text rows are diagnostic examples. Swap preserves raw three-byte UTF-8 sequences with an ordinary lead byte, at the expense of rarely used low controls. Both charge an extra ID for raw two-byte lead bytes, which can be frequent in some scripts. Measure each language, escape frequency, truncation, display coverage, decoder cost and actual model quality before choosing. The experiment does not insert controls. Give the new mapping its own version before changing a codec or training. Generation must constrain pending payloads. Streaming, masks, saves and undo must respect pair boundaries.
+
 ## Recommendation
 
 Use **`chatmix512-c0.99`**: train on equal byte samples of console chat and the pretraining mix, at character coverage 0.99.
