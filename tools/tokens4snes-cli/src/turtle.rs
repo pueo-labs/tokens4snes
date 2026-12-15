@@ -3,6 +3,8 @@ use crate::{emu, flag_path, rombuild, scene_tiles, sfc, sound};
 use std::{collections::BTreeMap, path::Path};
 #[path = "turtle_art.rs"]
 mod art;
+#[path = "turtle_policy.rs"]
+pub(crate) mod policy;
 const MARKER: &[u8] = b"POND-DAWN-ASSETS\0";
 const RIGHT: u16 = 1 << 7;
 const DOWN: u16 = 1 << 5;
@@ -11,6 +13,7 @@ const A: u16 = 1 << 8;
 const B: u16 = 1;
 const START: u16 = 1 << 3;
 const SELECT: u16 = 1 << 2;
+const R_BTN: u16 = 1 << 11;
 const SHELL_PALETTE: [[u16; 3]; 16] = [
     [0, 0, 0],
     [2, 3, 3],
@@ -32,11 +35,20 @@ const SHELL_PALETTE: [[u16; 3]; 16] = [
 #[path = "turtle_dive.rs"]
 pub(crate) mod dive;
 pub(crate) fn image(repo: &Path, opts: &[&str]) -> Result<Vec<u8>, String> {
-    let mut defines = opts.to_vec();
-    let (dive_ram, staging_bytes, asset_bank) = if opts.contains(&"TURTLE_GAME=1") {
+    let mut policy_kind = policy::PondPolicyKind::AuthoredRules;
+    let mut defines = Vec::new();
+    for &opt in opts {
+        match opt {
+            "POND_POLICY=authored" => policy_kind = policy::PondPolicyKind::AuthoredRules,
+            "POND_POLICY=memory-off" => policy_kind = policy::PondPolicyKind::MemoryOff,
+            "POND_POLICY=learned" => policy_kind = policy::PondPolicyKind::LearnedPolicy,
+            _ => defines.push(opt),
+        }
+    }
+    let (dive_ram, staging_bytes, asset_bank) = if defines.contains(&"TURTLE_GAME=1") {
         (0xc800, 12800, 0x8f)
     } else {
-        (0x2000, 16384, 0)
+        (0x2000, 12800, 0)
     };
     let staging = [
         format!("DIVE_RAM={dive_ram}"),
@@ -86,6 +98,20 @@ pub(crate) fn image(repo: &Path, opts: &[&str]) -> Result<Vec<u8>, String> {
             }
         }
     }
+    for (tile_idx, shape) in [(6usize, art::BUBBLE_CLUE), (7, art::FEATHER_CLUE)] {
+        let base = at + tile_idx * 32;
+        for (y, row) in shape.iter().enumerate() {
+            for (x, &ink) in row.iter().enumerate() {
+                if ink == b'.' {
+                    continue;
+                }
+                for plane in 0..4 {
+                    rom[base + plane / 2 * 16 + y * 2 + plane % 2] |=
+                        (((ink - b'0') >> plane) & 1) << (7 - x % 8);
+                }
+            }
+        }
+    }
     at += 704;
     let mut chr = Vec::new();
     for glyph in scene_tiles::lettering() {
@@ -129,7 +155,7 @@ pub(crate) fn image(repo: &Path, opts: &[&str]) -> Result<Vec<u8>, String> {
             }
         }
     }
-    if chr.len() > 14336 {
+    if chr.len() > 13824 {
         return Err(format!(
             "pond and lettering exceed tile bank: {}",
             chr.len()
@@ -137,28 +163,38 @@ pub(crate) fn image(repo: &Path, opts: &[&str]) -> Result<Vec<u8>, String> {
     }
     rom[at..at + chr.len()].copy_from_slice(&chr);
     dive::install(&mut rom, staging_bytes)?;
+    policy::install(&mut rom, policy_kind)?;
     sfc::fix_lorom_checksum(&mut rom)?;
     sfc::BoardProfile::Turtle.verify(&rom)?;
     sfc::preflight(&rom)?;
     Ok(rom)
 }
+// Weighted 1-px stride walk:
+//  - f=30..=334 (305 frames): 1 step on f=30, ease-in 3, then 1 px every 3 frames
+//    -> 102 steps, POS = 24 + 102 = 126 on reeds (quiet approach zone 84..133).
+//  - f=340 A (quietly spots kingfisher at reeds), f=347 B (discard), f=352 A (re-observe)
+//  - f=356..=666 (311 frames): 104 steps -> POS = 126 + 104 = 230 at east log.
+//  - f=672 DOWN (select clover), f=675 A (observe log), f=700 START (rest to autumn).
+//  - f=708..=1116 (409 frames) holding RIGHT|DOWN|R_BTN (familiar brisk pace:
+//    1 px on f=708, ease-in 3, then 1 px every 2 frames -> 204 steps -> POS = 228).
+//  - f=1122 A (listen at autumn log), f=1150 SELECT (open journal).
 fn route(f: u32) -> u16 {
     match f {
-        30..=131 => RIGHT,
-        135 => A,
-        142 => B,
-        147 => A,
-        150..=253 => RIGHT,
-        258 => DOWN, // Choose the next route while still at the common log.
-        260 => A,
-        285 => START,
-        292..=495 => RIGHT | DOWN,
-        502 => A,
-        530 => SELECT,
+        30..=334 => RIGHT,
+        340 => A,
+        347 => B,
+        352 => A,
+        356..=666 => RIGHT,
+        672 => DOWN,
+        675 => A,
+        700 => START,
+        708..=1116 => RIGHT | DOWN | R_BTN,
+        1122 => A,
+        1150 => SELECT,
         _ => 0,
     }
 }
-fn sprite_present(picture: &emu::RgbImage, shape: [&[u8; 16]; 16], x: usize, top: usize) -> bool {
+fn sprite8_present(picture: &emu::RgbImage, shape: [&[u8; 8]; 8], x: usize, top: usize) -> bool {
     (top.saturating_sub(1)..=top + 2).any(|sy| {
         shape.iter().enumerate().all(|(dy, row)| {
             row.iter().enumerate().all(|(dx, &c)| {
@@ -171,6 +207,29 @@ fn sprite_present(picture: &emu::RgbImage, shape: [&[u8; 16]; 16], x: usize, top
         })
     })
 }
+fn sprite_present_flip(
+    picture: &emu::RgbImage,
+    shape: [&[u8; 16]; 16],
+    x: usize,
+    top: usize,
+    flip_x: bool,
+) -> bool {
+    (top.saturating_sub(1)..=top + 2).any(|sy| {
+        shape.iter().enumerate().all(|(dy, row)| {
+            row.iter().enumerate().all(|(dx, &c)| {
+                let px = if flip_x { 15 - dx } else { dx };
+                c == b'.'
+                    || picture.rgb[(sy + dy) * 256 + x + px]
+                        .iter()
+                        .zip(SHELL_PALETTE[(c - b'0') as usize])
+                        .all(|(&v, n)| ((n * 255 / 31) as u8).abs_diff(v) <= 6)
+            })
+        })
+    })
+}
+fn sprite_present(picture: &emu::RgbImage, shape: [&[u8; 16]; 16], x: usize, top: usize) -> bool {
+    sprite_present_flip(picture, shape, x, top, false)
+}
 pub(crate) fn right_facing_turtle(picture: &emu::RgbImage, pos: usize, route: usize) -> bool {
     (8..=248).contains(&pos)
         && [art::SHELL, art::step()]
@@ -182,9 +241,29 @@ fn verify_pixels(
     season: usize,
     pos: usize,
     route: usize,
+    bird_at_willow: bool,
+    clue: u8,
+) -> Result<(), String> {
+    verify_pixels_facing(picture, season, pos, route, bird_at_willow, clue, false)
+}
+fn verify_pixels_facing(
+    picture: &emu::RgbImage,
+    season: usize,
+    pos: usize,
+    route: usize,
+    bird_at_willow: bool,
+    clue: u8,
+    flip_x: bool,
 ) -> Result<(), String> {
     let scene = art::pond(season == 1);
     let top = art::shore(pos, route) - 12;
+    let (bx, by): (usize, usize) = if bird_at_willow { (207, 79) } else { (136, 55) };
+    let clue_box = match clue {
+        1 => Some((126usize, 86usize, art::BUBBLE_CLUE)),
+        2 => Some((140usize, 88usize, art::FEATHER_CLUE)),
+        3 => Some((202usize, 102usize, art::BUBBLE_CLUE)),
+        _ => None,
+    };
     let color = |rgb: &[u8; 3], c: [u16; 3]| {
         rgb.iter()
             .zip(c)
@@ -198,7 +277,13 @@ fn verify_pixels(
         if (pos - 8..pos + 8).contains(&x) && (top.saturating_sub(2)..top + 19).contains(&y) {
             continue;
         }
-        if season == 1 && (207..223).contains(&x) && (78..97).contains(&y) {
+        if (bx..bx + 16).contains(&x) && (by.saturating_sub(1)..by + 18).contains(&y) {
+            continue;
+        }
+        if let Some((cx, cy, _)) = clue_box
+            && (cx..cx + 8).contains(&x)
+            && (cy.saturating_sub(1)..cy + 11).contains(&y)
+        {
             continue;
         }
         let pixel = &picture.rgb[i];
@@ -213,9 +298,14 @@ fn verify_pixels(
             return Err(format!("wrong pond color {cell} at {x},{y}, got {pixel:?}"));
         }
     }
-    let shell_ok = sprite_present(picture, art::SHELL, pos - 8, top);
-    if season == 1 && !sprite_present(picture, art::KINGFISHER, 207, 79) {
-        return Err("kingfisher did not return to the willow".into());
+    let shell_ok = sprite_present_flip(picture, art::SHELL, pos - 8, top, flip_x);
+    if !sprite_present(picture, art::KINGFISHER, bx, by) {
+        return Err(format!("kingfisher missing at ({bx},{by})"));
+    }
+    if let Some((cx, cy, shape)) = clue_box
+        && !sprite8_present(picture, shape, cx, cy)
+    {
+        return Err(format!("visual clue {clue} missing at ({cx},{cy})"));
     }
     if !shell_ok {
         return Err(format!("missing turtle at {pos},{top}"));
@@ -236,7 +326,18 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
     if stock || fixture {
         return crate::projection::turtle_live::run(repo, args, bench);
     }
-    let rom = image(repo, &[])?;
+    let mut opts = Vec::new();
+    let policy_opt = crate::flag_value(args, "--policy").map(|p| format!("POND_POLICY={p}"));
+    if let Some(ref p) = policy_opt {
+        if !matches!(
+            p.as_str(),
+            "POND_POLICY=authored" | "POND_POLICY=memory-off" | "POND_POLICY=learned"
+        ) {
+            return Err("TURTLE --policy expects authored, memory-off or learned".into());
+        }
+        opts.push(p.as_str());
+    }
+    let rom = image(repo, &opts)?;
     let hash = sfc::sha256_hex(&rom);
     if !bench {
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/turtle.sfc"));
@@ -249,35 +350,80 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
         return Ok(format!("Super TURTLE, 32 KiB battery LoROM {hash}"));
     }
     let core = flag_path(args, "--core").ok_or("turtle needs --core")?;
-    let (run, audio) = emu::drive_audio_views(
+    let mut gait = [false; 2];
+    let mut first_water = Vec::new();
+    emu::drive_pad_checkpoints(
         &core,
         &rom,
-        555,
         route,
-        &[89, 97, 138, 144, 149, 267, 511, 540],
+        &[89, 101, 343, 349, 354],
+        0xa0,
+        |view| {
+            let f = view.frames;
+            let frame = view.frame.as_ref().ok_or("missing pond checkpoint frame")?;
+            let p = emu::crop_black(frame);
+            if matches!(f, 89 | 101) {
+                // Weighted stride: f=30 moves +1 (25), cooldown 3 -> f=34 (26), then every 3 frames.
+                // At f=89: steps = 1 + (89-31)/3 = 20 -> x = 44 (STEPS=20, 20&4=4 -> step pose).
+                // At f=101: steps = 1 + (101-31)/3 = 24 -> x = 48 (STEPS=24, 24&4=0 -> shell pose).
+                let x = if f == 89 { 44 } else { 48 };
+                let top = art::shore(x, 0) - 12;
+                for (i, pose) in [art::SHELL, art::step()].into_iter().enumerate() {
+                    gait[i] |= sprite_present(&p, pose, x - 8, top);
+                }
+                return Ok(());
+            }
+            let line = match f {
+                343 | 354 => "KINGFISHER WATCHES THE REEDS",
+                349 => "THE UNSAVED LINE FLOATS AWAY",
+                _ => unreachable!(),
+            };
+            scene_tiles::verify_caption(&p, 20, "SUPER TURTLE   SPRING DAWN")?;
+            scene_tiles::verify_caption(&p, 22, line)?;
+            verify_pixels(&p, 0, 126, 0, false, 1)?;
+            if matches!(f, 343 | 354) {
+                let water: Vec<_> = (81..118)
+                    .flat_map(|y| p.rgb[y * 256 + 80..y * 256 + 177].iter().copied())
+                    .collect();
+                if f == 343 {
+                    first_water = water;
+                    if let Some(path) = flag_path(args, "--capture") {
+                        scene_tiles::publish_capture(&p, &path)?;
+                    }
+                } else if first_water
+                    .iter()
+                    .zip(water)
+                    .filter(|(a, b)| **a != *b)
+                    .count()
+                    < 12
+                {
+                    return Err("pond ripples stood still between resting frames".into());
+                }
+            }
+            Ok(())
+        },
     )?;
-    let ram = run.wram_prefix(0x70)?;
+    if gait != [true, true] {
+        return Err(format!("walking poses differed: {gait:?}"));
+    }
+    const AUDIO_PREFIX: u32 = 640;
+    let (run, audio) = emu::drive_audio_window(
+        &core,
+        &rom,
+        AUDIO_PREFIX,
+        1175 - AUDIO_PREFIX,
+        route,
+        &[682, 1131, 1160],
+    )?;
+    let ram = run.wram_prefix(0xa0)?;
     if (ram[0x40], ram[0x42], ram[0x48], ram[0x46], ram[0x50]) != (228, 1, 1, 5, 4) {
         return Err(format!("pond visits disagreed: {:02x?}", &ram[0x40..0x70]));
     }
-    let mut gait = [false; 2];
-    let mut first_water = Vec::new();
     for (f, frame) in &audio.views {
-        if matches!(f, 89 | 97) {
-            let x = if *f == 89 { 84 } else { 92 };
-            let top = art::shore(x, 0) - 12;
-            let picture = emu::crop_black(frame);
-            for (i, pose) in [art::SHELL, art::step()].into_iter().enumerate() {
-                gait[i] |= sprite_present(&picture, pose, x - 8, top);
-            }
-            continue;
-        }
-        let (s, x, r, line) = match f {
-            138 | 149 => (0, 126, 0, "WIND BENT THE REEDS"),
-            144 => (0, 126, 0, "THE UNSAVED LINE FLOATS AWAY"),
-            267 => (0, 230, 0, "FROM THE REEDS TO THE LOG"),
-            511 => (1, 228, 1, "LAST TIME THROUGH THE REEDS"),
-            540 => (1, 228, 1, "FROM THE REEDS TO THE LOG"),
+        let (s, x, r, line, bird_willow, clue) = match f {
+            682 => (0, 230, 0, "FROM THE REEDS TO THE LOG", false, 1),
+            1131 => (1, 228, 1, "LAST TIME THROUGH THE REEDS", false, 1),
+            1160 => (1, 228, 1, "FROM THE REEDS TO THE LOG", false, 1),
             _ => unreachable!(),
         };
         let p = emu::crop_black(frame);
@@ -291,55 +437,158 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
             },
         )?;
         scene_tiles::verify_caption(&p, 22, line)?;
-        verify_pixels(&p, s, x, r)?;
-        if matches!(f, 138 | 149) {
-            let water: Vec<_> = (81..118)
-                .flat_map(|y| p.rgb[y * 256 + 80..y * 256 + 177].iter().copied())
-                .collect();
-            if *f == 138 {
-                first_water = water;
-            } else if first_water
-                .iter()
-                .zip(water)
-                .filter(|(a, b)| **a != *b)
-                .count()
-                < 12
-            {
-                return Err("pond ripples stood still between resting frames".into());
-            }
-        }
-        let name = match f {
-            138 => Some("--capture"),
-            511 => Some("--return-capture"),
-            _ => None,
-        };
-        if let Some(path) = name.and_then(|n| flag_path(args, n)) {
+        verify_pixels(&p, s, x, r, bird_willow, clue)?;
+        if *f == 1131
+            && let Some(path) = flag_path(args, "--return-capture")
+        {
             scene_tiles::publish_capture(&p, &path)?;
         }
     }
-    if gait != [true, true] {
-        return Err(format!("walking poses differed: {gait:?}"));
-    }
+    let off = AUDIO_PREFIX as usize;
     let evidence = sound::verify_windows(
         &audio,
         &[
-            (90, 110, 0),
-            (263, 268, 500),
-            (272, 277, 750),
-            (480, 492, 0),
-            (505, 510, 750),
-            (515, 519, 500),
+            (650 - off, 670 - off, 0),
+            (678 - off, 683 - off, 500),
+            (687 - off, 692 - off, 750),
+            (1080 - off, 1095 - off, 0),
+            (1125 - off, 1130 - off, 750),
+            (1135 - off, 1139 - off, 500),
         ],
     )?;
     if let Some(path) = flag_path(args, "--wav") {
         sound::publish_wav(&audio, &path)?;
     }
+    let encounter = verify_encounter_and_policies(repo, &core, &rom)?;
     let trace = image(repo, &["TRACE_STORES=1"])?;
     battery(&core, &rom, &trace)?;
     dive::check(repo, &core, &rom, args)?;
     Ok(format!(
-        "Super TURTLE {hash}. Both paths reached the same log, discarded observation stayed out of the journal, four-page journal recovered at each store. Willow dive, drift, both returns and Mode 1 arithmetic probe passed. Two-note calls: {evidence}"
+        "Super TURTLE {hash}. Weighted stride, directional Listen, {encounter} Both paths reached the same log, discarded observation stayed out of the journal, four-page journal recovered at each store. Willow dive, drift, both returns and Mode 1 arithmetic probe passed. Two-note calls: {evidence}"
     ))
+}
+
+/// Verify the connected scared-flight -> trail -> return-visit -> underwater arc,
+/// plus the matched-endpoint policy comparison (authored rules vs memory-off vs learned).
+fn verify_encounter_and_policies(
+    repo: &Path,
+    core: &Path,
+    authored_rom: &[u8],
+) -> Result<String, String> {
+    // Route A (Scare -> feather trail -> scared dive -> settle at willow -> calm dive):
+    // Walk straight from x=24 to x=136 on upper reed path without stopping to listen:
+    // 112 steps -> 30..=364 (335 frames) reaches x=136 and flushes kingfisher at x=134.
+    // Then step left to x=120 (16 steps -> 372..=420), press A at 425 to inspect feather trail.
+    // Then walk to willow x=204 (84 steps -> 435..=687), press X at 712 to dive while scared.
+    // Surface with B at 722, press A at 732 to settle kingfisher at willow, press X at 760 to dive calm!
+    const X_BTN: u16 = 1 << 9;
+    let scare_and_return = |f: u32| match f {
+        30..=364 => RIGHT,
+        372..=420 => LEFT,
+        425 => A,
+        435..=687 => RIGHT,
+        712 => X_BTN,
+        722 => B,
+        732 => A,
+        760 => X_BTN,
+        _ => 0,
+    };
+    emu::drive_pad_checkpoints(
+        core,
+        authored_rom,
+        scare_and_return,
+        &[368, 430, 718, 738, 766, 772],
+        0xa0,
+        |view| {
+            let f = view.frames;
+            if f == 772 {
+                let w = view.wram_prefix(0xa0)?;
+                if w[0x96] != 1 || w[0x97] != 3 || w[0x98] != 3 || w[0x99] != 3 || (w[0x9e] & 3) != 3 {
+                    return Err(format!(
+                        "encounter return state wrong: loc={:02x}/{:02x} cause={:02x}/{:02x} fish={:02x}",
+                        w[0x96], w[0x97], w[0x98], w[0x99], w[0x9e]
+                    ));
+                }
+                return Ok(());
+            }
+            let frame = view.frame.as_ref().ok_or("missing encounter checkpoint frame")?;
+            let p = emu::crop_black(frame);
+            match f {
+                368 => {
+                    scene_tiles::verify_caption(&p, 22, "WINGS FLASHED TO THE WILLOW")?;
+                    verify_pixels(&p, 0, 136, 0, true, 2)?;
+                }
+                430 => {
+                    scene_tiles::verify_caption(&p, 22, "BLUE FEATHER AND BUBBLES")?;
+                    verify_pixels_facing(&p, 0, 120, 0, true, 2, true)?;
+                }
+                718 => {
+                    scene_tiles::verify_caption(&p, 22, "MINNOWS HIDE UNDER THE ROOTS")?;
+                }
+                738 => {
+                    scene_tiles::verify_caption(&p, 22, "IT STAYS  BUBBLES BY THE LOG")?;
+                    verify_pixels(&p, 0, 204, 0, true, 3)?;
+                }
+                766 => {
+                    scene_tiles::verify_caption(&p, 22, "SHELTER FOUND  MINNOWS CALM")?;
+                }
+                _ => unreachable!(),
+            }
+            Ok(())
+        },
+    )?;
+
+    // Matched-endpoint policy comparison across authored, memory-off, and learned builds:
+    // Both visitors end idle at x=126 on the upper bank with no active shadow (bird calmed/settled).
+    // Quiet visitor: stops at x=126 and presses A at f=340 (CALM=1, RUSH=0 -> prior_calm_memory=true).
+    // Rushed visitor: rushes past x=134 (scaring bird at f=359 -> RUSH=1), waits through calm recovery
+    // (BIRD_TIMER=960 at f=1319 so the bird settles and no shadow remains), steps back to x=126,
+    // and presses A at f=1380 (CALM=0, RUSH=1 -> prior_calm_memory=false).
+    let quiet_route = |f: u32| match f {
+        30..=334 => RIGHT,
+        340 => A,
+        _ => 0,
+    };
+    let rushed_route = |f: u32| match f {
+        30..=364 => RIGHT,
+        1340..=1368 => LEFT, // 10 steps left from 136 -> 126
+        1380 => A,
+        _ => 0,
+    };
+    let memory_off_rom = image(repo, &["POND_POLICY=memory-off"])?;
+    let learned_rom = image(repo, &["POND_POLICY=learned"])?;
+    for (label, rom, expect_quiet, expect_rushed) in [
+        ("authored", authored_rom, 0u8, 1u8),
+        ("memory-off", memory_off_rom.as_slice(), 1u8, 1u8),
+        ("learned", learned_rom.as_slice(), 0u8, 1u8),
+    ] {
+        let q = emu::drive_pad(core, rom, None, 352, quiet_route)?;
+        let r = emu::drive_pad(core, rom, None, 1392, rushed_route)?;
+        let qw = q.wram_prefix(0xa0)?;
+        let rw = r.wram_prefix(0xa0)?;
+        if qw[0x40] != 126
+            || rw[0x40] != 126
+            || qw[0x42] != 0
+            || rw[0x42] != 0
+            || qw[0x94] != 0
+            || rw[0x94] != 0
+            || qw[0x97] == 2
+            || rw[0x97] == 2
+        {
+            return Err(format!(
+                "{label} matched endpoint mismatch: quiet=(pos={},route={},stride={},mood={}), rushed=(pos={},route={},stride={},mood={})",
+                qw[0x40], qw[0x42], qw[0x94], qw[0x97], rw[0x40], rw[0x42], rw[0x94], rw[0x97]
+            ));
+        }
+        let q_fish = qw[0x9e] & 3;
+        let r_fish = rw[0x9e] & 3;
+        if (q_fish, r_fish) != (expect_quiet, expect_rushed) {
+            return Err(format!(
+                "{label} policy mismatch at x=126: expected ({expect_quiet},{expect_rushed}), got ({q_fish},{r_fish})"
+            ));
+        }
+    }
+    Ok("scare-trail-return underwater arc and 3-policy matched-endpoint check passed.".into())
 }
 // The first two native saves from the walk below. For the second visit,
 // interrupt the next write immediately after invalidating slot zero.
@@ -397,13 +646,13 @@ pub(crate) fn battery(core: &Path, rom: &[u8], trace: &[u8]) -> Result<(), Strin
     let mut prior = [0u8; 4];
     for (day, note) in [(1u8, 1u8), (2, 3), (3, 2), (4, 1), (5, 3)] {
         let walk = |f| match f {
-            30..=80 if note != 1 => RIGHT | if note == 3 { DOWN } else { 0 },
-            90 => A,
-            100 => START,
+            30..=135 if note != 1 => RIGHT | if note == 3 { DOWN } else { 0 },
+            145 => A,
+            155 => START,
             _ => 0,
         };
         let before = save.clone();
-        let result = emu::drive_battery(core, rom, 115, walk, &mut save)?;
+        let result = emu::drive_battery(core, rom, 170, walk, &mut save)?;
         if day <= 2 {
             let mut fixture = pond_batteries()[usize::from(day - 1)].clone();
             fixture[0] = 0x54;
@@ -420,7 +669,7 @@ pub(crate) fn battery(core: &Path, rom: &[u8], trace: &[u8]) -> Result<(), Strin
         }
         if day <= 3 {
             let mut observed = before.clone();
-            let log = emu::drive_battery(core, trace, 115, walk, &mut observed)?;
+            let log = emu::drive_battery(core, trace, 170, walk, &mut observed)?;
             let w = log.wram_prefix(0x71a)?;
             if save != observed || w[0x64] != 26 {
                 return Err("journal trace differs from ordinary stores".into());
@@ -520,11 +769,14 @@ mod tests {
     #[test]
     fn audio_epoch_advances_skip_zero() {
         let source = include_str!("../../../examples/turtle/turtle.s");
-        assert!(
-            !source.contains("inc a:EPOCH"),
-            "a bare increment can wrap EPOCH to zero"
-        );
+        let wildlife = include_str!("../../../examples/turtle/wildlife.inc");
+        for (name, text) in [("turtle.s", source), ("wildlife.inc", wildlife)] {
+            assert!(
+                !text.contains("inc a:EPOCH"),
+                "a bare increment in {name} can wrap EPOCH to zero"
+            );
+        }
         let advance = "    lda a:EPOCH\n    inc a\n    bne :+\n    inc a\n:\n    sta a:EPOCH\n";
-        assert_eq!(source.matches(advance).count(), 2);
+        assert_eq!(wildlife.matches(advance).count(), 1);
     }
 }

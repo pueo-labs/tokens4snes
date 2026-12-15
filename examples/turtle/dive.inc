@@ -15,7 +15,15 @@ MATH_COUNT=$88
 MATH_BLOCKED=$8a
 MATH_PRODUCT=$8c
 FLIP_PENDING=$8e
-DIVE_LAST=FLIP_PENDING
+SIM_LO=$90
+SIM_HI=$92
+STRIDE=$94
+BIRD_LOC=$96
+BIRD_CAUSE=$98
+BIRD_TIMER=$9a
+CALM_VISITS=$9c
+FISH_STATE=$9e
+DIVE_LAST=FISH_STATE
 .proc prepare_dive
     .a16
     lda a:EXPANDED
@@ -186,7 +194,22 @@ DIVE_LAST=FLIP_PENDING
     jsr label
     lda #176
     sta a:HUD_Y
-    ldx #authored
+    ldx #fish_feeding
+    lda a:FISH_STATE
+    and #3
+    beq @fish_line
+    cmp #1
+    bne :+
+    ldx #fish_school
+    bra @fish_line
+:
+    cmp #2
+    bne :+
+    ldx #fish_cover
+    bra @fish_line
+:
+    ldx #fish_return
+@fish_line:
     jsr label
     lda #192
     sta a:HUD_Y
@@ -218,7 +241,10 @@ DIVE_LAST=FLIP_PENDING
     stz OAMADDH
     rts
 title: .asciiz "BENEATH THE WILLOW"
-authored: .asciiz "AUTHORED VIEW   MODEL OFF"
+fish_feeding: .asciiz "MINNOWS VENTURE INTO LIGHT"
+fish_school:  .asciiz "MINNOWS SCHOOL BY THE ROOTS"
+fish_cover:   .asciiz "MINNOWS HIDE UNDER THE ROOTS"
+fish_return:  .asciiz "SHELTER FOUND  MINNOWS CALM"
 look: .asciiz "Y CLOSER   LEFT RIGHT DRIFT"
 surface: .asciiz "A LISTEN ABOVE   B SURFACE"
 .endproc

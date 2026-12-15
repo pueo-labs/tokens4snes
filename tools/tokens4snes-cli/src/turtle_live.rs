@@ -14,6 +14,7 @@ const SELECT: u16 = 1 << 2;
 const DOWN: u16 = 1 << 5;
 const LEFT: u16 = 1 << 6;
 const RIGHT: u16 = 1 << 7;
+const R_BTN: u16 = 1 << 11;
 fn bank(repo: &Path, words: &scene_words::Words, trace: bool) -> Result<Vec<u8>, String> {
     let mut flags = vec!["TURTLE_GAME=1"];
     if trace {
@@ -33,14 +34,14 @@ fn apply(rom: &mut [u8], bank: &[u8]) -> Result<(), String> {
 }
 fn path(f: u32, reverse: bool) -> u16 {
     match f {
-        30..=231 => RIGHT | if reverse { DOWN } else { 0 },
-        240 | 461 => A,
-        245 => START,
-        254..=455 => RIGHT | if reverse { 0 } else { DOWN },
-        487 if !reverse => X,
-        503 if !reverse => A,
-        504 if reverse => Y,
-        560..=679 => match f % 4 {
+        30..=564 => RIGHT | if reverse { DOWN } else { 0 },
+        572 | 950 => A,
+        578 => START,
+        586..=944 => RIGHT | R_BTN | if reverse { 0 } else { DOWN },
+        976 if !reverse => X,
+        992 if !reverse => A,
+        993 if reverse => Y,
+        1050..=1169 => match f % 4 {
             0 => RIGHT,
             2 => LEFT,
             _ => 0,
@@ -122,26 +123,33 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
     let core = flag_path(args, "--core").ok_or("turtle narrator requires --core")?;
     // Verify the actual 512 KiB cartridge's relocated dive buffer and graphical
     // mode before its A request, independently of the model's ownership trace.
-    let submerged = emu::drive_pad(&core, &rom, None, 500, |f| path(f, false))?;
+    let submerged = emu::drive_pad(&core, &rom, None, 988, |f| path(f, false))?;
     let dive_state = submerged.wram_prefix(0x3690)?;
     if dive_state[0x72] != 1 || dive_state[0x74] != 7 || dive_state[0x3688] != 0 {
         return Err("unexpected video or multiplier state under the willow".into());
     }
-    crate::turtle::dive::check_wide(&emu::crop_black(
-        submerged.frame.as_ref().ok_or("missing dive frame")?,
-    ))?;
+    let fish_line = match dive_state[0x9e] & 3 {
+        0 => "MINNOWS VENTURE INTO LIGHT",
+        1 => "MINNOWS SCHOOL BY THE ROOTS",
+        2 => "MINNOWS HIDE UNDER THE ROOTS",
+        _ => "SHELTER FOUND  MINNOWS CALM",
+    };
+    crate::turtle::dive::check_wide(
+        &emu::crop_black(submerged.frame.as_ref().ok_or("missing dive frame")?),
+        fish_line,
+    )?;
     let mut reports = Vec::new();
     let mut late = 0;
     let mut completed = 0;
     for pair in 0..2 {
         let reverse = pair == 1;
         let pad = |f| path(f, reverse);
-        let waiting = emu::drive_pad(&core, &rom, None, 524, pad)?;
+        let waiting = emu::drive_pad(&core, &rom, None, 1014, pad)?;
         let w = waiting.wram_prefix(0x3690)?;
         if w[0x3520] != 1 {
             return Err(format!(
-                "pond did not start at 524: {:02x?} / {:02x?} / {:02x?}",
-                &w[0x40..0x90],
+                "pond did not start at 1014: {:02x?} / {:02x?} / {:02x?}",
+                &w[0x40..0xa0],
                 &w[0x3520..0x3538],
                 &w[0x3670..0x3690]
             ));
@@ -258,13 +266,15 @@ fn controls(
 ) -> Result<(), String> {
     // Verify that the native position reaches visible OAM during a forward pass.
     let mut positions = Vec::new();
-    for end in [532, 550] {
-        let (run, av) = emu::drive_audio_views(
+    const LIVE_AUDIO_PREFIX: u32 = 980;
+    for end in [1022, 1044] {
+        let (run, av) = emu::drive_audio_window(
             core,
             rom,
-            end,
+            LIVE_AUDIO_PREFIX,
+            end - LIVE_AUDIO_PREFIX,
             |f| {
-                if (535..=544).contains(&f) {
+                if (1024..=1038).contains(&f) {
                     RIGHT
                 } else {
                     path(f, false)
@@ -281,8 +291,16 @@ fn controls(
             ));
         }
         positions.push(pos);
-        if end == 550 {
-            crate::sound::verify_windows(&av, &[(510, 513, 750), (518, 522, 500), (536, 545, 0)])?;
+        if end == 1044 {
+            let off = LIVE_AUDIO_PREFIX as usize;
+            crate::sound::verify_windows(
+                &av,
+                &[
+                    (999 - off, 1002 - off, 750),
+                    (1007 - off, 1011 - off, 500),
+                    (1026 - off, 1035 - off, 0),
+                ],
+            )?;
         }
     }
     if positions[0] >= positions[1] {
@@ -291,24 +309,24 @@ fn controls(
         ));
     }
     // A note at the east log offers a thought. The whole hint fits its row.
-    let offered = emu::drive_pad(core, rom, None, 470, |f| path(f, false))?;
+    let offered = emu::drive_pad(core, rom, None, 960, |f| path(f, false))?;
     let screen = shown(&offered, "LAST TIME THROUGH THE REEDS")?;
     scene_tiles::verify_caption(&screen, 24, "Y THINK  START KEEP  B UNDO")?;
     let denied = emu::drive_pad(core, rom, None, 75, |f| if f == 38 { Y } else { 0 })?;
     shown(&denied, "KEEP BOTH ROUTES ON TWO DAYS")?;
-    let same = emu::drive_pad(core, rom, None, 535, |f| {
-        if (254..=455).contains(&f) {
-            RIGHT
+    let same = emu::drive_pad(core, rom, None, 1020, |f| {
+        if (586..=944).contains(&f) {
+            RIGHT | R_BTN
         } else {
             path(f, false)
         }
     })?;
     shown(&same, "KEEP BOTH ROUTES ON TWO DAYS")?;
-    let stale = emu::drive_pad(core, rom, None, 650, |f| match f {
-        485..=544 => LEFT,
-        550..=609 => RIGHT,
-        625 => Y,
-        _ if f < 480 => path(f, false),
+    let stale = emu::drive_pad(core, rom, None, 1140, |f| match f {
+        975..=1035 => LEFT | R_BTN,
+        1040..=1100 => RIGHT | R_BTN,
+        1115 => Y,
+        _ if f < 970 => path(f, false),
         _ => 0,
     })?;
     shown(&stale, "KEEP BOTH ROUTES ON TWO DAYS")?;
@@ -318,20 +336,20 @@ fn controls(
             return Err("false source reached the model".into());
         }
     }
-    let opened = emu::drive_pad(core, rom, None, 565, |f| {
-        if f == 549 { SELECT } else { path(f, false) }
+    let opened = emu::drive_pad(core, rom, None, 1055, |f| {
+        if f == 1039 { SELECT } else { path(f, false) }
     })?;
     shown(&opened, "FROM THE REEDS TO THE LOG")?;
-    let chord = emu::drive_pad(core, rom, None, 630, |f| {
-        if f == 549 { START | RIGHT } else { path(f, false) }
+    let chord = emu::drive_pad(core, rom, None, 1120, |f| {
+        if f == 1039 { START | RIGHT } else { path(f, false) }
     })?;
     shown(&chord, "THOUGHT LET GO")?;
     if chord.wram_prefix(0x50)?[0x48] != 1 {
         return Err("a Start chord kept a thought while interrupting it".into());
     }
-    let departed = emu::drive_pad(core, rom, None, completed + 80, |f| {
-        if (completed + 5..completed + 66).contains(&f) {
-            LEFT
+    let departed = emu::drive_pad(core, rom, None, completed + 95, |f| {
+        if (completed + 5..completed + 80).contains(&f) {
+            LEFT | R_BTN
         } else {
             path(f, false)
         }
@@ -340,17 +358,17 @@ fn controls(
     if departed.wram_prefix(0x352e)?[0x352a..0x352e] != [0; 4] {
         return Err("return retained a line after its author left".into());
     }
-    for (at, depart) in [(580, false), (late, false), (late, true)] {
+    for (at, depart) in [(1070, false), (late, false), (late, true)] {
         let pad = |f| {
-            if depart && (at..at + 60).contains(&f) {
-                LEFT
+            if depart && (at..at + 80).contains(&f) {
+                LEFT | R_BTN
             } else if !depart && f == at {
                 B
             } else {
                 path(f, false)
             }
         };
-        let stopped = emu::drive_pad(core, rom, None, at + 72, pad)?;
+        let stopped = emu::drive_pad(core, rom, None, at + 92, pad)?;
         shown(
             &stopped,
             if depart {
@@ -383,7 +401,7 @@ fn saved_after_thought(core: &Path, rom: &[u8], trace: &[u8], done: u32) -> Resu
         }
     };
     let mut prior = vec![255; 2048];
-    emu::drive_battery(core, rom, 490, pad, &mut prior)?;
+    emu::drive_battery(core, rom, 980, pad, &mut prior)?;
     let mut saved = vec![255; 2048];
     let run = emu::drive_battery(core, rom, done + 64, pad, &mut saved)?;
     if run.wram_prefix(0x54)?[0x50..0x54] != [5, 4, 0, 0] || saved[19..23] != [5, 4, 0, 0] {

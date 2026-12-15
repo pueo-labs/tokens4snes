@@ -24,29 +24,29 @@ Those are the two CI lengths. For continuous local runs use 72,200 fields for th
 
 | Cart and core | Fields | Emulated seconds | Game ticks after warmup | Wraps | Changes | Longest quiet interval |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| TURTLE, Snes9x | 72,200 | 1,201.355 | 71,900 | 1 | 0 | 1,201.352 s |
-| TURTLE, Mesen-S | 72,200 | 1,201.355 | 71,900 | 1 | 0 | 1,201.353 s |
+| TURTLE, Snes9x | 72,200 | 1,201.355 | 71,900 | 1 | 106 | 47.616 s |
+| TURTLE, Mesen-S | 72,200 | 1,201.355 | 71,900 | 1 | 106 | 47.616 s |
 | A Good Measure, Snes9x and Mesen-S | 16,000 | 266.228 | 15,688 | 0 | 88 | 19.171 s |
 | A Good Measure, Snes9x | 433,000 | 7,204.801 | 432,480 | 6 | 2,624 | 20.033 s |
 
-The pond stayed at its opening location and produced zero-valued PCM throughout. Both cores produced the same event digest. This gives [the pond encounter](https://github.com/pueo-labs/tokens4snes/issues/207) a concrete baseline. Keep a route where the player can simply rest, but test whether a returning player can spot a change and follow its cause.
+In the baseline pond revision (`f1f1424`), the untouched pond stayed silent for the full 1,201 seconds with zero state changes. With [the pond encounter update](https://github.com/pueo-labs/tokens4snes/issues/207), the untouched pond now cycles calmly through distant reed calls, roost shifts, shadow flight and calm recovery: **106** tracked wildlife state changes across 20 emulated minutes, longest gap 1,920 fields (31.95 s), longest quiet audio stretch 47.616 s, zero near-rail pairs and identical event digests across Snes9x and Mesen-S while leaving the player's resting bank position untouched.
 
 On the shorter run both cores returned to the notebook after the first concert and started the second. Over two emulated hours on Snes9x the songwriter started **37** performances, entered applause **36** times and returned to the notebook **36** times. The final performance was still underway. No compiled score was identical to a previous one in this run. The longest gap between tracked changes was 492 fields. Listen to the longest quiet passage before deciding whether it is a welcome rest. Lyrics, phrasing and the listener's impression can repeat even when the compiled bytes differ.
 
 | Item | SHA-256 |
 | --- | --- |
-| TURTLE ROM | `9a38437ea877b970ef480af66299d113a879445a9c342fe4ce55f930b5d6858a` |
+| TURTLE ROM | `585fe8073c59fd9415c20719a393e1dabd83008768c97812df5a5fb6e7eae674` |
 | A Good Measure ROM | `de32a45ee69d74a8e1b882d10bb4470dfe5f812f90024428f8a1c5e1dc3feb29` |
 | Snes9x core | `29d3df5ab3f5d26b4ac1feff67e5b8b5b2cd0ec3b8bb8cf38c34ba65b99daec7` |
 | Mesen-S core | `8083168bc455a689bee89f0a329e8d91d82e6649583791a6c69de282b19fb397` |
-| Pond event sequence, both runs | `cbb032642036ec7043fa4529f06c9c9d8b12fa70ea6799a19ca8321a808d86fa` |
+| Pond event sequence, both 72,200-field runs | `e7a86b14a455a964afcc1e28e3fecd376843787a5f4de5f18f17516f5f45f57f` |
 | Songwriter event sequence, 16,000 fields, both cores | `1e50fdbf8f68462879c945fa110136666b38b18d169698f8b0322d286e45e616` |
 | Songwriter event sequence, 433,000 fields, Snes9x | `c4fd1bc19b3fd2ecec4d507219806edf83697962aca83ffb326a705210b1dcc0` |
 
 ## Reading the checks
 
 - **Time.** Collect audio from the first field. Begin observing game state at field 300 after boot. Sum wrapping 16-bit clock differences in a 64-bit counter. Reject jumps over two ticks per field, 120 consecutive fields without a tick and total drift above 5 percent after warmup. These are regression limits for these two ROMs.
-- **Pond.** Hash the opening position, shore, day and dive status and each subsequent change. No change or sound is required in this edition. A running clock alone cannot increment the event count.
+- **Pond.** Hash the opening position, shore, day, dive status, kingfisher roost/mood, visual clue/cause and fish state (seven little-endian 16-bit values), and each subsequent change. Require at least two state transitions over 900 or more fields. Raw frame, simulation and wildlife timer counters are excluded so a running clock alone cannot increment the event count.
 - **Concert.** Track notebook pages, yard bars and applause. Require the band and cozy mode, page progress and audible output after warmup. Reject over 1,200 fields without a mode, page or bar change. Each completed yard performance needs at least 8,000 stereo pairs above the quiet threshold. At 16,000 fields or longer also require a complete notebook, yard, applause and notebook cycle.
 - **Recurrence.** The SHA-256 stream takes four little-endian 16-bit values per state, including the initial state. The concert uses mode, page or bar (zero for applause), zero, zero. On yard entry append the SHA-256 of the compiled song image. Compare that key with the previous 64 performances. Sequence equality omits timing, pixel output and PCM. The longest gap includes the final stretch.
 - **Audio.** Drain the sample buffer every field, reject missing or capped audio and require total PCM duration within 1 percent plus 0.1 seconds of the emulated duration. Quiet means both absolute channel values are at most 32. Count pairs at or above 32,767 on either channel as near rail. Quiet or near-rail counts flag passages for review. Neither establishes a mixing defect.

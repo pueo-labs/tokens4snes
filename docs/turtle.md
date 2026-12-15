@@ -6,8 +6,8 @@ fallen willow. Stop wherever you like. There is no timer or required route.
 
 | At the pond | Controller |
 | --- | --- |
-| Walk | Hold Left or Right. At either end of the pond, Up picks the reed path and Down picks the clover path. |
-| Stop and listen | A makes a pencil note about the current place. Each path has its own two-note call. A new observation replaces the pencil note. |
+| Walk | Hold Left or Right for a weighted 1-pixel stride (immediate first step, calm steady pace, instant stop on release). At either end of the pond, Up picks the reed path and Down picks the clover path. Hold R while walking for a brisker pace once a visit or discovery is familiar. |
+| Stop and listen | A makes a pencil note about the current place and answers directionally. From the west bank it points east toward the kingfisher or its trail; pausing calmly at the reeds spots the bird; rushing past startles it to the willow and leaves a blue feather trail; listening quietly at the willow settles it. Each path has its own two-note call. A new observation replaces the pencil note. |
 | Change your mind | B discards the pencil note. You can keep walking. With no note, B says nothing was lost. |
 | Keep this visit | Press Start alone with a pencil note to copy it into the journal and rest. The next walk starts at the willow in the opposite season. |
 | Look under the log | Stop at the east end. After the call fades, press X. Away from the log or during the call, the bottom row says why the dive waits. Y switches between wide and close views. Hold Left or Right to drift in close view. |
@@ -29,10 +29,35 @@ autumn alternate by saved visit, independently of the date.
 
 ![A blue kingfisher waits on the willow branch as the turtle returns along the autumn shore](previews/turtle-autumn.png)
 
-Listen at 4.3 seconds for the reed call rising from 500 to 750 Hz. Near
-8.4 seconds the clover route answers in the opposite order. A route change
+Listen near 0.6 seconds for the spring log call rising from 500 to 750 Hz,
+near 7.0 seconds for a distant autonomous reed call, and near 8.1 seconds for
+the autumn clover route answering in the opposite order. A route change
 at the junction can choose your next walk. The journal still records the
 bank you actually crossed. [Stereo controller replay](audio/turtle-walk.wav)
+
+## Pond rhythm and wildlife
+
+Even with the controller down or sound muted, the pond has its own slow rhythm.
+Subtle water ripples mark the reeds at dawn, a floating blue feather marks where
+a startled kingfisher took flight, and rising bubbles beside the willow mark a
+settled shelter. Walking calmly onto the reeds and pressing A spots the bird in
+place. Rushing with R held past x=96 or walking straight past x=134 startles it
+to the willow branch and sends the minnows under the roots; listening at the
+reeds inspects the feather trail, diving while scared shows the minnows hiding,
+and listening quietly at the willow settles the bird and calms the school.
+Unattended runs cycle through distant calls, roost shifts, shadow flight and
+calm recovery so fish and bird never lock into a permanent hiding state.
+
+The fish shelter response uses a 16-state integer policy table indexed by
+shelter proximity, recent footfalls, active shadow and prior calm memory, with
+a hard recovery guard in the 65816 simulation. Three build variants run on the
+same matched-endpoint test at x=126 (`--policy authored`, `--policy memory-off`
+and `--policy learned`): both `authored` and the fixed-point perceptron
+`learned` build distinguish a quiet visitor (`MINNOWS VENTURE INTO LIGHT`) from
+a previously rushed visitor after calm recovery (`MINNOWS SCHOOL BY THE ROOTS`),
+while `memory-off` gives the same schooling response to both.
+[Wildlife simulation](../examples/turtle/wildlife.inc) |
+[Policy comparison](../tools/tokens4snes-cli/src/turtle_policy.rs)
 
 ## Beneath the willow
 
@@ -53,12 +78,15 @@ is entered in the journal until you decide to keep a visit.
 ![The magnified school of fish and trailing roots with controls at the foot of the picture](previews/turtle-dive-close.png)
 
 The dive uses a 32 by 28 map built from 195 original chunky tiles. As the
-turtle walks, the cartridge unpacks 64 ROM bytes per frame into a 16 KiB
-tile buffer at $7E:2000-$7E:5FFF. The pond's shortest walk to the dive
-site gives it time to finish. Upon diving, the PPU reads the map from the
-low VRAM bytes and the pixels from the high bytes. Y changes both matrix
-scale coefficients from $0100 to $00C0, enlarging the view by four thirds.
-The lettering uses ordinary sprites and stays the same size.
+turtle walks, the cartridge unpacks 64 ROM bytes per frame into a 12,800-byte
+tile buffer ($7E:2000 on the 32 KiB build, $7E:C800 on the 512 KiB build). The
+pond's shortest walk to the dive site gives it time to finish. Upon diving, the
+PPU reads the map from the low VRAM bytes and the pixels from the high bytes. Y
+changes both matrix scale coefficients from $0100 to $00C0, enlarging the view
+by four thirds. The lettering uses ordinary sprites and stays the same size.
+The second underwater row reports live minnow behavior (`MINNOWS VENTURE INTO
+LIGHT`, `MINNOWS SCHOOL BY THE ROOTS`, `MINNOWS HIDE UNDER THE ROOTS` or
+`SHELTER FOUND  MINNOWS CALM`).
 [Mode 7 tilemap](https://snes.nesdev.org/wiki/Tilemaps) |
 [Mode 7 transform](https://snes.nesdev.org/wiki/Mode_7_transform) |
 [Cartridge dive and return](../examples/turtle/dive.inc)
@@ -170,20 +198,24 @@ pixels in a 12,800-byte area at $7E:C800, beyond the model cache.
 The fixture substitutes synthetic model parameters and shorter inputs so
 the same control, math and journal checks can run without a checkpoint.
 The authentic ROM SHA-256 is
-`a1175ac152401ae7e071a201b53ca5076881d037e9745369812b02b44f6be133`.
+`94c54dd13e1cd485b210883094ea6265c5b06869670090d1896ed54fed963adf`.
 [Native thought and site validation](../examples/turtle/thought.inc) |
 [Cartridge and host comparison](../tools/tokens4snes-cli/src/turtle_live.rs)
 
 ## Replay evidence
 
 The 32 KiB ROM has SHA-256
-`9a38437ea877b970ef480af66299d113a879445a9c342fe4ce55f930b5d6858a`.
-A 555-frame controller replay walks the two trails, changes a route choice
-at the log, crosses out a note, sleeps and reads the previous visit. The
-checks compare the source artwork to the rendered banks, the walking and
-resting turtle, and the kingfisher at the remembered return. The water
-moves between still frames while the shore stays in place. Six stereo
-windows check the distinct calls and quiet periods.
+`585fe8073c59fd9415c20719a393e1dabd83008768c97812df5a5fb6e7eae674`.
+A 1,175-frame controller replay walks the two trails with the weighted stride,
+spots the kingfisher quietly at the reeds, changes a route choice at the log,
+crosses out a note, sleeps and reads the previous visit on the autumn return.
+The checks compare the source artwork to the rendered banks, the distance-driven
+walking and resting turtle, the kingfisher and the muted visual clue sprite.
+The water moves between still frames while the shore stays in place. Six stereo
+windows across the 535-frame suffix audio capture check the distinct calls and
+quiet periods. A second 772-frame replay walks through the scared-flight,
+feather-trail, scared-dive, willow-settle and calm-dive arc, and matched-endpoint
+replays at x=126 compare the `authored`, `memory-off` and `learned` policy ROMs.
 
 The dive replay also attempts entry from the wrong bank, during a step and
 during an audible call. It reads the reason shown at the wrong bank and
