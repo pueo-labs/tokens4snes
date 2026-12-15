@@ -25,7 +25,7 @@ INSPECT_LAYER = $0546
 :
     rep #$20
     .a16
-    lda a:$4218
+    lda #$ffff
     sta a:INSPECT_PREV
 @result:
     jsr wait_inspect_blank

@@ -82,13 +82,22 @@ board_choose:
     bne @lookup
     ldx #0
 @found:
+    sep #$20
+    .a8
+    lda #1
+    sta f:$004200
+    lda f:$7e3205
+    beq :+
+    jml f:$008003
+:
+    rep #$20
+    .a16
     txa
     lsr a
     sta f:SHIFT_PROPOSAL
     lda f:SHIFT_MODEL_CALLS
     inc a
     sta f:SHIFT_MODEL_CALLS
-    check_edit
     jml f:$8e8003
     .byte "STATION-SHIFT-IDS",0
 board_ids: .res 12

@@ -240,13 +240,21 @@ CLASS_WINNER = $1c00
 .ifdef ACTION_UI
     ; Each scored phrase position marks the desk's progress row.
     jsl f:$0e8006
+    check_edit
 .endif
     sep #$20
     .a8
     jml f:$808000
 @phrase_finished:
 .ifdef ACTION_UI
-    check_edit
+    sep #$20
+    .a8
+    lda #1
+    sta f:$004200
+    lda f:$7e3205
+    beq :+
+    jml f:$008003
+:
     jml f:$0e8003
 .endif
     sep #$20
@@ -262,6 +270,39 @@ CLASS_WINNER = $1c00
     rep #$20
     .a16
 terminal_record_decision:
+    ; Claim each token commit atomically with NMI paused so a same-frame B
+    ; either aborts before touching committed state or lets the commit finish.
+.ifdef FERRY_CARD
+    sep #$20
+    .a8
+    lda #1
+    sta f:$004200
+    lda f:$7e3759
+    beq :+
+    jml f:$008003
+:
+    rep #$20
+    .a16
+.elseif .defined(KEYBOARD_MODEL) .and (.not .defined(TURTLE_LIVE))
+    sep #$20
+    .a8
+    lda #1
+    sta f:$004200
+    lda f:$7e3205
+    beq :+
+.ifdef NIGHT_OUTPUT
+    rep #$20
+    .a16
+    rtl
+.elseif .defined(SCENE_LIVE)
+    jml f:$8f8006
+.else
+    jml f:$008003
+.endif
+:
+    rep #$20
+    .a16
+.endif
     ; Preserve the decision at each position before the next classifier.
     lda a:SEQ_POS
     asl a
@@ -318,6 +359,10 @@ terminal_record_decision:
 :
     sep #$20
     .a8
+.ifndef TURTLE_LIVE
+    lda #$81
+    sta f:$004200
+.endif
     jml f:$808000
 .elseif .defined(NIGHT_OUTPUT)
 .ifdef COLD_RELAY_PREFIX
@@ -328,6 +373,8 @@ terminal_record_decision:
     bcs :+
     sep #$20
     .a8
+    lda #$81
+    sta f:$004200
 .ifdef FASTPATH
     jml f:$808000
 .else
@@ -337,7 +384,7 @@ terminal_record_decision:
     .a16
 .endif
     ; The default receiver starts at the last position of its restored prefix.
-    ; Return one completed token to the waiting game kit backend.
+    ; Return one completed token with NMI still paused for atomic WRAM commit.
     rtl
 .else
 .ifdef TERMINAL_OUTPUT
@@ -345,6 +392,12 @@ terminal_record_decision:
     cmp a:SEQ_PREFIX_LEN
     bcs @show_piece
     ; A prompt position has no text yet. Mark it on the writing footer.
+    sep #$20
+    .a8
+    lda #$81
+    sta f:$004200
+    rep #$20
+    .a16
     jsl f:$0e8009
     bra @next_position
 @show_piece:
@@ -352,13 +405,36 @@ terminal_record_decision:
     lda a:SEQ_TOKEN
     jsl f:$0e800c
 .endif
+    ; Keep NMI paused across show_result so WRAM commit and VRAM transcript
+    ; upload complete atomically for every token.
     jsl f:$0e8003
+    rep #$30
+    .a16
+    .i16
+.ifdef CHAT_V1
+    lda f:CHAT_STOP
+    bne @keep_nmi_off
+.endif
+    lda a:SEQ_POS
+    cmp #SEQ_COUNT
+    beq @keep_nmi_off
+    sep #$20
+    .a8
+    lda #$81
+    sta f:$004200
+@keep_nmi_off:
 @next_position:
     rep #$30
     .a16
     .i16
 .elseif .defined(ACTION_UI)
     ; Mark each prompt position on the desk while the order is read.
+    sep #$20
+    .a8
+    lda #$81
+    sta f:$004200
+    rep #$20
+    .a16
     jsl f:$0e8006
     rep #$30
     .a16
@@ -387,6 +463,11 @@ terminal_record_decision:
 .ifndef CHAT_V1
     beq @seq_done
 .endif
+.ifdef FERRY_CARD
+    lda #$81
+    sta f:$004200
+.endif
+    check_edit
     .ifdef FASTPATH
         jml f:$808000
     .else

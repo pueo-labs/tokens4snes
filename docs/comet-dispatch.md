@@ -136,7 +136,7 @@ Both cores received X at frame 231. Both completed at the frames shown with
 T1/T2 parity against the integer reference for both IDs, four candidate
 scores, all 512 final logits and each live five-layer KV record. The pinned
 512 KiB cartridge SHA-256 is
-`bba3cb7d0ae5698689447fd34b13743c3e83cbda4b50eeb40ed82427e426d5e0`.
+`c06f745daee39d18afbaf1814fb722d35fee5ae5073761e091e84f7149a959e4`.
 The suite also presses X during the 180-frame alternating-steering test, checks
 that the model cartridge takes every edge, and compares its score with the
 32 KiB game. Separate replays cancel the listening card before a word and

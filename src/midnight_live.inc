@@ -118,12 +118,18 @@ RADIO_EPOCH = $7e33e2
     cmp #2
     bne @cancel
     jsr receive_piece
-    lda f:$7e3205
-    and #255
-    bne @cancel
     lda z:RT_STATE
     cmp #RT_DONE
     beq @done
+    sep #$20
+    .a8
+    lda #$81
+    sta f:$004200
+    lda f:$7e3205
+    rep #$20
+    .a16
+    and #255
+    bne @cancel
     bra @step
 @cancel:
     jmp cancel_voice
@@ -241,10 +247,16 @@ live_tiles: .word $200c,$2009,$2016,$2005
     bne @ink
     bra @return
 @transfer:
-    ; The controller NMI owns the cursor. After a fresh VBlank edge and
-    ; auto-read, publish only row 19. SRAM and model scratch stay untouched.
+    ; The controller NMI owns the cursor. On intermediate pieces re-enable NMI
+    ; while waiting for VBlank so beam sweep and cancel remain responsive; on the
+    ; final committed piece keep NMI paused straight into return_voice.
     sep #$20
     .a8
+    lda z:RT_STATE
+    cmp #RT_DONE
+    beq @active
+    lda #$81
+    sta f:$004200
 @active:
     lda a:$4212
     bmi @active
@@ -360,7 +372,7 @@ restore_watch:
     lda #0
     sta f:VOICE
 @pad:
-    lda a:$4218
+    lda #$ffff
     sta a:PREV
     jsr repaint
     .a8

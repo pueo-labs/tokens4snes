@@ -5,7 +5,7 @@ use std::path::Path;
 const ORIGINAL_CONTEXT: &str = "Mira and the kettle\nMira and the lamp\n";
 const CONTEXT_PATH: &str = "test/notice/rumor-context.txt";
 
-pub(super) fn read(project: &Path) -> Result<[String; 2], String> {
+pub(in crate::projection) fn read(project: &Path) -> Result<[String; 2], String> {
     let path = project.join(CONTEXT_PATH);
     let text = match std::fs::symlink_metadata(&path) {
         Ok(_) => String::from_utf8(sfc::read_capped(&path, 256)?)

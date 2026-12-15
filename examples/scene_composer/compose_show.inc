@@ -1115,6 +1115,9 @@ x9_bits: .word 1, 4, 16, 64
     .a16
     jsr next_frame
     jsr readback
+    ; Buttons held during painting or readback must be released before leaving.
+    lda #$ffff
+    sta LAST_PAD
     lda #1
     sta DONE
 @wait:

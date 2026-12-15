@@ -112,7 +112,7 @@
     lda #1
 @publish:
     sta f:$7e38b0
-    lda a:$4218
+    lda #$ffff
     sta a:$0540
     bra @poll
 @back:

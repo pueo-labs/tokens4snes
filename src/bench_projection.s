@@ -43,13 +43,14 @@ SCENE_LIVE = 1
 ; matrix only after the NMI has returned with all caller registers restored.
 .macro check_edit
 .ifdef FERRY_CARD
-    ; Auto-read stays enabled while the ferry is underway. B returns to
-    ; bank zero, resets the stack, and reopens only a committed route card.
-    lda f:$004212
-    and #1
-    bne :+
-    lda f:$004219
-    bpl :+
+    ; NMI latches a fresh B press while the ferry is underway. Return to
+    ; bank zero with NMI paused, reset the stack, and reopen only a committed card.
+    sep #$20
+    .a8
+    lda f:$7e3759
+    beq :+
+    lda #1
+    sta f:$004200
     jml f:$008003
 :
 .endif
@@ -126,10 +127,13 @@ MATRIX_INPUT = $0700
 
 .ifdef FERRY_CARD
 ; Ferry Post at sea. Every 16 fields, show zero to three radio dots after
-; RECEIVING HARBOR RADIO on map row 18. Long addressing only: no direct
-; page, data bank, kernel register or PPU multiply latch is used.
+; RECEIVING HARBOR RADIO on map row 18. Sample auto-read for a fresh B edge
+; into FERRY_CANCEL. Long addressing only: no direct page, data bank, kernel
+; register or PPU multiply latch is used.
 FERRY_TICK = $7e3756
 FERRY_PHASE = $7e3757
+FERRY_B_HELD = $7e3758
+FERRY_CANCEL = $7e3759
 .proc ferry_nmi
     rep #$20
     .a16
@@ -137,6 +141,29 @@ FERRY_PHASE = $7e3757
     sep #$20
     .a8
     lda f:$004210
+@poll_start:
+    lda f:$004212
+    bmi :+
+    bra @dots
+:
+    and #1
+    beq @poll_start
+@auto_read:
+    lda f:$004212
+    and #1
+    bne @auto_read
+    lda f:$004219
+    and #$80
+    beq @b_released
+    lda f:FERRY_B_HELD
+    bne @dots
+    lda #1
+    sta f:FERRY_CANCEL
+    bra @dots
+@b_released:
+    lda #0
+    sta f:FERRY_B_HELD
+@dots:
     lda f:FERRY_TICK
     inc a
     sta f:FERRY_TICK
@@ -525,9 +552,15 @@ CACHE_BASE = $7f0000 + (FIRST_LAYER - 2) * 256 * 68
     xce
     cld
 .ifdef FERRY_CARD
-    ; An in-flight return can arrive from any layer bank.
+    ; An in-flight return can arrive from any layer bank. Disable NMI before
+    ; saved_boot reads SRAM or repaints the desk.
     phk
     plb
+    sep #$20
+    .a8
+    stz a:$4200
+    lda #0
+    sta f:FERRY_CANCEL
 .endif
     rep #$30
     .a16
@@ -588,10 +621,11 @@ fast_editor:
     sta f:TERMINAL_DECODE_MODE
     sta f:OPENING_MODE
 .endif
-    ; Power-on WRAM is not zero on a console. Clear the cancel flag so the
-    ; first editor does not report an interrupted turn.
+    ; Power-on WRAM is not zero on a console. Clear the cancel flag and done
+    ; byte so the first editor never reports an interrupted or finished turn.
     lda #0
     sta f:$7e3204
+    stz a:$0010
     stz a:$1f70
 .ifdef CHAT_CAST
     ; Session only. A retry of the free writer enters at edit_entry.

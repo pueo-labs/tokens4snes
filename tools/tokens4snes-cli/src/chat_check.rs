@@ -24,7 +24,7 @@ pub(super) fn limit_define(positions: u16) -> String {
 }
 
 // Use only gamepad events to type the same string that the reference sees.
-fn script(request: &str, capacity: u16) -> Result<Vec<u16>, String> {
+pub(super) fn script(request: &str, capacity: u16) -> Result<Vec<u16>, String> {
     let max = limit(capacity);
     if request.trim().is_empty()
         || request.len() > max
@@ -71,7 +71,7 @@ fn script(request: &str, capacity: u16) -> Result<Vec<u16>, String> {
     Ok(buttons)
 }
 
-fn key_at(keys: &[u16], frame: u32) -> u16 {
+pub(super) fn key_at(keys: &[u16], frame: u32) -> u16 {
     let Some(tick) = frame.checked_sub(12) else {
         return 0;
     };
@@ -464,7 +464,7 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     ))
 }
 
-fn fixture_tokenizer() -> Tokenizer {
+pub(super) fn fixture_tokenizer() -> Tokenizer {
     let mut vocab: Vec<_> = (0..512).map(|i| format!("OK.\n{i}").into_bytes()).collect();
     vocab[400] = b" ".to_vec();
     Tokenizer {

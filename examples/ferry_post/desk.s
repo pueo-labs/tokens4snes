@@ -496,6 +496,11 @@ delivered:
     .a8
     lda #0
     sta f:TICK
+.ifndef NIGHT_ONLY
+    sta f:$7e3759
+    lda #$80
+    sta f:$7e3758
+.endif
     lda a:$4210
     lda #$81
     sta NMITIMEN

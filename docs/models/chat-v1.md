@@ -73,9 +73,9 @@ At 60 Hz the HEY first decision falls from 80.4 to 30.7 seconds. The next 36 vis
 
 | Current candidate D build | FastROM SHA-256 at 64 positions |
 | --- | --- |
-| Quick | `56eb38f7439be06d830afb45cc493ebbd2686903ea40a4f17e1ac2f79a922a4a` |
+| Quick | `2c36bdc0467cbaafeebdaf8670ae311456486c4dd607bf295028e48d0d44e3ad` |
 | Quick with deliberate miss | `c361b3b57e20a768cfb3f95a11eca4d3bdf32592f4a4c1a8b5e125d52a51fe71` |
-| Default with the new display | `9366b2658c42776cbd82505b1f13d2c5d1289cfbe1e60ae6aea57152f7193c72` |
+| Default with the new display | `d7e756a5e9063840dfdc982a276e31229e0a6dadba89c061f7d245182485a41d` |
 
 ## Training and selection
 
