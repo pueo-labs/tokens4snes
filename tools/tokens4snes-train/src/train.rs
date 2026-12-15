@@ -124,6 +124,13 @@ pub(crate) fn format_config_line(
         sampler,
         schedule,
         decay_from: None,
+        cooldown_corpus_sha: None,
+        cooldown_ratio: None,
+        kd_teacher_sha: None,
+        kd_cache_sha: None,
+        kd_alpha: None,
+        kd_temp: None,
+        kd_entropy_gate: None,
     };
     cfg.line()
 }
@@ -218,33 +225,79 @@ struct Config {
     sampler: replay::SamplerKind,
     schedule: Schedule,
     decay_from: Option<String>,
+    cooldown_corpus_sha: Option<String>,
+    cooldown_ratio: Option<f64>,
+    kd_teacher_sha: Option<String>,
+    kd_cache_sha: Option<String>,
+    kd_alpha: Option<f64>,
+    kd_temp: Option<f64>,
+    kd_entropy_gate: Option<f64>,
 }
 
 impl Config {
     fn line(&self) -> String {
-        let line = format!(
+        let mut line = format!(
             "T4SADAMW1 corpus={} init={} seed={} steps={} batch={} seq={} lr={} wd={} beta1=0.9 beta2=0.95 eps=1e-8 clip=1 warmup=0.05 floor=0.1 eval_every={} eval_docs={}",
             self.corpus_sha, self.init, self.seed, self.steps, self.batch, self.seq, self.lr, self.wd, self.eval_every, self.eval_docs
         );
         // The stock line is unchanged so that earlier runs still resume.
-        let line = if self.shape == Shape::STOCK { line } else { format!("{line} shape={}", self.shape.label()) };
-        let line = if self.replies { format!("{line} loss=replies") } else { line };
-        let line = if let Some(weight) = self.prompt_weight { format!("{line} prompt_weight={weight}") } else { line };
-        let line = if self.sampler == replay::SamplerKind::Feistel {
-            format!("{line} sampler=feistel")
-        } else {
-            line
-        };
-        let line = match self.schedule {
-            Schedule::Cosine => line,
-            Schedule::Wsd { decay_frac, decay_beta2 } => {
-                format!("{line} schedule=wsd decay_frac={decay_frac} decay_beta2={decay_beta2}")
-            }
-        };
+        if self.shape != Shape::STOCK {
+            write!(line, " shape={}", self.shape.label()).unwrap();
+        }
+        if self.replies {
+            line.push_str(" loss=replies");
+        }
+        if let Some(weight) = self.prompt_weight {
+            write!(line, " prompt_weight={weight}").unwrap();
+        }
+        if self.sampler == replay::SamplerKind::Feistel {
+            line.push_str(" sampler=feistel");
+        }
+        if let Schedule::Wsd { decay_frac, decay_beta2 } = self.schedule {
+            write!(line, " schedule=wsd decay_frac={decay_frac} decay_beta2={decay_beta2}").unwrap();
+        }
         if let Some(ref state_sha) = self.decay_from {
-            format!("{line} decay_from={state_sha}")
-        } else {
-            line
+            write!(line, " decay_from={state_sha}").unwrap();
+        }
+        if let (Some(cd_sha), Some(ratio)) = (&self.cooldown_corpus_sha, self.cooldown_ratio) {
+            write!(line, " cooldown_corpus={cd_sha} cooldown_ratio={ratio}").unwrap();
+        }
+        if let Some(ref sha) = self.kd_teacher_sha {
+            write!(
+                line,
+                " kd_teacher={sha} kd_alpha={} kd_temp={}",
+                self.kd_alpha.unwrap(),
+                self.kd_temp.unwrap()
+            )
+            .unwrap();
+            if let Some(g) = self.kd_entropy_gate {
+                write!(line, " kd_entropy_gate={g}").unwrap();
+            }
+        } else if let Some(ref sha) = self.kd_cache_sha {
+            write!(
+                line,
+                " kd_cache={sha} kd_alpha={} kd_temp={}",
+                self.kd_alpha.unwrap(),
+                self.kd_temp.unwrap()
+            )
+            .unwrap();
+            if let Some(g) = self.kd_entropy_gate {
+                write!(line, " kd_entropy_gate={g}").unwrap();
+            }
+        }
+        line
+    }
+
+    fn cooldown_start_step(&self) -> usize {
+        if self.decay_from.is_some() {
+            return 0;
+        }
+        match self.schedule {
+            Schedule::Wsd { decay_frac, .. } => {
+                let decay_steps = ((self.steps as f64) * decay_frac).round().max(1.0) as usize;
+                self.steps.saturating_sub(decay_steps)
+            }
+            Schedule::Cosine => self.steps,
         }
     }
 
@@ -831,33 +884,72 @@ struct HostBatch {
     rows: usize,
     seq: usize,
     scored: usize,
+    window_spans: Vec<(usize, usize, usize)>,
 }
 
 impl HostBatch {
-    fn into_device(self, dev: &burn::tensor::Device) -> (crate::Batch, usize) {
+    fn into_device(self, dev: &burn::tensor::Device) -> (crate::Batch, usize, usize, Vec<(usize, usize, usize)>) {
         let n = self.rows * self.seq;
+        let seq = self.seq;
         let b = crate::Batch {
-            tokens: Tensor::from_data(TensorData::new(self.tokens, [self.rows, self.seq]), dev),
+            tokens: Tensor::from_data(TensorData::new(self.tokens, [self.rows, seq]), dev),
             targets: Tensor::from_data(TensorData::new(self.targets, [n]), dev),
             weights: Tensor::from_data(TensorData::new(self.weights, [n]), dev),
         };
-        (b, self.scored)
+        (b, self.scored, seq, self.window_spans)
     }
 }
 
-fn build_host_batch(
-    indices: &[u32],
+struct CooldownSource {
+    train: CorpusData,
+    windows: Vec<(u32, u32, u16)>,
+    mask: Option<TrainMask>,
+    ratio: f64,
+    start_step: usize,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_host_batch_mixed(
+    primary_indices: &[u32],
     train: &CorpusData,
     train_w: &[(u32, u32, u16)],
     scored_mask: &Option<TrainMask>,
+    cooldown: Option<(&CooldownSource, &[u32])>,
+    record_spans: bool,
     step: usize,
 ) -> Result<HostBatch, String> {
-    let mut rows: Vec<Vec<usize>> = Vec::with_capacity(indices.len());
-    for &w in indices {
+    let (cd_count, cd_src, cd_idx) = match cooldown {
+        Some((src, idxs)) if step >= src.start_step && src.ratio > 0.0 => {
+            let n = ((primary_indices.len() as f64) * src.ratio).round() as usize;
+            let n = n.clamp(1, primary_indices.len());
+            (n, Some(src), idxs)
+        }
+        _ => (0, None, &[][..]),
+    };
+    let prim_count = primary_indices.len() - cd_count;
+
+    let mut rows: Vec<Vec<usize>> = Vec::with_capacity(primary_indices.len());
+    let mut spans: Vec<(usize, usize, usize)> = if record_spans {
+        Vec::with_capacity(primary_indices.len())
+    } else {
+        Vec::new()
+    };
+    for &w in &primary_indices[..prim_count] {
         let (d, s, l) = train_w[w as usize];
         let mut row = Vec::new();
         train.read_window_usize(d as usize, s as usize, l as usize, &mut row);
         rows.push(row);
+        if record_spans {
+            spans.push((train.doc_start(d as usize) as usize, s as usize, l as usize));
+        }
+    }
+    if let Some(cd) = cd_src {
+        for &w in &cd_idx[..cd_count] {
+            let (d, s, l) = cd.windows[w as usize];
+            let mut row = Vec::new();
+            cd.train.read_window_usize(d as usize, s as usize, l as usize, &mut row);
+            rows.push(row);
+        }
     }
     let scored: usize = rows.iter().map(|r| r.len() - 1).sum();
     let row_count = rows.len();
@@ -885,11 +977,12 @@ fn build_host_batch(
                 rows: row_count,
                 seq: t,
                 scored,
+                window_spans: spans,
             })
         }
         Some(TrainMask::Bitset(mask)) => {
-            let mut flag_vecs: Vec<Vec<bool>> = Vec::with_capacity(indices.len());
-            for &w in indices {
+            let mut flag_vecs: Vec<Vec<bool>> = Vec::with_capacity(row_count);
+            for &w in &primary_indices[..prim_count] {
                 let (d, s, l) = train_w[w as usize];
                 let mut fv = Vec::new();
                 mask.read_window(
@@ -899,6 +992,22 @@ fn build_host_batch(
                     &mut fv,
                 );
                 flag_vecs.push(fv);
+            }
+            if let Some(cd) = cd_src {
+                let Some(TrainMask::Bitset(cd_mask)) = cd.mask.as_ref() else {
+                    return Err("cooldown corpus missing reply bitset mask".into());
+                };
+                for &w in &cd_idx[..cd_count] {
+                    let (d, s, l) = cd.windows[w as usize];
+                    let mut fv = Vec::new();
+                    cd_mask.read_window(
+                        cd.train.doc_start(d as usize) as usize,
+                        s as usize,
+                        l as usize,
+                        &mut fv,
+                    );
+                    flag_vecs.push(fv);
+                }
             }
             let replies = flag_vecs
                 .iter()
@@ -918,12 +1027,22 @@ fn build_host_batch(
                 rows: row_count,
                 seq: t,
                 scored,
+                window_spans: spans,
             })
         }
         Some(TrainMask::PromptWeighted(mask, weight)) => {
-            let flags = indices
-                .iter()
-                .map(|&w| window_targets(mask, train, train_w[w as usize]));
+            let mut flags: Vec<&[TurnTarget]> = Vec::with_capacity(row_count);
+            for &w in &primary_indices[..prim_count] {
+                flags.push(window_targets(mask, train, train_w[w as usize]));
+            }
+            if let Some(cd) = cd_src {
+                let Some(TrainMask::PromptWeighted(cd_mask, _)) = cd.mask.as_ref() else {
+                    return Err("cooldown corpus missing prompt-weighted mask".into());
+                };
+                for &w in &cd_idx[..cd_count] {
+                    flags.push(window_targets(cd_mask, &cd.train, cd.windows[w as usize]));
+                }
+            }
             let refs: Vec<_> = rows.iter().map(Vec::as_slice).zip(flags).collect();
             let t = refs.iter().map(|(ids, _)| ids.len() - 1).max().unwrap();
             let (tok, tgt, w) = objective::weighted_rows(&refs, *weight, t)
@@ -935,7 +1054,78 @@ fn build_host_batch(
                 rows: row_count,
                 seq: t,
                 scored,
+                window_spans: spans,
             })
+        }
+    }
+}
+
+enum KdMode {
+    None,
+    Online {
+        teacher: Box<crate::distill::OnlineTeacher>,
+        alpha: f64,
+        temp: f64,
+        entropy_gate: Option<f64>,
+    },
+    Cached {
+        cache: crate::distill::MmapLogitCache,
+        alpha: f64,
+        temp: f64,
+        entropy_gate: Option<f64>,
+    },
+}
+
+fn compute_step_loss(
+    logits: Tensor<2>,
+    b: &crate::Batch,
+    kd: &KdMode,
+    window_spans: &[(usize, usize, usize)],
+    seq_t: usize,
+    dev: &burn::tensor::Device,
+) -> Tensor<1> {
+    match kd {
+        KdMode::None => model::loss(logits, b.targets.clone(), b.weights.clone()),
+        KdMode::Online {
+            teacher,
+            alpha,
+            temp,
+            entropy_gate,
+        } => {
+            let ce = model::loss(logits.clone(), b.targets.clone(), b.weights.clone());
+            if *alpha == 0.0 {
+                return ce;
+            }
+            let t_logits = teacher.detached_logits(&b.tokens, dev);
+            let kl = crate::distill::online_forward_kl(
+                logits,
+                t_logits,
+                b.weights.clone(),
+                *temp,
+                *entropy_gate,
+            );
+            ce * (1.0 - *alpha) + kl * *alpha
+        }
+        KdMode::Cached {
+            cache,
+            alpha,
+            temp,
+            entropy_gate,
+        } => {
+            let ce = model::loss(logits.clone(), b.targets.clone(), b.weights.clone());
+            if *alpha == 0.0 {
+                return ce;
+            }
+            let (pt, lpt) = cache.batch_tensors(window_spans, seq_t, *temp, dev);
+            let kl = crate::distill::cached_forward_kl(
+                logits,
+                pt,
+                lpt,
+                b.weights.clone(),
+                *temp,
+                *entropy_gate,
+            );
+            ce * (1.0 - *alpha) + kl * *alpha
         }
     }
 }
@@ -1087,6 +1277,79 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
         }
         None => None,
     };
+    let cooldown_corpus_path = flag(args, "--cooldown-corpus").map(PathBuf::from);
+    let cooldown_ratio_opt = numeric_option::<f64>(args, "--cooldown-ratio")?;
+    let (cooldown_manifest, cooldown_corpus_sha, cooldown_ratio) = match (&cooldown_corpus_path, cooldown_ratio_opt) {
+        (None, None) => (None, None, None),
+        (None, Some(_)) => return Err("--cooldown-ratio requires --cooldown-corpus DIR".into()),
+        (Some(cd_dir), ratio_opt) => {
+            if !matches!(schedule, Schedule::Wsd { .. }) {
+                return Err("--cooldown-corpus requires --schedule wsd".into());
+            }
+            let ratio = ratio_opt.unwrap_or(0.5);
+            if !ratio.is_finite() || !(0.0..=1.0).contains(&ratio) {
+                return Err("--cooldown-ratio must be in [0.0, 1.0]".into());
+            }
+            let cd_man = fs::read(cd_dir.join("manifest.tsv"))
+                .map_err(|e| format!("cooldown corpus manifest: {e}"))?;
+            let cd_sha = sha256_hex(&cd_man);
+            (Some(cd_man), Some(cd_sha), Some(ratio))
+        }
+    };
+    let teacher_ckpt_path = flag(args, "--teacher-ckpt").map(PathBuf::from);
+    let kd_cache_path = flag(args, "--kd-cache").map(PathBuf::from);
+    if teacher_ckpt_path.is_some() && kd_cache_path.is_some() {
+        return Err("specify either --teacher-ckpt or --kd-cache, not both".into());
+    }
+    let kd_alpha_opt = numeric_option::<f64>(args, "--kd-alpha")?;
+    let kd_temp_opt = numeric_option::<f64>(args, "--kd-temp")?;
+    let kd_entropy_gate = numeric_option::<f64>(args, "--kd-entropy-gate")?;
+    let (kd_teacher_sha, kd_cache_sha, kd_alpha, kd_temp) =
+        if let Some(ref tp) = teacher_ckpt_path {
+            let alpha = kd_alpha_opt.unwrap_or(0.5);
+            let temp = kd_temp_opt.unwrap_or(1.0);
+            if !alpha.is_finite() || !(0.0..=1.0).contains(&alpha) {
+                return Err("--kd-alpha must be in [0.0, 1.0]".into());
+            }
+            if !temp.is_finite() || temp <= 0.0 {
+                return Err("--kd-temp must be positive".into());
+            }
+            if let Some(g) = kd_entropy_gate
+                && (!g.is_finite() || g <= 0.0)
+            {
+                return Err("--kd-entropy-gate must be positive".into());
+            }
+            let raw = fs::read(tp).map_err(|e| format!("read teacher {}: {e}", tp.display()))?;
+            (Some(sha256_hex(&raw)), None, Some(alpha), Some(temp))
+        } else if let Some(ref cp) = kd_cache_path {
+            if cooldown_corpus_path.is_some() {
+                return Err("--kd-cache cannot be combined with --cooldown-corpus".into());
+            }
+            let alpha = kd_alpha_opt.unwrap_or(0.5);
+            let temp = kd_temp_opt.unwrap_or(1.0);
+            if !alpha.is_finite() || !(0.0..=1.0).contains(&alpha) {
+                return Err("--kd-alpha must be in [0.0, 1.0]".into());
+            }
+            if !temp.is_finite() || temp <= 0.0 {
+                return Err("--kd-temp must be positive".into());
+            }
+            if let Some(g) = kd_entropy_gate
+                && (!g.is_finite() || g <= 0.0)
+            {
+                return Err("--kd-entropy-gate must be positive".into());
+            }
+            let cache_probe = crate::distill::MmapLogitCache::open_verified(
+                cp,
+                Some(&sha256_hex(&manifest)),
+                None,
+            )?;
+            (None, Some(cache_probe.file_sha256), Some(alpha), Some(temp))
+        } else {
+            if kd_alpha_opt.is_some() || kd_temp_opt.is_some() || kd_entropy_gate.is_some() {
+                return Err("--kd-alpha, --kd-temp, and --kd-entropy-gate require --teacher-ckpt or --kd-cache".into());
+            }
+            (None, None, None, None)
+        };
     let config = Config {
         corpus_sha: sha256_hex(&manifest),
         corpus,
@@ -1105,6 +1368,13 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
         sampler: sampler_kind,
         schedule,
         decay_from: decay_from_state.as_ref().map(|(_, sha)| sha.clone()),
+        cooldown_corpus_sha,
+        cooldown_ratio,
+        kd_teacher_sha,
+        kd_cache_sha,
+        kd_alpha,
+        kd_temp,
+        kd_entropy_gate,
     };
     if !(2..=shape.context).contains(&config.seq) {
         return Err(format!("--seq must be 2 to {} (the model context)", shape.context));
@@ -1116,6 +1386,9 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
     let state_path = run_dir.join("state.t4s");
     let vocab = &load_vocab()?;
     let has_replay = flag(args, "--replay-corpus").is_some() || flag(args, "--replay-rows").is_some();
+    if has_replay && kd_cache_path.is_some() {
+        return Err("--kd-cache cannot be combined with --replay-corpus".into());
+    }
     let (train, dev_split, primary_docs, replay_rows) = if loader_memory || has_replay {
         let mut train_mem = Split::read_with_manifest(&config.corpus, "train", &manifest)?;
         let dev_mem = Split::read_with_manifest(&config.corpus, "dev", &manifest)?;
@@ -1133,6 +1406,40 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
     if train_w.is_empty() || dev_w.is_empty() {
         return Err("empty corpus split".into());
     }
+    let (cooldown_src, cooldown_sampler) = if let (Some(cd_dir), Some(cd_man), Some(ratio)) =
+        (&cooldown_corpus_path, &cooldown_manifest, config.cooldown_ratio)
+    {
+        let cd_train = if loader_memory {
+            CorpusData::Memory(Split::read_with_manifest(cd_dir, "train", cd_man)?)
+        } else {
+            CorpusData::Mapped(MmapSplit::open_verified(cd_dir, "train", cd_man, EXPECTED_SHA256)?)
+        };
+        let cd_w = windows_data(&cd_train, config.seq, usize::MAX)?;
+        if cd_w.is_empty() {
+            return Err("empty cooldown corpus split".into());
+        }
+        let cd_mask = TrainMask::new(&cd_train, cd_dir, cd_man, false, vocab, &config)?;
+        let cd_sampler = replay::Sampler::new_with_kind(
+            cd_w.len(),
+            cd_w.len(),
+            config.batch,
+            0,
+            config.seed ^ 0xc001_da7a_5eed_1234,
+            config.sampler,
+        )?;
+        (
+            Some(CooldownSource {
+                train: cd_train,
+                windows: cd_w,
+                mask: cd_mask,
+                ratio,
+                start_step: config.cooldown_start_step(),
+            }),
+            Some(cd_sampler),
+        )
+    } else {
+        (None, None)
+    };
     let primary_windows = train_w.partition_point(|w| (w.0 as usize) < primary_docs);
     let mut sampler = replay::Sampler::new_with_kind(
         primary_windows,
@@ -1218,6 +1525,28 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
         return Ok(format!("{line}\ncompleted and verified at update {}", state.step));
     }
     let dev = device(&backend)?;
+    let kd_mode = if let Some(ref tp) = teacher_ckpt_path {
+        KdMode::Online {
+            teacher: Box::new(crate::distill::OnlineTeacher::load(tp, config.seq, &dev)?),
+            alpha: config.kd_alpha.unwrap(),
+            temp: config.kd_temp.unwrap(),
+            entropy_gate: config.kd_entropy_gate,
+        }
+    } else if let Some(ref cp) = kd_cache_path {
+        KdMode::Cached {
+            cache: crate::distill::MmapLogitCache::open_verified(
+                cp,
+                Some(&config.corpus_sha),
+                Some(train.token_len()),
+            )?,
+            alpha: config.kd_alpha.unwrap(),
+            temp: config.kd_temp.unwrap(),
+            entropy_gate: config.kd_entropy_gate,
+        }
+    } else {
+        KdMode::None
+    };
+    let record_spans = matches!(kd_mode, KdMode::Cached { .. });
     let parent_sha256 = (config.init == "parent").then(|| sha256_hex(&template.raw));
     let inner_dev = dev.clone().without_autodiff();
     let mut opt = OptState::new(use_flat_opt, &state, &shape, &dev, &inner_dev);
@@ -1242,14 +1571,28 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
     let train_ref = &train;
     let train_w_ref = &train_w;
     let scored_mask_ref = &scored_mask;
+    let cooldown_ref = cooldown_src.as_ref();
     let paused_msg: Option<String> = std::thread::scope(|scope| -> Result<Option<String>, String> {
-        let (mut prefetch_rx, mut sync_sampler) = if prefetch > 0 && start_step < stop_at {
+        let (mut prefetch_rx, mut sync_samplers) = if prefetch > 0 && start_step < stop_at {
             let (tx, rx) = std::sync::mpsc::sync_channel::<Result<HostBatch, String>>(prefetch);
             let mut pf_sampler = sampler;
+            let mut pf_cd_sampler = cooldown_sampler;
             scope.spawn(move || {
                 for s in start_step..stop_at {
                     let indices = pf_sampler.indices(s);
-                    let hb = build_host_batch(indices, train_ref, train_w_ref, scored_mask_ref, s);
+                    let cd_pair = match (cooldown_ref, pf_cd_sampler.as_mut()) {
+                        (Some(src), Some(cs)) => Some((src, cs.indices(s))),
+                        _ => None,
+                    };
+                    let hb = build_host_batch_mixed(
+                        indices,
+                        train_ref,
+                        train_w_ref,
+                        scored_mask_ref,
+                        cd_pair,
+                        record_spans,
+                        s,
+                    );
                     if tx.send(hb).is_err() {
                         break;
                     }
@@ -1257,7 +1600,7 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
             });
             (Some(rx), None)
         } else {
-            (None, Some(sampler))
+            (None, Some((sampler, cooldown_sampler)))
         };
 
         while state.step < config.steps {
@@ -1289,18 +1632,31 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
             let host_batch = if let Some(ref rx) = prefetch_rx {
                 rx.recv().map_err(|_| format!("prefetch worker ended before step {step}"))??
             } else {
-                let s = sync_sampler.as_mut().unwrap();
+                let (s, cd_s) = sync_samplers.as_mut().unwrap();
                 let indices = s.indices(step);
-                build_host_batch(indices, train_ref, train_w_ref, scored_mask_ref, step)?
+                let cd_pair = match (cooldown_ref, cd_s.as_mut()) {
+                    (Some(src), Some(cs)) => Some((src, cs.indices(step))),
+                    _ => None,
+                };
+                build_host_batch_mixed(
+                    indices,
+                    train_ref,
+                    train_w_ref,
+                    scored_mask_ref,
+                    cd_pair,
+                    record_spans,
+                    step,
+                )?
             };
-            let (b, scored) = host_batch.into_device(&dev);
+            let (b, scored, seq_t, window_spans) = host_batch.into_device(&dev);
             let (lr, beta2) = config.lr_and_beta2(step);
             let t = (step + 1) as i32;
             let (c1, c2) = (1.0 - 0.9f64.powi(t), 1.0 - beta2.powi(t));
 
             let (loss_inner, sq) = match opt {
                 OptState::Families { flat, mut m, mut v } => {
-                    let loss = crate::loss_of(&flat, shape, &b, &rope);
+                    let logits = model::forward(&Params::view(&flat, shape), b.tokens.clone(), &rope);
+                    let loss = compute_step_loss(logits, &b, &kd_mode, &window_spans, seq_t, &dev);
                     let grads = loss.backward();
                     let g: Vec<Tensor<1>> = flat.iter().map(|p| p.grad(&grads).unwrap()).collect();
                     let sq = g.iter().map(|x| x.clone().powf_scalar(2.0).sum()).reduce(|a, b| a + b).unwrap();
@@ -1359,7 +1715,7 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
                 OptState::FlatBuffer(mut fb) => {
                     // Single flat parameter buffer AdamW (#125): ~6 tensor ops total per step.
                     let logits = model::forward(&Params::view_packed(&fb.flat, shape), b.tokens.clone(), &rope);
-                    let loss = model::loss(logits, b.targets.clone(), b.weights.clone());
+                    let loss = compute_step_loss(logits, &b, &kd_mode, &window_spans, seq_t, &dev);
                     let grads = loss.backward();
                     let g = fb.flat.grad(&grads).unwrap();
                     let sq = g.clone().powf_scalar(2.0).sum();
@@ -1694,6 +2050,13 @@ pub(crate) mod tests {
             sampler: replay::SamplerKind::Legacy,
             schedule: Schedule::Cosine,
             decay_from: None,
+            cooldown_corpus_sha: None,
+            cooldown_ratio: None,
+            kd_teacher_sha: None,
+            kd_cache_sha: None,
+            kd_alpha: None,
+            kd_temp: None,
+            kd_entropy_gate: None,
         };
         assert!(!c.line().contains("shape=") && !c.line().contains("loss="));
         c.shape = Shape::parse("128,344,6,8,2", 512).unwrap();
@@ -2097,5 +2460,142 @@ pub(crate) mod tests {
             .map(|(a, b)| (a - b).abs())
             .fold(0.0f32, f32::max);
         assert!(flat_diff < 1e-6, "flat AdamW max diff {flat_diff}");
+    }
+
+    #[test]
+    fn cooldown_mixture_online_kd_and_cached_kd_resume_and_verify() {
+        let root = TempRun::new();
+        let corpus = root.0.join("corpus");
+        fs::create_dir_all(&corpus).unwrap();
+        let tok = crate::assist::tests::synthetic();
+        write_tiny_corpus(&corpus, &tok);
+        let corpus_s = corpus.to_string_lossy().into_owned();
+
+        // Build a larger same-vocabulary teacher checkpoint (8,16,2,2,1 teaching 4,8,1,2,1).
+        let teacher_shape = Shape::parse("8,16,2,2,1", 16).unwrap();
+        let teacher_bytes = Checkpoint::blank(teacher_shape)
+            .with_families(&init_scratch(&teacher_shape, 41))
+            .unwrap();
+        let teacher_path = root.0.join("teacher.bin");
+        fs::write(&teacher_path, &teacher_bytes).unwrap();
+        let teacher_s = teacher_path.to_string_lossy().into_owned();
+
+        let cache_path = root.0.join("teacher.t4skd");
+        crate::distill::build_logit_cache(&corpus, &teacher_path, &cache_path, 16, 8, false, "cpu")
+            .unwrap();
+        let cache_s = cache_path.to_string_lossy().into_owned();
+
+        let run_case = |dir: &Path, extra: &[&str]| {
+            let mut argv = vec![
+                "train".to_string(),
+                "--backend".into(),
+                "cpu".into(),
+                "--corpus".into(),
+                corpus_s.clone(),
+                "--run".into(),
+                dir.to_string_lossy().into_owned(),
+                "--init".into(),
+                "scratch".into(),
+                "--shape".into(),
+                "4,8,1,2,1".into(),
+                "--context".into(),
+                "16".into(),
+                "--seed".into(),
+                "5".into(),
+                "--steps".into(),
+                "4".into(),
+                "--batch".into(),
+                "2".into(),
+                "--seq".into(),
+                "8".into(),
+                "--lr".into(),
+                "0.01".into(),
+                "--eval-every".into(),
+                "2".into(),
+                "--eval-docs".into(),
+                "2".into(),
+            ];
+            argv.extend(extra.iter().map(|s| s.to_string()));
+            train_with_vocab(&argv, || Ok(tok.vocab.clone())).unwrap();
+        };
+
+        // 1. Cooldown mixture pauses and resumes byte-exact and verifies under runs --verify.
+        let cd_full = root.0.join("cd-full");
+        let cd_split = root.0.join("cd-split");
+        let cd_flags = [
+            "--schedule",
+            "wsd",
+            "--decay-frac",
+            "0.5",
+            "--decay-beta2",
+            "0.99",
+            "--cooldown-corpus",
+            &corpus_s,
+            "--cooldown-ratio",
+            "0.5",
+        ];
+        run_case(&cd_full, &cd_flags);
+        let mut cd_pause = cd_flags.to_vec();
+        cd_pause.extend(["--pause-after", "2"]);
+        run_case(&cd_split, &cd_pause);
+        run_case(&cd_split, &cd_flags);
+        assert_eq!(
+            fs::read(cd_full.join("step0000004.bin")).unwrap(),
+            fs::read(cd_split.join("step0000004.bin")).unwrap()
+        );
+        crate::runs::run(&["--verify".into(), cd_full.to_string_lossy().into_owned()]).unwrap();
+
+        // 2. alpha=0 KD reproduces standard CE byte-for-byte.
+        let ce_dir = root.0.join("ce-base");
+        let kd0_dir = root.0.join("kd-alpha0");
+        run_case(&ce_dir, &[]);
+        run_case(&kd0_dir, &["--teacher-ckpt", &teacher_s, "--kd-alpha", "0", "--kd-temp", "1.0"]);
+        assert_eq!(
+            fs::read(ce_dir.join("step0000004.bin")).unwrap(),
+            fs::read(kd0_dir.join("step0000004.bin")).unwrap()
+        );
+
+        // 3. Online forward-KL + entropy gate pauses/resumes byte-exact and verifies.
+        let kd_full = root.0.join("kd-full");
+        let kd_split = root.0.join("kd-split");
+        let kd_flags = [
+            "--teacher-ckpt",
+            &teacher_s,
+            "--kd-alpha",
+            "0.5",
+            "--kd-temp",
+            "1.0",
+            "--kd-entropy-gate",
+            "6.5",
+        ];
+        run_case(&kd_full, &kd_flags);
+        let mut kd_pause = kd_flags.to_vec();
+        kd_pause.extend(["--pause-after", "2"]);
+        run_case(&kd_split, &kd_pause);
+        run_case(&kd_split, &kd_flags);
+        assert_eq!(
+            fs::read(kd_full.join("step0000004.bin")).unwrap(),
+            fs::read(kd_split.join("step0000004.bin")).unwrap()
+        );
+        assert_ne!(
+            fs::read(ce_dir.join("step0000004.bin")).unwrap(),
+            fs::read(kd_full.join("step0000004.bin")).unwrap()
+        );
+        crate::runs::run(&["--verify".into(), kd_full.to_string_lossy().into_owned()]).unwrap();
+
+        // 4. Cached top-k KD pauses/resumes byte-exact and verifies.
+        let kdc_full = root.0.join("kdc-full");
+        let kdc_split = root.0.join("kdc-split");
+        let kdc_flags = ["--kd-cache", &cache_s, "--kd-alpha", "0.5", "--kd-temp", "1.0"];
+        run_case(&kdc_full, &kdc_flags);
+        let mut kdc_pause = kdc_flags.to_vec();
+        kdc_pause.extend(["--pause-after", "2"]);
+        run_case(&kdc_split, &kdc_pause);
+        run_case(&kdc_split, &kdc_flags);
+        assert_eq!(
+            fs::read(kdc_full.join("step0000004.bin")).unwrap(),
+            fs::read(kdc_split.join("step0000004.bin")).unwrap()
+        );
+        crate::runs::run(&["--verify".into(), kdc_full.to_string_lossy().into_owned()]).unwrap();
     }
 }

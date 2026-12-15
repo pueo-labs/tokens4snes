@@ -211,6 +211,10 @@ fn approved(args: &[String]) -> bool {
                 | "judge-report"
                 | "judge-export"
                 | "judge-agree"
+                | "quality-fit"
+                | "quality-score"
+                | "diff-score"
+                | "logit-cache"
                 | "assist-export"
                 | "assist-teach"
                 | "tool-traces"
@@ -224,6 +228,7 @@ fn approved(args: &[String]) -> bool {
                 | "tok-train"
                 | "tok-eval"
                 | "tok-fallback"
+                | "tok-v2"
                 | "sealed-check"
         )
     )

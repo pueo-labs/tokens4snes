@@ -15,6 +15,7 @@ mod corpus;
 mod corpus_mmap;
 mod curve;
 mod decide;
+mod distill;
 mod fallback;
 mod fit;
 mod g2p;
@@ -23,12 +24,14 @@ mod judge_eval;
 mod model;
 mod packed;
 mod planner;
+mod quality;
 mod queue;
 mod runs;
 mod sealed;
 mod sweep;
 mod teach;
 mod tok;
+mod tok_v2;
 mod train;
 
 use burn::tensor::{Device, Int, Tensor, TensorData};
@@ -529,12 +532,17 @@ fn dispatch(args: &[String]) -> Result<String, String> {
         Some("judge-report") => judge::report(args),
         Some("judge-export") => judge_eval::export(args),
         Some("judge-agree") => judge_eval::agree(args),
+        Some("quality-fit") => quality::fit_cli(args),
+        Some("quality-score") => quality::score_cli(args),
+        Some("diff-score") => quality::diff_score_cli(args),
+        Some("logit-cache") => distill::logit_cache_cli(args),
         Some("decide") => decide::run(args),
         Some("tok-train") => bpe::train(args),
         Some("tok-eval") => bpe::eval(args),
         Some("tok-fallback") => fallback::run(args),
+        Some("tok-v2") => tok_v2::run(args),
         Some("sealed-check") => sealed::run(args),
-        _ => Err("usage: tokens4snes-train check|smoke|bench|train|packed-train|sweep|fit-curve|model-fit|judge-export|judge-agree|decide|tok-train|tok-eval|sealed-check|queue [--backend cuda|cpu] [--parent models/stories260K.bin] [--out file]".into()),
+        _ => Err("usage: tokens4snes-train check|smoke|bench|train|packed-train|sweep|fit-curve|model-fit|quality-fit|quality-score|diff-score|logit-cache|judge-export|judge-agree|tok-v2|decide|tok-train|tok-eval|sealed-check|queue [--backend cuda|cpu] [--parent models/stories260K.bin] [--out file]".into()),
     }
 }
 
