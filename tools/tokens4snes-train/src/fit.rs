@@ -78,7 +78,7 @@ impl StorageFormat {
             "int8" => Ok(Self::Int8),
             "t3" => Ok(Self::Ternary3),
             "t4" => Ok(Self::Ternary4),
-            "t5" => Ok(Self::Ternary5),
+            "t5" | "t5-p1" | "t5-p2" => Ok(Self::Ternary5),
             "q2" => Ok(Self::TwoBit4),
             _ => Err(format!("unknown format {s:?}: expected int8, t3, t4, t5, or q2")),
         }
@@ -161,6 +161,7 @@ pub struct FitSpec {
     pub positions: usize,
     pub ngram_rom_bytes: usize,
     pub untied_head: bool,
+    pub experts: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -176,6 +177,7 @@ pub struct FitReport {
     pub sram_limit: usize,
     pub max_abs_accum: u64,
     pub accum_limit: u64,
+    pub stored_weights: usize,
     pub active_weights: usize,
     pub violations: Vec<String>,
 }
@@ -207,11 +209,12 @@ pub fn check_fit(spec: &FitSpec) -> FitReport {
                 + spec.format.matrix_bytes(h, d) // w3
         }
         Arch::Recurrent => {
-            // minGRU-style token-shift gated recurrence (gate + candidate + out) + SwiGLU FFN.
+            // minGRU-style token-shift gated recurrence (Wz, Wv, Wo) + optional routed MoE FFN (#131, #133).
+            let exp = spec.experts.max(1);
+            let router = if exp > 1 { spec.format.matrix_bytes(exp, d) } else { 0 };
             spec.format.matrix_bytes(d, d) * 3
-                + spec.format.matrix_bytes(h, d)
-                + spec.format.matrix_bytes(d, h)
-                + spec.format.matrix_bytes(h, d)
+                + router
+                + exp * (spec.format.matrix_bytes(h, d) + spec.format.matrix_bytes(d, h))
         }
     };
     let norms_bytes = (2 * l + 1) * d * 2;
@@ -223,13 +226,24 @@ pub fn check_fit(spec: &FitSpec) -> FitReport {
         + spec.ngram_rom_bytes;
     let rom_limit = spec.board.rom_bytes();
 
-    // Active weights per token (excluding ROM lookup tables).
+    // Active weights per token (top-1 expert) vs total stored weights across all experts.
+    let exp = spec.experts.max(1);
     let active_weights = match spec.arch {
         Arch::Transformer => {
             v * d + l * (2 * d * d + 2 * kv * d + 3 * h * d)
         }
         Arch::Recurrent => {
-            v * d + l * (3 * d * d + 3 * h * d)
+            let r_w = if exp > 1 { exp * d } else { 0 };
+            let head_w = if spec.untied_head { v * d } else { 0 };
+            head_w + l * (3 * d * d + r_w + 2 * h * d)
+        }
+    };
+    let stored_weights = match spec.arch {
+        Arch::Transformer => active_weights,
+        Arch::Recurrent => {
+            let r_w = if exp > 1 { exp * d } else { 0 };
+            let head_w = if spec.untied_head { v * d } else { 0 };
+            v * d + head_w + l * (3 * d * d + r_w + exp * 2 * h * d)
         }
     };
 
@@ -305,6 +319,7 @@ pub fn check_fit(spec: &FitSpec) -> FitReport {
         sram_limit,
         max_abs_accum,
         accum_limit,
+        stored_weights,
         active_weights,
         violations,
     }
@@ -320,6 +335,9 @@ pub fn run(args: &[String]) -> Result<String, String> {
     let ngram_kib: usize = flag(args, "--ngram-kib")
         .map_or(Ok(0), |v| v.parse())
         .map_err(|_| "invalid --ngram-kib")?;
+    let experts: usize = flag(args, "--experts")
+        .map_or(Ok(1), |v| v.parse())
+        .map_err(|_| "invalid --experts")?;
     let untied_head = args.iter().any(|a| a == "--untied-head");
 
     if args.iter().any(|a| a == "--search") {
@@ -358,6 +376,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
                         positions,
                         ngram_rom_bytes: ngram_kib * 1024,
                         untied_head,
+                        experts,
                     });
                     if report.feasible {
                         found.push((shape, report));
@@ -396,14 +415,16 @@ pub fn run(args: &[String]) -> Result<String, String> {
         positions,
         ngram_rom_bytes: ngram_kib * 1024,
         untied_head,
+        experts,
     });
     let summary = format!(
-        "model-fit {} (board={}, format={}, arch={}, positions={}): {}\n\
-         ROM {}/{} B | mirror {}/{} B | WRAM {}/{} B | SRAM {}/{} B | accum L1 {}/{} | active weights {}",
+        "model-fit {} (board={}, format={}, arch={}, experts={}, positions={}): {}\n\
+         ROM {}/{} B | mirror {}/{} B | WRAM {}/{} B | SRAM {}/{} B | accum L1 {}/{} | stored {} | active {}",
         shape.label(),
         board.name(),
         format.name(),
         arch.name(),
+        experts,
         positions,
         if report.feasible { "FEASIBLE" } else { "INFEASIBLE" },
         report.rom_used,
@@ -416,6 +437,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
         report.sram_limit,
         report.max_abs_accum,
         report.accum_limit,
+        report.stored_weights,
         report.active_weights,
     );
     if report.feasible {
@@ -439,6 +461,7 @@ mod tests {
             positions: 256,
             ngram_rom_bytes: 0,
             untied_head: false,
+            experts: 1,
         });
         assert!(stock.feasible, "{:?}", stock.violations);
 
@@ -451,13 +474,14 @@ mod tests {
             positions: 256,
             ngram_rom_bytes: 0,
             untied_head: true,
+            experts: 1,
         });
         assert!(!big.feasible);
         assert!(big.violations.iter().any(|v| v.contains("low-mirror")), "{:?}", big.violations);
         assert!(big.violations.iter().any(|v| v.contains("ROM")), "{:?}", big.violations);
         assert!(big.violations.iter().any(|v| v.contains("accumulator")), "{:?}", big.violations);
 
-        // Compact ternary recurrent shape fits 4 MiB HiROM cleanly.
+        // Compact ternary recurrent MoE shape (4 experts/layer) fits 4 MiB HiROM cleanly.
         let compact = check_fit(&FitSpec {
             shape: Shape::parse("96,192,4,8,2", 256).unwrap(),
             board: Board::HiRom4M,
@@ -466,8 +490,10 @@ mod tests {
             positions: 256,
             ngram_rom_bytes: 512 * 1024,
             untied_head: true,
+            experts: 4,
         });
         assert!(compact.feasible, "{:?}", compact.violations);
+        assert!(compact.stored_weights > compact.active_weights);
     }
 
     #[test]
