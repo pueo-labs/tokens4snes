@@ -8,6 +8,7 @@ mod boards;
 mod lowrank_screen;
 #[path = "../../model_pkg.rs"]
 mod model_pkg;
+mod composer_critic;
 mod paired_kv_bench;
 mod pkg_cart;
 mod planner_cart;
@@ -205,6 +206,7 @@ fn dispatch() -> Result<(), String> {
         "pulse-check" => finish("pulse-check",json,pulse::run(&repo,&args,true)),
         "composer-check" => finish("composer-check",json,composer::run(&repo,&args,true)),
         "planner-check" => finish("planner-check", json, planner_cart::run(&repo, &args)),
+        "critic-check" => finish("critic-check", json, composer_critic::run(&repo, &args)),
         "voice-study" => finish("voice-study",json,voice::study(&repo, &args)),
         "voice-duration" => finish("voice-duration",json,voice_duration::study(&repo, &args)),
         "sound-check" => finish("sound-check",json,sound::check_capture(&repo,&flag_path(&args,"--core").ok_or("sound-check needs --core")?,flag_path(&args,"--capture").as_deref())),

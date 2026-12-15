@@ -319,11 +319,15 @@ pub(crate) struct Ppu {
     pub oam: Vec<u8>,
 }
 
-fn sky_bytes(k: &kit::CartKit, time: usize) -> &[u8] {
+pub(crate) fn sky_bytes(k: &kit::CartKit, time: usize) -> &[u8] {
     &k.pal[time * kit::PAL_TIME..(time + 1) * kit::PAL_TIME]
 }
 
-fn ppu(c: &Composer, caption: usize, frames: u16) -> Ppu {
+pub(crate) fn ppu(c: &Composer, caption: usize, frames: u16) -> Ppu {
+    ppu_for_text(c, CAPTIONS[caption], frames)
+}
+
+pub(crate) fn ppu_for_text(c: &Composer, caption_text: &str, frames: u16) -> Ppu {
     let k = c.k;
     let mut bg2 = vec![0u16; 1024];
     let mut bg1 = vec![0u16; 1024];
@@ -390,12 +394,12 @@ fn ppu(c: &Composer, caption: usize, frames: u16) -> Ppu {
         }
     }
     let mut bg3 = vec![0u16; 1024];
-    let mut lines = wrap(CAPTIONS[caption], 28);
+    let mut lines = wrap(caption_text, 28);
     lines.resize(2, String::new());
     put_text(&mut bg3, 20, 2, &lines[0]);
     put_text(&mut bg3, 21, 2, &lines[1]);
     let critics = c.steps.iter().filter(|s| s.kind == reference::S_CRITIC).count();
-    put_text(&mut bg3, 22, 2, &format!("DONE IN {} STEPS", c.steps.len() - 1));
+    put_text(&mut bg3, 22, 2, &format!("DONE IN {} STEPS", c.steps.len().saturating_sub(1)));
     put_text(&mut bg3, 23, 2, &format!("KEPT {} OF {} FIXES", c.kept, critics));
     put_text(&mut bg3, 25, 2, "TOTAL");
     put_text(&mut bg3, 25, 8, &timer_text(frames));
@@ -448,7 +452,7 @@ pub(crate) fn timer_text(frames: u16) -> String {
 }
 
 /// Draw the reference PPU state the way Mode 1 shows it.
-fn render(k: &kit::CartKit, p: &Ppu, time: usize) -> emu::RgbImage {
+pub(crate) fn render(k: &kit::CartKit, p: &Ppu, time: usize) -> emu::RgbImage {
     let c8 = |w: u16| [((w & 31) * 255 / 31) as u8, ((w >> 5 & 31) * 255 / 31) as u8, ((w >> 10 & 31) * 255 / 31) as u8];
     let font = font();
     let tile4 = |chr: &[u8], t: usize, x: usize, y: usize| -> u8 {
