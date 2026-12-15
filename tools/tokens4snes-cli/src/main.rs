@@ -64,6 +64,7 @@ mod pulse;
 mod rune;
 mod reading_room;
 mod composer;
+mod parlor;
 mod layout;
 mod lifecycle;
 mod lineage;
@@ -175,6 +176,7 @@ fn dispatch() -> Result<(), String> {
             finish("notice-check", json, result)
         }
         "picture-codebook" => finish("picture-codebook",json,picture_tiles::run(&repo,&args)),
+        "picture-pad-check" => finish("picture-pad-check", json, picture::pad::check(&repo, &args)),
         "picture-study" => finish("picture-study",json,picture::evaluate(&args)),
         "console-bench" => finish("console-bench", json, console_bench::run(&repo, &args)),
         "watch-check" => finish("watch-check", json, watch::run(&repo, &args[1..])),
@@ -207,6 +209,7 @@ fn dispatch() -> Result<(), String> {
         "night-bus-check" => finish("night-bus-check",json,night_bus::run(&repo,&args,true)),
         "pulse-check" => finish("pulse-check",json,pulse::run(&repo,&args,true)),
         "composer-check" => finish("composer-check",json,composer::run(&repo,&args,true)),
+        "parlor-check" => finish("parlor-check", json, parlor::run(&repo, &args, true)),
         "planner-check" => finish("planner-check", json, planner_cart::run(&repo, &args)),
         "critic-check" => finish("critic-check", json, composer_critic::run(&repo, &args)),
         "shape-check" => finish("shape-check", json, shape_dsl::run(&repo, &args)),
@@ -336,6 +339,7 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     if target == "night-bus" { return night_bus::run(repo, args, false); }
     if target == "pulse-deck" { return pulse::run(repo, args, false); }
     if target == "scene-composer" { return composer::run(repo, args, false); }
+    if target == "parlor-sketch" { return parlor::run(repo, args, false); }
     if target == "intermission-club" { return club::run(repo, args, false); }
     if target == "good-measure" { return measure::run(repo, args, false); }
     if target == "voice-workshop" { return voice::build_text(repo, args); }
@@ -353,7 +357,7 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     if target == "chat" { return chat_v1::build(repo, args); }
     if target != "blank" {
         return Err(format!(
-            "unknown build target '{target}', expected blank, fragment-card, chat, terminal, midnight, action-desk, comet-dispatch, good-measure, intermission-club, pulse-deck, scene-composer, museum, notice-board, turtle, picture, signal-voice, station-sound, voice-workshop or vanishing-act"
+            "unknown build target '{target}', expected blank, fragment-card, chat, terminal, midnight, action-desk, comet-dispatch, good-measure, intermission-club, pulse-deck, scene-composer, parlor-sketch, museum, notice-board, turtle, picture, signal-voice, station-sound, voice-workshop or vanishing-act"
         ));
     }
     let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/blank.sfc"));

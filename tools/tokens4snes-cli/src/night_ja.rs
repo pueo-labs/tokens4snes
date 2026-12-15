@@ -212,6 +212,10 @@ fn bitmap(id: usize) -> [u8; 16] {
     out
 }
 
+pub(crate) fn bitmap_for(ch: char) -> Result<[u8; 16], String> {
+    tile(ch).map(bitmap)
+}
+
 pub(crate) fn install(font: &mut [u8]) {
     for id in FIRST..FONT_BYTES / 16 {
         font[id * 16..id * 16 + 16].copy_from_slice(&bitmap(id));

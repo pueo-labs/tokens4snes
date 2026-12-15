@@ -595,6 +595,22 @@ fn build_snes9x_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec
     ));
 
     tasks.push(cli_task(
+        "picture-pad-check",
+        64,
+        exe,
+        repo,
+        vec!["picture-pad-check".into(), "--core".into(), core_s.clone()],
+    ));
+
+    tasks.push(cli_task(
+        "parlor-check",
+        64,
+        exe,
+        repo,
+        vec!["parlor-check".into(), "--core".into(), core_s.clone()],
+    ));
+
+    tasks.push(cli_task(
         "picture-codebook-shape-palettes",
         50,
         exe,
@@ -830,6 +846,8 @@ fn build_mesen_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec<
         ("critic-check", 66, &["critic-check"]),
         ("shape-check", 66, &["shape-check"]),
         ("save-slots-check", 64, &["save-slots-check"]),
+        ("picture-pad-check", 64, &["picture-pad-check"]),
+        ("parlor-check", 64, &["parlor-check"]),
     ];
 
     for &(label, weight, base) in mesen_simple {
@@ -1212,10 +1230,10 @@ mod tests {
         let repo = Path::new(".");
         let core = Path::new("core.so");
         let snes9x = build_snes9x_tasks(exe, repo, core, "0123");
-        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 16 audio/picture/controls/boot/budget/playtest/board/recurrent/pkg/paired-kv/planner/critic/shape/save-slots
-        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 16);
+        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 18 audio/picture/controls/boot/budget/playtest/board/recurrent/pkg/paired-kv/planner/critic/shape/save-slots/picture-pad/parlor
+        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 18);
         let mesen = build_mesen_tasks(exe, repo, core, "0123");
-        // mesen-s-check + stage-trial + lifecycle + 46 simple + playtest + voice-compose + self-test + maker
-        assert_eq!(mesen.len(), 53);
+        // mesen-s-check + stage-trial + lifecycle + 48 simple + playtest + voice-compose + self-test + maker
+        assert_eq!(mesen.len(), 55);
     }
 }

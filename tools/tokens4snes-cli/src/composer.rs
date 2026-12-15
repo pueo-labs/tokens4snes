@@ -75,7 +75,7 @@ fn digits() -> [[u8; 7]; 10] {
 }
 
 /// 2bpp lettering: the shared five-by-seven capitals plus original digits.
-fn font() -> Vec<u8> {
+pub(crate) fn font() -> Vec<u8> {
     let letters = crate::scene_tiles::lettering();
     let mut rows: Vec<[u8; 8]> = Vec::new();
     for g in &letters {
