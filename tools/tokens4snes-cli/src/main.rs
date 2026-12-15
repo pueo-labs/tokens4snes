@@ -70,6 +70,7 @@ mod lineage;
 mod projection;
 mod scratch;
 mod save;
+mod save_slots;
 mod screens;
 mod mathbench;
 mod prefill;
@@ -214,7 +215,8 @@ fn dispatch() -> Result<(), String> {
         "sound-check" => finish("sound-check",json,sound::check_capture(&repo,&flag_path(&args,"--core").ok_or("sound-check needs --core")?,flag_path(&args,"--capture").as_deref())),
         cmd @ ("ferry-post" | "ferry-check") => finish(cmd, json, projection::ferry_post::run(&repo, &args, cmd == "ferry-check")),
         "screens" => finish("screens",json,screens::run(&repo,&args)),
-        "save" => finish("save",json,save::run(&args)),
+        "save" | "saves" => finish(&args[0], json, save::run(&args)),
+        "save-slots-check" => finish("save-slots-check", json, save_slots::check(&repo, &args)),
         "playtest-check" => finish("playtest-check",json,playtest::verify(&repo,&args)),
         "playtest-kit" => finish("playtest-kit",json,playtest::run(&repo,&args)),
         "terminal-decode-check" => finish("terminal-decode-check",json,projection::terminal_decode::run(&repo,&args)),

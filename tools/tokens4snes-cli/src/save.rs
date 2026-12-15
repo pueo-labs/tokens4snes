@@ -74,6 +74,11 @@ fn print(card: &[u8; CARD]) -> emu::RgbImage {
 }
 
 fn export(bytes: &[u8], dir: &Path) -> Result<String, String> {
+    if crate::save_slots::is_valid_sram_len(bytes.len())
+        && crate::save_slots::read_journal(bytes).is_some()
+    {
+        return crate::save_slots::export(bytes, dir);
+    }
     if let Some((generation, take)) = mix::read(bytes) {
         if gallery(bytes).is_ok() || reply::read(bytes).is_some() {
             return Err("ambiguous mixed battery formats".into());
@@ -105,6 +110,12 @@ fn export(bytes: &[u8], dir: &Path) -> Result<String, String> {
 }
 
 fn import(archive: &[u8], out: &Path) -> Result<String, String> {
+    if archive.starts_with(crate::save_slots::ARCHIVE_MAGIC)
+        || (crate::save_slots::is_valid_sram_len(archive.len())
+            && crate::save_slots::read_journal(archive).is_some())
+    {
+        return crate::save_slots::import(archive, out);
+    }
     if archive.starts_with(mix::MAGIC) {
         return mix::import(archive, out);
     }
@@ -130,20 +141,24 @@ fn import(archive: &[u8], out: &Path) -> Result<String, String> {
 }
 
 pub(crate) fn run(args: &[String]) -> Result<String, String> {
-    let usage = "save export <battery.srm> <new-directory> or save import <backup.t4s> <new.srm>";
+    let usage = "saves export <battery.srm> <new-directory> or saves import <backup.t4s|share.srm> <new.srm>";
     let args: Vec<_> = args
         .iter()
         .filter(|s| s.as_str() != "--json")
         .map(String::as_str)
         .collect();
     match args.as_slice() {
-        ["save", "export", input, dir] => export(
-            &sfc::read_capped(Path::new(input), 2 * PAGE)?,
+        ["save" | "saves", "export", input, dir] => export(
+            &sfc::read_capped(Path::new(input), crate::save_slots::SRAM_32K)?,
             Path::new(dir),
         ),
-        ["save", "import", input, out] => {
-            import(&sfc::read_capped(Path::new(input), BACKUP)?, Path::new(out))
-        }
+        ["save" | "saves", "import", input, out] => import(
+            &sfc::read_capped(
+                Path::new(input),
+                crate::save_slots::ARCHIVE_MAGIC.len() + 32 + 4 + crate::save_slots::SRAM_32K,
+            )?,
+            Path::new(out),
+        ),
         _ => Err(usage.into()),
     }
 }
