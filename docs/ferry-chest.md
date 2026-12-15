@@ -35,7 +35,7 @@ The ledger calls for a gull and two cuts. The tide lantern has the gull but only
 
 </details>
 
-Mesen-S and Snes9x passed the same stock ROM, SHA256 `6e6eab1c2a64d97474d83dddf1ef4fa9c1449bcde8b1a1db61347e0f1de9931f`. The published opening frame comes from Snes9x. The replay checks the opening hall, all three close inspections and the native text for each clue. It tries all three claims, checks both mismatch explanations, wins with and without consulting the authored curator, returns to the hall after comparisons and starts a new case. It checks the actual upper 256 by 128 pixels against each expected art plate. The opt-in edition also retains live curator tokens. Wider vocabulary tests and fresh-player solving sessions remain open in the Museum issue. [Museum production issue](https://github.com/pueo-labs/tokens4snes/issues/4)
+Mesen-S and Snes9x passed the same stock ROM, SHA256 `7748db2b12f689a8bf882766b26842c1fa6bcc7d56158f4f3f7ef6fb4b554f17`. The published opening frame comes from Snes9x. The replay checks the opening hall, all three close inspections and the native text for each clue. It tries all three claims, checks both mismatch explanations, wins with and without consulting the authored curator, returns to the hall after comparisons and starts a new case. It checks the actual upper 256 by 128 pixels against each expected art plate. The opt-in edition also retains live curator tokens. Wider vocabulary tests and fresh-player solving sessions remain open in the Museum issue. [Museum production issue](https://github.com/pueo-labs/tokens4snes/issues/4)
 
 ## Turning an exhibit
 

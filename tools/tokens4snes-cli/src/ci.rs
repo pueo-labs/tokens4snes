@@ -1,5 +1,6 @@
 //! Published scene checks and CI stages shared by local runs and both workflows.
 mod fetch;
+mod receipts;
 mod runner;
 mod stages;
 
@@ -336,7 +337,7 @@ pub(super) fn check_comet_guide(verification: &str, comet: &str) -> Result<(), S
         .map_err(|err| format!("docs/comet-dispatch.md authored ROM SHA-256: {err}"))
 }
 
-fn check_rom_row(guide: &str, name: &str, core: &str, digest: &str) -> Result<(), String> {
+pub(super) fn check_rom_row(guide: &str, name: &str, core: &str, digest: &str) -> Result<(), String> {
     let prefix = row_prefix(name);
     let expected = format!("{prefix}{core} | `{digest}` |");
     let mut rows = guide.lines().filter(|l| l.starts_with(&prefix));
@@ -399,6 +400,7 @@ fn run_snes9x_scene(
 pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     match args.get(1).map(String::as_str) {
         Some("fetch") => return fetch::run(args),
+        Some("receipts") => return receipts::run(repo, args),
         Some("host") => return stages::run_host(repo, args),
         Some("snes9x") => return stages::run_snes9x(repo, args, None),
         Some("mesen-s") => return stages::run_mesen_s(repo, args, None),
@@ -466,7 +468,7 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         }
         _ => {
             return Err(
-                "choose fetch, host, snes9x, mesen-s, local, gallery-mesen, gallery-snes9x or chat-display"
+                "choose fetch, receipts, host, snes9x, mesen-s, local, gallery-mesen, gallery-snes9x or chat-display"
                     .into(),
             );
         }
