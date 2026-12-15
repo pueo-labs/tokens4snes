@@ -1,6 +1,6 @@
 # A Good Measure
 
-Put the controller down and watch Matt, a bald, red-bearded guitarist in
+Put the controller down and watch Matt, a red-bearded guitarist in
 wire glasses, a plain rust shirt and brown pants, write a song. He opens his
 notebook in the home studio and works through it one page at a time: a
 topic, a title, a key and a feel, the chords, a hook lick and a melody, the

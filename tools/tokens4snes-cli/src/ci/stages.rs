@@ -105,6 +105,20 @@ pub(super) fn run_host(repo: &Path, args: &[String]) -> Result<String, String> {
         start.elapsed().as_secs_f64()
     ));
 
+    let start = Instant::now();
+    run_cli(&exe, repo, None, &["typing-sim".into()])?;
+    lines.push(format!(
+        "  [{:6.2}s] typing-sim (4-design Quill benchmark, >=30% savings, returning-owner + forget-me)",
+        start.elapsed().as_secs_f64()
+    ));
+
+    let start = Instant::now();
+    run_cli(&exe, repo, None, &["overlap-check".into()])?;
+    lines.push(format!(
+        "  [{:6.2}s] overlap-check (X8 typing overlap, IdleQueue, speculative pure guard, 27B memo)",
+        start.elapsed().as_secs_f64()
+    ));
+
     let header = format!(
         "ci host: {} checks passed in {:.2}s",
         lines.len(),
@@ -751,6 +765,22 @@ fn build_snes9x_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec
     ));
 
     tasks.push(cli_task(
+        "quill-check",
+        64,
+        exe,
+        repo,
+        vec!["quill-check".into(), "--core".into(), core_s.clone()],
+    ));
+
+    tasks.push(cli_task(
+        "almanac-check",
+        66,
+        exe,
+        repo,
+        vec!["almanac-check".into(), "--core".into(), core_s.clone()],
+    ));
+
+    tasks.push(cli_task(
         "picture-codebook-shape-palettes",
         50,
         exe,
@@ -1002,6 +1032,8 @@ fn build_mesen_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec<
         ("fact-cards-check", 64, &["fact-cards-check"]),
         ("quiz-check", 66, &["quiz-check"]),
         ("copydesk-check", 66, &["copydesk-check"]),
+        ("quill-check", 64, &["quill-check"]),
+        ("almanac-check", 66, &["almanac-check"]),
     ];
 
     for &(label, weight, base) in mesen_simple {
@@ -1384,10 +1416,10 @@ mod tests {
         let repo = Path::new(".");
         let core = Path::new("core.so");
         let snes9x = build_snes9x_tasks(exe, repo, core, "0123");
-        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 32 tail checks
-        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 32);
+        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 34 tail checks
+        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 34);
         let mesen = build_mesen_tasks(exe, repo, core, "0123");
-        // mesen-s-check + stage-trial + lifecycle + 62 simple + playtest + voice-compose + self-test + maker
-        assert_eq!(mesen.len(), 69);
+        // mesen-s-check + stage-trial + lifecycle + 64 simple + playtest + voice-compose + self-test + maker
+        assert_eq!(mesen.len(), 71);
     }
 }
