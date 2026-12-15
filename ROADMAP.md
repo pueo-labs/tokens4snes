@@ -6,18 +6,19 @@ The evidence and decision history for Waves 1 to 11 is in [docs/roadmap-history.
 
 ## What to work on next
 
-The [issue-by-issue delivery plan](docs/delivery-plan.md) maps the 121 open issues reviewed on 2026-12-14 to Waves 12 through 20. Start with one return visit in TURTLE, one strategic rematch in Comet Dispatch and one complete two-thread task in T4S Chat. Use the [released-pad checks](docs/watch-check.md) on the pond and A Good Measure as controls. In parallel, protect the training inputs and queue, then measure one complete native recurrent token before settling the model sizes.
+The [issue-by-issue delivery plan](docs/delivery-plan.md) maps **all 101 open issues** reviewed on 2026-12-15 (plus the 21 issues closed across Waves 12 and 13) to Waves 12 through 20 with concrete PR slices (`16A` through `20B`) and explicit gates. Waves 12 through 15 have landed their code, integer references, and dual-core Snes9x/Mesen-S CI receipts (PRs `#209` through `#232` plus the Wave 15 speech suite). **Wave 16 (music: PRs `16A` and `16B`)** is the next active build wave: SPC700 resident model budgeting (`#152`), Woodshed trio (`#161`), Pulse Deck / Afterimage extensions (`#13`, `#52`), song writer and blind-listening pack (`#83`, `#42`), A Good Measure live notebook choice (`#200`), Singing Telegram (`#169`), and an opt-in battery favorites edition (`#198`, preserving the volatile base ROM).
 
 ## Where things stand
 
 | Area | State | Evidence |
 | --- | --- | --- |
 | Stock transformer | `stories260K` int8, all five layers, 256-position WRAM cache, SlowROM and FastROM | T1 and T2 token and cache parity on Snes9x and Mesen-S ([verification](docs/verification.md)) |
-| Kit and maker | Relocatable lifecycle ABI, Notice Board consumer, offline maker | Shared ABI cases on two direct pages and two cores ([kit guide](docs/kit-guide.md)) |
-| Games | Midnight Signal (EN, JA), Notice Board, Museum, Comet Dispatch, Turtle, Intermission Club, Vanishing Act, Postcard Harbor, Pulse Deck, Afterimage Sessions, A Good Measure, Scene Composer, terminal, Action Desk, Ferry Post, voice carts | Controller replays and byte-exact captures in CI ([catalog](docs/games.md)) |
-| Small learned models | 32-byte gaze policy, 128-byte duration model, picture cell decoder, learned bass answer | Native replay on both cores ([model lab](docs/model-lab.md)) |
-| Custom-model pipeline | Rust CPU and CUDA trainer, serial queue, bounded held-out scoring, checked float and integer development scores | Four scratch-trained [chat models](docs/models/chat-v1.md) match T1/T2 on both cores for controller turns. The 1.1M and 3.5M students have two-seed host dev results. [Native table builds and projections](docs/verification.md#native-ternary-projections) match at T0 on both cores for widths 64 and 192. Live ternary full-token costs remain open. ([assistant](docs/models/assistant.md), [verification](docs/verification.md), [playbook](docs/models/training-playbook.md)) |
-| Physical console | Not run | Emulator receipts only. A console claim needs a recorded run. |
+| Kit and maker | Relocatable lifecycle ABI, Notice Board consumer, offline maker, 4 MiB HiROM and 6 MiB ExHiROM boards, `t4s-pkg-v1` 7-family runtime | Dual-core CI receipts (`#104`, `#105`, PRs `#221`, `#224`) |
+| Games | Midnight Signal (EN, JA), Notice Board, Museum, Comet Dispatch, Turtle, Intermission Club, Vanishing Act, Postcard Harbor, Parlor Sketch (4M/6M), Pulse Deck, Afterimage Sessions, A Good Measure, Scene Composer, terminal, Action Desk, Ferry Post, voice carts | Controller replays, scene VBlank budgets, save-cut tests and byte-exact captures in CI ([catalog](docs/games.md)) |
+| Pictures and saves (Wave 14) | Pairwise relation planner (`#73`), exact checklist + T3 critic (`#75`), `.shp` writer + 4bpp rasterizer (`#74`), `T4S Slot v1` journal + PC CLI (`#82`), Prompt Painter pad/kana (`#7`, `#39`), Parlor Sketch (`#168`) | T0 exact dual-core Snes9x/Mesen-S CI receipts (PRs `#227` to `#231`) |
+| Speech and audio (Wave 15) | Apache-2.0 32 kHz Rust S-DSP + SPC700 runner (`#99`), `<= 16 KiB` English lexicon/CART-LTS/duration front end (`#77`), `<= 4 KiB` ARAM Option A concurrent Signal Voice (`#8`), JSUT-free Japanese kana-to-mora/accent front end (`#80`) | Dual-core Snes9x/Mesen-S CI receipts (PR `#232` and Wave 15 speech suite) |
+| Custom-model pipeline (Wave 13) | Rust CPU/GPU trainer, serial queue, mmap corpus, WSD/sweeps, bit-exact int8/ternary QAT, recurrent ternary + MoE + lookup + P1/P2 packing, 65816 ternary recurrent go/no-go kernel (`#87`) | CPU trainer CI + dual-core native T0 receipts (PRs `#216` to `#226`); multi-100M local 4090 runs and `#133`/`#171` packing decision remain open |
+| Physical console | Not run | Emulator receipts only. A console claim needs a recorded run (`#68`). |
 
 ## How the work is split
 
@@ -112,45 +113,40 @@ After each increment, check both GitHub workflows on the resulting main commit. 
 
 Waves describe release gates. Run host experiments and playtest existing cartridges early. Land new cartridge capabilities once their prerequisites pass.
 
-### Wave 12: release 0.2 and a trustworthy baseline (now)
-- A Good Measure playtest pass: Matt, the guitar rack and cozy mode (#106), then a listening pass (#41, #42).
-- Published the restructured README and roadmap with [v0.2.0](https://github.com/pueo-labs/tokens4snes/releases/tag/v0.2.0).
-- The T3 saturation fix landed (#95). Fail CI when a receipt, screenshot or coverage table drifts (#100).
-- **Exit:** one green `main`, a tagged source release whose notes list each claim with its parity tier.
+### Wave 12: release 0.2 and a trustworthy baseline (code/CI complete)
+- Landed PRs `#209` through `#215` (closing `#5`, `#19`, `#44`, `#98`, `#100`, `#101`, `#102`, `#103`, `#207`), published [v0.2.0](https://github.com/pueo-labs/tokens4snes/releases/tag/v0.2.0), and recorded slate review (`#156`).
+- **Remaining:** human playtest and visual/listening passes on `#40`, `#41`, `#43`, `#55`, and ongoing `#156` review.
 
-### Wave 13: the custom-model foundation
-- Cartridge side: ternary and recurrent kernel receipts (#87), sealed sets (#88), model package and generic runtime (#104), 4 MiB HiROM board (#105), single-rounding quantizer (#94), intervals and stage ablation (#96).
-- Training side: model maker and GPU trainer (#39, #71), teachers and data recipes (#108), and a stock-shape text student that needs no new kernels and already replays on both cores. Trainer foundation from the [program](docs/models/model-program.md) section 9, track A: an integer reference for any shape with integer scoring (#121), the bit-exact quantization contract (#122), a one-job queue (#124) and run manifests (#127).
-- **Exit:** a synthetic package of every family runs byte for byte on both cores in CI. #87 has a go or no-go. The trainer has the sealed digests.
+### Wave 13: the custom-model foundation (code/CI complete)
+- Landed PRs `#216` through `#226` (closing `#45`, `#87`, `#88`, `#94`, `#96`, `#104`, `#105`, `#111`, `#112`, `#124`, `#127`, `#180`): 4 MiB HiROM and 6 MiB ExHiROM boards, `t4s-pkg-v1` 7-family runtime, 65816 ternary recurrent go/no-go kernel, paired-KV/low-rank studies, bit-exact int8/ternary QAT, mmap corpus, WSD/sweeps, distillation, tokenizer v2, recurrent/MoE/lookup trainer, and P1/P2 packing bounds.
+- **Remaining:** local 4090 multi-100M training runs (`#39`, `#123`, `#125`, `#126`, `#128` to `#135`), alternate GPU hardware (`#71`), owner judge labels (`#137`), `#133`/`#171` packing decision, and `#23` disposition.
 
-### Wave 14: pictures
-- Fast planner (#73) and critic (#75) behind the Scene Composer's typed captions. Postcard Harbor learns tile shapes (#7). Save slots store recipes, not pixels (#82).
-- **Exit:** the planner beats the keyword baseline on the sealed caption strata and composes a typed caption on the cartridge with T2-style parity on both cores.
+### Wave 14: pictures (code/CI complete)
+- Landed PRs `#227` through `#231`: fast pairwise relation planner (`#73`), exact checklist + T3 critic (`#75`), `.shp` writer + native 4bpp rasterizer (`#74`), unified `T4S Slot v1` save journal + PC CLI (`#82`), Prompt Painter pad/kana parity (`#7`, `#39`), Parlor Sketch 4M/6M (`#168`), and NES/SNES graphics lessons (`#72`).
+- **Remaining:** human 2AFC/recognizability studies, flash-cart save test, `#171` Quick Draw approval, and cross-repo `#72` posting.
 
-### Wave 15: speech
-- Speech front end (#77) for any English word. Signal Voice speaks while the 5A22 keeps thinking (#8). A Rust S-DSP renderer gives audio its own reference (#99).
-- **Exit:** a held-out word list rendered on the cartridge, with timing error against the sealed speech set, listener scores and S-DSP agreement within written tolerances.
+### Wave 15: speech (code/CI complete)
+- Landed PR `#232` and the Wave 15 speech suite: independent Apache-2.0 32 kHz Rust S-DSP + SPC700 runner (`#99`), `<= 16 KiB` English lexicon/CART-LTS/duration front end (`#77`), `<= 4 KiB` ARAM Option A concurrent Signal Voice (`#8`), and JSUT-free Japanese kana-to-mora/accent front end (`#80`).
+- **Remaining:** blinded human intelligibility, native Japanese speaker review, Kokoro corpus alignment, and hardware audio cross-check.
 
-### Wave 16: music
-- A song writer model that fills the A Good Measure recipe (#83). Blind listening against the rule writer (#42). Pulse Deck and Afterimage producers (#13, #52).
-- **Exit:** the model's songs win or tie the rule writer in a blind listening test, and the cartridge replays them byte for byte.
+### Wave 16: music (next active build wave: PRs `16A`, `16B`)
+- SPC700 resident model budgeting (`#152`), Woodshed practice trio (`#161`), Pulse Deck and Afterimage live/long-set checks (`#13`, `#52`), song writer model and blind-listening pack (`#83`, `#42`), A Good Measure live notebook choice (`#200`), Singing Telegram (`#169`), and an opt-in battery favorites edition (`#198`, preserving the volatile base ROM).
+- **Exit:** dual-core replay and budget checks green in CI; blind listening beats or ties the rule writer.
 
-### Wave 17: decisions and agents
-- Decision policies (#78), first-token tool choice (#27), the agent studio (#14), more Vanishing Act tricks (#55), museum and orbit control comparisons (#4, #5). The host reference of the assistant's turn machine and its sealed agent benchmark (#139). Multiplication-free models and on-console learners (#151).
-- **Exit:** each policy beats its authored control in a matched controller replay, with solutions and scores unchanged with the model off.
+### Wave 17: decisions, learning and tools (PRs `17A`, `17B`, `17C`)
+- Unified decision benchmark (`#78`), multiplication-free on-console learners (`#151`), Jackdaw (`#159`), Riposte (`#160`), typed turn machine and sealed benchmark (`#139`), wire codec v2 (`#140`), closed tool catalog (`#141`), execution-first traces (`#138`), policy margin and tool choice (`#144`, `#27`), Agent Studio (`#14`), ROM fact cards (`#146`), Lantern Quiz (`#162`), and Copy Desk (`#170`).
+- **Exit:** each policy and tool path beats or ties its authored/rules control in matched dual-core replays with zero unconfirmed persistent writes.
 
-### Wave 18: the text flagship
-- Harbor-2 chat (#76), then the Elite tier (#90) with the flagship assistant at both board sizes (#149, D25): shape frozen only after the kernel receipts and the routing bake-off (#131). Context policy, ROM prefixes and long-context evals (#25, #26, #18). Midnight Desk (#6). Japanese text (#80).
-- **Exit:** Harbor-2 beats `stories260K` on the sealed paired-fact and domain sets, runs on the HiROM board at a measured speed with its parity tier, and Midnight Signal ships it as an option beside the stock model.
-- **Flagship gate:** Harbor Almanac passes the sealed agent benchmark on the integer model with rules-only and model-off controls. Both board sizes pass cartridge parity on both cores (#139, #149, #157, D25).
+### Wave 18: assistant reliability and flagship (PRs `18A` to `18D`)
+- Quill predictive keyboard and typing overlap (`#148`, `#147`), two-thread T4S Chat (`#205`), Harbor Almanac (`#157`), 256-position long context, ROM prefixes, context policy, host evals, terminal and Midnight Desk (`#18`, `#25`, `#26`, `#24`, `#1`, `#6`), SFT/post-training recipes (`#142`, `#143`), recurrent-state SRAM runtime (`#145`), Harbor-2 (`#76`), routed flagship (`#149`), dense writer (`#150`), Elite comparator (`#90`), Morning Ferry (`#158`), and Night School, Fair Copy, Night Line, Sealed Storybook (`#163`, `#164`, `#166`, `#167`).
+- **Exit:** Harbor Almanac and both board sizes (`4 MiB` HiROM and `6 MiB` ExHiROM) pass the sealed agent benchmark and dual-core parity with rules-only and model-off controls.
 
-### Wave 19: the games, finished
-- The remaining Super games (#9, #10, #11), the maker and playtest kit (#19, #20), the Idea Machine (#69), a wait companion (#97), the controls pass (#102), cancel races (#101) and boot time (#103).
+### Wave 19: the games, finished (PRs `19A`, `19B`, `19C`)
+- Kit extension, Notice Board regeneration, SNES game maker second genre and wait companion (`#15`, `#3`, `#20`, `#97`); Midnight Signal, Museum, Intermission Club, Low Water, Nowhere AM and The Bell Below (`#2`, `#4`, `#9`, `#10`, `#11`, `#222`); route finder, Idea Machine, pitch model and Bindery (`#70`, `#69`, `#79`, `#165`).
 - **Exit:** every cartridge in the catalog has a controller replay, a byte-exact capture, a save-cut test where it saves, and a playtest script.
 
-### Wave 20: hardware, regions and release
-- A recorded physical console run of the frozen images. Japan, North America and PAL qualification (#68). Preflight and native auditor (#16, #17). The release gate (#49). CI as a Rust verb (#98).
-- A second bug hunt, a second security review and a measured optimization pass. Each speed has its parity tier.
+### Wave 20: hardware, regions and release (PRs `20A`, `20B` + owner/hardware gates)
+- Extended SNES preflight (`#16`), native auditor cross-check (`#17`), digest-verified rights inventory (`#49`), and publication readiness/dry run (`#153`), followed by recorded physical NTSC-J/NTSC-U/PAL hardware qualification (`#68`), explicit owner decisions (`#171`), and parked rented-compute gate (`#154`).
 - **Exit:** physical token IDs and CRC match the emulator receipts on a recorded setup, and `v1.0.0` is tagged.
 
 ## How a wave lands

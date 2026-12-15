@@ -1,15 +1,30 @@
 # Delivery plan for the open issues
 
-Audit of [main at 7328fb5](https://github.com/pueo-labs/tokens4snes/tree/7328fb5) on 2026-12-14, covering **121 open issues and 64 comments**. Each issue has one primary row below. The row gives the next piece of evidence to obtain. The linked issue keeps its full acceptance criteria. Read [the roadmap](../ROADMAP.md#waves) for the release gates and [the model program](models/model-program.md) for the two board profiles.
+Refreshed on 2026-12-15 against `main` plus the Wave 15 PRs (`#232` and the Wave 15 speech suite), covering **all 101 open issues** (`#1` through `#222`, including `#222` added after the 2026-12-14 snapshot) and recording the **21 issues closed** across Waves 12 and 13 (`#5`, `#19`, `#44`, `#45`, `#87`, `#88`, `#94`, `#96`, `#98`, `#100`, `#101`, `#102`, `#103`, `#104`, `#105`, `#111`, `#112`, `#124`, `#127`, `#180`, `#207`).
 
-## What to do first
+Each open issue has exactly one primary row below, mapped to a wave, a concrete PR slice, its landed receipts, and the exact remaining gate (`Code + dual-core CI`, `Local 4090 GPU`, `Human playtest / blind listening`, `Physical SNES hardware`, or `Owner decision`). The linked issue keeps its full acceptance criteria. Read [the roadmap](../ROADMAP.md#waves) for release gates and [the model program](models/model-program.md) for the two board profiles.
 
-1. **Make a return visit matter.** Use [the unattended replay](watch-check.md) on the current pond and songwriter. First change one pond encounter. A distant call comes from a place the player can find. Moving slowly lets the player see the animal responsible. Scaring it sends the animal somewhere else and leaves a readable clue. Return later, find its trail and change the outcome. Give the same information visually with sound off. Leave the rest of the pond alone until someone can explain the encounter without coaching.
-2. **Make one active game worth replaying.** Give Comet Dispatch a forecast, competing deliveries, a consequence visible on the next orbit and a recovery route. Require a second viable strategy before extending the campaign. Keep the old perfect route as a control. A readable loss and a voluntary second try matter more here than adding another ending.
-3. **Make one tool worth keeping.** In T4S Chat, ask Rune for a calculation, switch to a different conversation with Rune and start a note. Back out, recover the draft, confirm the note once and pick up the original calculation. Test mistaken operands, unsupported requests and conflicting context. Preserve the direct calculator. Give a learned proposal credit only when it improves correct completed tasks.
-4. **Protect the experiments.** In parallel with those player tests, repair judge resume and export filtering, prove queue recovery and freeze family splits. Then spend the next local training slot on one failing case family with a matched control. Do the slow-bank token experiment before a large architecture sweep.
+## Wave dashboard
 
-Treat these as a queue. Keep one player change and one independent measurement or tool change in review at a time. The cartridge side owns controls, presentation and scene state. The ML side owns Rust references, fixtures, challenger policies and measured comparisons. Agree on one input trace and one observable consequence before changing both sides. Merge small green revisions, replay on the integrated tree, post the evidence on the issue and retire only the acceptance items it covers.
+| Wave | Focus | Closed | Open | Code and dual-core CI state | Remaining non-CI gates |
+| --- | --- | ---: | ---: | --- | --- |
+| Wave 12 | Baseline, controls, budgets, playable controls | 9 | 5 | Complete (`#209` to `#215`) | Human playtest / listening (`#40`, `#41`, `#43`, `#55`), slate review (`#156`) |
+| Wave 13 | Custom-model foundation, trainer, boards, kernels | 12 | 19 | Complete (`#216` to `#226`, `#231`) | Local 4090 GPU runs, alternate GPU hardware, owner judge labels, `#133`/`#171` packing decision |
+| Wave 14 | Pictures, critic, shape writer, save slots, Parlor Sketch | 0 | 7 | Complete (`#227` to `#231`) | Human 2AFC / recognizability, NES cross-repo link (`#72`), flash-cart save test, Quick Draw approval (`#171`) |
+| Wave 15 | Independent S-DSP, English/JA speech, Signal Voice | 0 | 4 | Complete (`#232` + speech suite) | Blinded human intelligibility, native JA review, Kokoro corpus alignment, live 5-layer listening |
+| Wave 16 | Music, SPC700 models, Woodshed, Singing Telegram | 0 | 9 | Next active wave (PRs `16A`, `16B`) | Blind listening (`#42`, `#83`, `#161`), edition decision (`#198`/`#171`) |
+| Wave 17 | Decisions, on-console learners, tools, fact cards | 0 | 14 | Planned (PRs `17A`, `17B`, `17C`) | Human playtest (`#159`, `#160`, `#162`, `#170`), real-cart SRAM drills |
+| Wave 18 | Assistant reliability, Quill, Harbor-2, flagship & games | 0 | 22 | Planned (PRs `18A`, `18B`, `18C`, `18D`) | 4090 flagship/dense training runs, human usability, overnight physical battery trial |
+| Wave 19 | Finish games, The Bell Below, kit, maker, route finder | 0 | 14 | Planned (PRs `19A`, `19B`, `19C`) | Human playtest across catalog, second-author modding trial (`#20`), blind club tags (`#9`) |
+| Wave 20 | Preflight, auditor, rights, publication, hardware | 0 | 7 | Planned (PRs `20A`, `20B` + owner/HW) | Physical NTSC-J / NTSC-U / PAL runs (`#68`), owner decisions (`#171`), parked compute (`#154`) |
+| **Total** | **Waves 12 through 20** | **21** | **101** | **35/101 code-complete; 66 queued** | **Separated clearly per issue below** |
+
+## Execution order and rules
+
+1. **Keep `main` green and stack cleanly.** Build Waves 16 through 20 in focused, CI-sized PR slices (`16A` through `20B`). Merge only after `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`, `ci host`, `hygiene`, `audit`, `ci receipts --check-git-freshness`, and both independent libretro core jobs (Snes9x 1.63 and Mesen-S) pass.
+2. **Honest status and no fake closure.** Land native 65816/SPC700 code, Rust integer references, deterministic replays, and planted negative controls with `Refs #N` whenever human listening/playtest, local GPU training, physical SNES hardware, or an owner decision remains open. Use `Closes #N` only when every acceptance criterion in the issue is satisfied.
+3. **Hard pause gates.** Do not execute paid or cloud compute (`#154`), flip shipping defaults or license/peripheral policy (`#171`), open external cross-repository issues (`#72`), or claim physical console results (`#68`) without explicit owner sign-off and recorded evidence.
+4. **Preserve shipped controls.** Keep the default 256 KiB A Good Measure ROM volatile (`$FFD6=$00, $FFD8=$00`), keep `stories260K` intact as the stock diagnostic control, keep JSUT/JVS/JSSS/ReazonSpeech excluded from shipped timing tables, and never weaken or delete a check to get green.
 
 ## What counts as progress
 
@@ -21,195 +36,179 @@ Treat these as a queue. Keep one player change and one independent measurement o
 
 The [MDA framework](https://aaai.org/papers/ws04-04-001-mda-a-formal-approach-to-game-design-and-game-research/) links rules, behavior and player experience. Record all three for a change. [Generative Agents](https://arxiv.org/abs/2304.03442) tested the contribution of memory and planning. On the pond, compare a tiny record of the last encounter with a cleared record while holding the seed fixed. [Music Transformer](https://magenta.tensorflow.org/music-transformer) illustrates motif recurrence at multiple scales. For the songwriter, compare phrases, returns with a changed arrangement and exact repeated scores separately. These are experiment designs for this console. None of those papers establishes an SNES result.
 
-**A proposed unattended trial.** Start with one whole concert or one encounter. Then run 20 minutes, 2 hours, 8 hours, 24 hours and 72 hours continuously, offline, on each core. Stop at the first failed stage. Keep a digest, worst gaps and small clips around transitions. Inspect a 16-bit clock wrap, an interrupted event, a visit near a transition and a reset. On battery titles interrupt each save phase and check the previous or new complete state. On session titles expect a clean restart. Record seeds, ROM and core hashes, region, controller history, actual emulated time and wall time. No clock chip or host service is required. Continuous execution, a convincing performance and enjoyment are separate results.
+**Unattended trial ladder.** Start with one whole concert or one encounter. Then run 20 minutes, 2 hours, 8 hours, 24 hours and 72 hours continuously, offline, on each core. Stop at the first failed stage. Keep a digest, worst gaps and small clips around transitions. Inspect a 16-bit clock wrap, an interrupted event, a visit near a transition and a reset. On battery titles interrupt each save phase and check the previous or new complete state. On session titles expect a clean restart. Record seeds, ROM and core hashes, region, controller history, actual emulated time and wall time. No clock chip or host service is required.
 
-**A proposed evaluation rule.** Write down the primary outcome, smallest useful improvement, hard failure cases, baseline and split before training. Keep siblings, rewrites, seeds and paraphrases in the same family. Tune on development families. Report counts, paired changes and uncertainty by held-out family, including ties and failures. A tiny panel can reveal a design problem. Reserve claims of superiority for an adequately powered comparison. As in [tau-bench](https://arxiv.org/abs/2406.12045), test the resulting state and repeated success. For example, 9 of 10 correct one-off actions can hide a single task that fails every time. Report per-task repeat reliability alongside the pooled result. A failed sealed run stays in the record. Move to a new holdout after inspecting its cases.
+**Evaluation discipline.** Write down the primary outcome, smallest useful improvement, hard failure cases, baseline and split before training. Keep siblings, rewrites, seeds and paraphrases in the same family. Tune on development families. Report counts, paired changes and uncertainty by held-out family, including ties and failures. Reserve claims of superiority for an adequately powered comparison. As in [tau-bench](https://arxiv.org/abs/2406.12045), test resulting state and repeated success alongside pooled scores. A failed sealed run stays in the record. Move to a new holdout after inspecting its cases.
 
 ## Wave 12. Make the current cartridges testable
 
-These are baseline and playtest tasks on existing titles. A passing route is the starting point for each comparison. Prototype changes now, then qualify model replacements in their family wave.
+**Closed in Wave 12 (9 issues):** `#98` (PR `#209`), `#100` (PR `#210`), `#207` (PR `#211`), `#5` (PR `#212`), `#101`, `#102`, `#103` (PR `#214`), `#19`, `#44` (PR `#215`).
 
-| Issue | Area | Next evidence |
-| --- | --- | --- |
-| [#100](https://github.com/pueo-labs/tokens4snes/issues/100) | Receipt freshness | Check the Comet guide against the canonical row and replay. Extend planted stale-ROM, unchanged-picture and stale-coverage failures across the remaining guides. |
-| [#98](https://github.com/pueo-labs/tokens4snes/issues/98) | Local CI | Port remaining workflow logic into the Rust runner, preserve both independent core jobs and report per-case costs and first failures. |
-| [#19](https://github.com/pueo-labs/tokens4snes/issues/19) | Playtest harness | Add continuous released-pad runs, then join and leave during an event. Extend mixed-pad routes and game-specific Mode 7 checks beyond the existing fixtures. |
-| [#102](https://github.com/pueo-labs/tokens4snes/issues/102) | Controls | Extend opening coverage to late screens, destructive chords, held inputs through transitions, cancellation and recovery on every cart. |
-| [#101](https://github.com/pueo-labs/tokens4snes/issues/101) | Commit races | Press B one field before, on and after token commit. Compare transcript, cache and saved IDs on every live path. |
-| [#103](https://github.com/pueo-labs/tokens4snes/issues/103) | Cold boot | Separate reset to visible from reset to controllable. Plant a corrupt bank before shortening validation. |
-| [#44](https://github.com/pueo-labs/tokens4snes/issues/44) | Scene budgets | Measure worst simultaneous sprites, scanline overflow, VRAM transfers and audio service on actual transitions with inference active. |
-| [#207](https://github.com/pueo-labs/tokens4snes/issues/207) | TURTLE | Slow first movement and held repeat. Map an audible call and a silent clue to a discovery, persistent consequence within the session and re-entry. Compare a small policy to pond rules. |
-| [#5](https://github.com/pueo-labs/tokens4snes/issues/5) | Comet Dispatch | Extend the short perfect route into competing orders and recovery. Replay an advisory change that affects the next choice. Qualify the orbital display against arithmetic traffic. |
-| [#55](https://github.com/pueo-labs/tokens4snes/issues/55) | Vanishing Act | Teach the cue without text or sound, allow recovery, then compare volunteers blind on unseen tricks. Preserve a solution with every policy. |
-| [#40](https://github.com/pueo-labs/tokens4snes/issues/40) | A Good Measure | Observe a first riff through an encore and a voluntary return. Check interruptions, comfortable rests and whether the player recognizes their contribution. |
-| [#41](https://github.com/pueo-labs/tokens4snes/issues/41) | Studio and concert | Review the guitarist, gestures, readable lyrics and studio to yard transition at native resolution and viewing distance. Replay the busiest change. |
-| [#43](https://github.com/pueo-labs/tokens4snes/issues/43) | Song session | Verify the volatile songbook, band timing, pause, encore, rest and cold reset through multiple sets. Keep the base edition session-only. |
-| [#156](https://github.com/pueo-labs/tokens4snes/issues/156) | Slate review | Compare T4S Chat (#205), Comet Dispatch (#5) and TURTLE (#207) before multiplying editions. Require a reproducible controller route, evidence for the model's role and a reason to return for each proposed title. |
+**Remaining open (5 issues, code/CI complete; awaiting human playtest and review):**
+
+| Issue | Area | Landed receipts | Next evidence and remaining gate |
+| --- | --- | --- | --- |
+| [#55](https://github.com/pueo-labs/tokens4snes/issues/55) | Vanishing Act | PR `#213` (brief bell envelope, head/pupil tells, OAM overlays, L undo, silent reveal) | **Human playtest + Wave 17 `#78`:** compare volunteers blind on unseen tricks; preserve a solution under every policy. |
+| [#40](https://github.com/pueo-labs/tokens4snes/issues/40) | A Good Measure | PR `#215` (session/encore/return automation, budget check) | **Human playtest:** observe first riff through encore and voluntary return; check interruptions and contribution recognition. |
+| [#41](https://github.com/pueo-labs/tokens4snes/issues/41) | Studio and concert | PR `#215` (studio-to-yard VBlank/sprite budget replay) | **Human review:** inspect guitarist, gestures, readable lyrics and room transition at native resolution and viewing distance. |
+| [#43](https://github.com/pueo-labs/tokens4snes/issues/43) | Song session | PR `#215`, PR `#230` (volatile `$FFD6/$FFD8=0` cold-reset proof) | **Long-run / human check:** multi-set unattended timing, pause, encore, rest and cold reset while keeping default volatile. |
+| [#156](https://github.com/pueo-labs/tokens4snes/issues/156) | Slate review | PR `#215` (`docs/slate-review.md` comparing `#205`, `#5`, `#207`) | **Owner review:** track each proposed title against controller route, model role and return-visit evidence before multiplying editions. |
 
 ## Wave 13. Establish the costs before choosing a shape
 
-**Run discipline.** Use the Rust tools, one local 4090 job at a time, data and training artifacts under `E:\ML`. Keep corpus identities, commands and results in receipts. Use CPU references and both emulators for independent checks. Train new game models from eligible material. Preserve the published story model as a diagnostic control. Quarantine earlier share-alike mixtures from shipping pending the recorded decision. Keep commercial reference screens out of training, fixtures and redistribution.
+**Closed in Wave 13 (12 issues):** `#88`, `#111`, `#112`, `#124`, `#127` (PR `#216`), `#94`, `#96` (PR `#219`), `#105` (PR `#221`), `#87` (PR `#223`), `#104` (PR `#224`), `#45`, `#180` (PR `#225`).
 
-| Issue | Area | Next evidence |
-| --- | --- | --- |
-| [#86](https://github.com/pueo-labs/tokens4snes/issues/86) | Model index | Keep one status per family with current artifact, control, worst observed failure, evidence tier and next experiment. Separate host candidates from cartridge builds. |
-| [#39](https://github.com/pueo-labs/tokens4snes/issues/39) | Model maker | Turn the existing trainer decision into a repeatable opt-in recipe from an eligible source through packing, scoring and replay. |
-| [#71](https://github.com/pueo-labs/tokens4snes/issues/71) | Rust GPU backends | Use CUDA as the measured local baseline. Verify loss and update agreement on actual alternate hardware before claiming equivalent support. |
-| [#124](https://github.com/pueo-labs/tokens4snes/issues/124) | Serial queue | Kill a runner with a surviving child. Require exclusion until the child releases the lock, reconcile the full journal and test explicit restart without duplicate work. |
-| [#127](https://github.com/pueo-labs/tokens4snes/issues/127) | Run provenance | Record hardware, segment ancestry, corpus, tokenizer, code, seed and outputs. Reconstruct a resumed run and reject mismatched manifests. |
-| [#126](https://github.com/pueo-labs/tokens4snes/issues/126) | Mapped corpus | Compare exact windows, masks and losses before changing shuffle order. Measure resident memory and cold reads. |
-| [#125](https://github.com/pueo-labs/tokens4snes/issues/125) | GPU overhead | Profile a real forward, backward and AdamW update. Isolate transfers and launches. Require matched loss and optimizer state. |
-| [#128](https://github.com/pueo-labs/tokens4snes/issues/128) | Schedules | Fork cooldowns from one saved state at matched work, validate restart equivalence and learning-rate history. |
-| [#129](https://github.com/pueo-labs/tokens4snes/issues/129) | Small sweeps | Only after restart and scheduling work, compare successive halving against full controls, including winners wrongly discarded. |
-| [#88](https://github.com/pueo-labs/tokens4snes/issues/88) | Sealed sets | Pin family IDs, digests, leakage checks, scoring rules and sample-size rationale separately for every model family. |
-| [#111](https://github.com/pueo-labs/tokens4snes/issues/111) | Judge resume | Key decisions by content and judge settings. Reject reordered, missing, duplicate and malformed results. Resume a killed run exactly. |
-| [#112](https://github.com/pueo-labs/tokens4snes/issues/112) | Teacher exports | Parse whole facts and game constraints. Plant true prefixes followed by false claims, invalid slots and wrong-language output. |
-| [#134](https://github.com/pueo-labs/tokens4snes/issues/134) | Assistant mix | Inventory each source first. Compare weighting, rewrites and cooldown on the same eligible base with protected development families. |
-| [#137](https://github.com/pueo-labs/tokens4snes/issues/137) | Judge validation | Compare blinded local judgments to owner labels, including disagreement and abstention, before using the judge to select data. |
-| [#135](https://github.com/pueo-labs/tokens4snes/issues/135) | Distillation | Compare a shared-vocabulary local teacher with hard targets at equal student work. Verify stored targets and score the integer student. |
-| [#136](https://github.com/pueo-labs/tokens4snes/issues/136) | Tokenizer | Compare bytes, merges, coverage, total tokens per turn and round trips on both languages. Reserve provisional wire symbols, then freeze with the codec. |
-| [#121](https://github.com/pueo-labs/tokens4snes/issues/121) | Integer reference | Reproduce stock logits, cache and scoring. Extend shapes with boundary, tail and overflow cases before new training objectives. |
-| [#122](https://github.com/pueo-labs/tokens4snes/issues/122) | Int8 training | Gate simulated quantization against the integer path with zero mismatches on the agreed vectors, including rounding ties. |
-| [#123](https://github.com/pueo-labs/tokens4snes/issues/123) | Ternary and two-bit | Compare float warm starts with matched low-bit runs. Check packing, activation limits and the integer loss delta. |
-| [#94](https://github.com/pueo-labs/tokens4snes/issues/94) | Single rounding | Implement the native path beside the existing control, prove signed boundaries and compare T1, T2 and T3 before changing defaults. |
-| [#96](https://github.com/pueo-labs/tokens4snes/issues/96) | Stage attribution | Ablate float, quantization, reference and cartridge stages on paired cases. Publish family intervals and first divergence. |
-| [#104](https://github.com/pueo-labs/tokens4snes/issues/104) | Package ABI | Start with synthetic and stock-shape fixtures. Reject bad family, range, offset, alignment, digest, truncation and bank-crossing cases. |
-| [#105](https://github.com/pueo-labs/tokens4snes/issues/105) | Board maps | Build real 4 MiB HiROM and 6 MiB ExHiROM layouts. Verify reset vectors, mirrored windows, checksum, SRAM and far-bank reads. |
-| [#87](https://github.com/pueo-labs/tokens4snes/issues/87) | Native kernel | Extend isolated T0 tables and projections to one complete interruptible recurrent token, including setup, routing, tails, audio and display. |
-| [#45](https://github.com/pueo-labs/tokens4snes/issues/45) | Paired queries | Compare reused K/V loads at identical logits and cache bytes. Include packing, tails and bank traffic in the measured result. |
-| [#130](https://github.com/pueo-labs/tokens4snes/issues/130) | Recurrent family | Train a small gated recurrence. Match state bytes through long sequences, resets and integer saturation before scaling. |
-| [#131](https://github.com/pueo-labs/tokens4snes/issues/131) | Routing | Run X1 and X2 on a small provisional four-weight proxy. Measure expert balance, active work, route flips and quality with two seeds on deciding arms. |
-| [#133](https://github.com/pueo-labs/tokens4snes/issues/133) | Packing decision | Use that proxy for P1 and P2 and the native measurement for cost. Decide at equal ROM budgets before freezing either final model. |
-| [#180](https://github.com/pueo-labs/tokens4snes/issues/180) | Low-rank binary | Compare rank, intermediate precision, setup, active bytes, error and total clocks against the measured ternary row. Stop if dominated. |
-| [#132](https://github.com/pueo-labs/tokens4snes/issues/132) | Capacity alternatives | Price indexed projections, lookup experts and n-grams including index bytes, miss paths and coverage. Advance only a useful gain at fixed budget. |
-| [#23](https://github.com/pueo-labs/tokens4snes/issues/23) | Historical Qwen proposal | Keep as a research comparator under D18 and D25. Close by recorded disposition or require an actual mapped build and supported-context replay before promotion. |
+**Run discipline.** Use the Rust tools, one local 4090 job at a time, data and training artifacts under `E:\ML`. Keep corpus identities, commands and results in receipts. Use CPU references and both emulators for independent checks. Quarantine earlier share-alike mixtures pending `#171`.
 
-**Why this order.** [Integer-only inference](https://openaccess.thecvf.com/content_cvpr_2018/papers/Jacob_Quantization_and_Training_CVPR_2018_paper.pdf) motivates testing the deployed arithmetic during training. [BitNet b1.58](https://arxiv.org/abs/2402.17764) motivates the ternary alphabet. [Switch Transformers](https://jmlr.org/beta/papers/v23/21-0998.html) motivates measuring stored and active parameters separately. The local [capacity derivation](models/capacity-math.md) controls this design. Five trits have 243 patterns and fit as codes in one byte. A direct byte offset into a 16-bit table reaches only 128 aligned entries. Four trits need 81 entries, five need 243. At width 192 the four-trit table alone needs `48 * 81 * 2 = 7,776` bytes of the 8,192-byte mirror. Measure live scratch and the cost of rebuilding before choosing a format. Keep three as a fallback. A larger parameter count has no independent pass criterion.
+**Remaining open (19 issues, CPU/trainer/kernel code landed in PRs `#216` to `#226` and `#231`; awaiting local 4090 runs, alternate hardware, owner labels, and packing decision):**
 
-**Hardware gate.** [SNES timing](https://snes.nesdev.org/wiki/Timing) and [multiplier registers](https://snes.nesdev.org/wiki/Multiplication) constrain scheduling. Use the same ROM and trace on both cores. Check controller service, VBlank transfers and PPU register ownership while inference runs. Count active bytes, setup, classifier and state update separately. Report full useful-turn latency with its parity tier, including cancellation. A row benchmark cannot establish it.
+| Issue | Area | Landed receipts | Next evidence and remaining gate |
+| --- | --- | --- | --- |
+| [#86](https://github.com/pueo-labs/tokens4snes/issues/86) | Model index | PRs `#216` to `#232` (ongoing family updates) | **Living index:** keep one status per family with current artifact, control, worst failure, evidence tier and next run through Wave 20. |
+| [#39](https://github.com/pueo-labs/tokens4snes/issues/39) | Model maker | PR `#216`, PR `#231` (localized kana pad entry + opt-in pipeline) | **Local 4090 run:** end-to-end opt-in student training from eligible source through packing, scoring and cartridge replay. |
+| [#71](https://github.com/pueo-labs/tokens4snes/issues/71) | Rust GPU backends | PR `#217` (CUDA/ROCm/Vulkan/Metal CI compile checks) | **Alternate GPU hardware:** verify loss and update parity on non-CUDA hardware beyond local RTX 4090 baseline. |
+| [#126](https://github.com/pueo-labs/tokens4snes/issues/126) | Mapped corpus | PR `#217` (mmap corpus, mapped windows, bitset reply mask) | **Local 4090 benchmark:** measure resident RAM and cold-read throughput on multi-100M-token corpora. |
+| [#125](https://github.com/pueo-labs/tokens4snes/issues/125) | GPU overhead | PR `#217` (loop overhead reductions, matched CPU checks) | **Local 4090 profile:** isolate transfers and kernel launches on real forward, backward and AdamW steps with matched state. |
+| [#128](https://github.com/pueo-labs/tokens4snes/issues/128) | Schedules | PR `#217` (WSD schedule, cooldown fork, restart check) | **Local 4090 run:** fork real cooldown branches from a shared 100M+ checkpoint and fit scaling curves. |
+| [#129](https://github.com/pueo-labs/tokens4snes/issues/129) | Small sweeps | PR `#217` (packed multi-model sweep, successive halving, `model fit`) | **Local 4090 run:** compare successive halving against full controls and audit discarded candidates. |
+| [#134](https://github.com/pueo-labs/tokens4snes/issues/134) | Assistant mix | PR `#218` (quality weighting, diff sampling, cooldown mix) | **Local 4090 run:** inventory eligible sources and compare mix ablations on protected dev families. |
+| [#137](https://github.com/pueo-labs/tokens4snes/issues/137) | Judge validation | PR `#217` (`judge-validate` Cohen kappa / precision / abstention) | **Owner labels:** collect blinded owner labels and verify agreement before using the local judge to filter data. |
+| [#135](https://github.com/pueo-labs/tokens4snes/issues/135) | Distillation | PR `#218` (same-vocab logit distillation + top-k store) | **Local 4090 run:** compare distilled student vs hard-target control at equal work and score integer outputs. |
+| [#136](https://github.com/pueo-labs/tokens4snes/issues/136) | Tokenizer v2 | PR `#218` (chat merges, reclaimed bytes, wire symbols) | **Freeze with `#140`:** finalize vocabulary sweep on EN+JA alongside Wave 17 wire codec v2. |
+| [#121](https://github.com/pueo-labs/tokens4snes/issues/121) | Integer reference | PR `#220` (generic-shape integer ref + scoring + gen) | **Scale check:** verify boundary/overflow cases on larger recurrent/routed shapes before flagship freeze. |
+| [#122](https://github.com/pueo-labs/tokens4snes/issues/122) | Int8 QAT | PR `#220` (bit-exact QAT + tie rounding, 0 mismatches) | **Local 4090 run:** verify zero mismatch across multi-million-step GPU QAT checkpoints. |
+| [#123](https://github.com/pueo-labs/tokens4snes/issues/123) | Ternary and 2-bit | PR `#220` (float warm-start + ternary/2-bit QAT) | **Local 4090 run:** measure integer loss delta on full warm-started ternary vs 2-bit runs. |
+| [#130](https://github.com/pueo-labs/tokens4snes/issues/130) | Recurrent family | PR `#226` (`recurrent-check`, E4 recall arms, `T4SRST01`, `t4s-pkg-v1`) | **Local 4090 run:** train E4 recall arms (`none`, `gated-delta`, `window-attn`) at full scale and verify state bytes. |
+| [#131](https://github.com/pueo-labs/tokens4snes/issues/131) | Routed experts | PR `#226` (`moe-bakeoff` X1/X2 arms, nested dropout 2/4/8) | **Local 4090 run:** two-seed X1/X2 bake-off measuring expert balance, active work, route flips and held-out loss. |
+| [#132](https://github.com/pueo-labs/tokens4snes/issues/132) | Capacity alternatives | PR `#226` (`rom-capacity-study` E5 arms a through f) | **Local 4090 run:** 100M+ token E5 study pricing index bytes, miss paths and coverage at fixed ROM budget. |
+| [#133](https://github.com/pueo-labs/tokens4snes/issues/133) | Packing decision | PR `#223`, PR `#226` (`pack-study` t3/t4/t5-p1/t5-p2 bounds + 65816 clocks) | **4090 proxy + `#171` decision:** pick 4-per-byte vs 5-per-byte at equal 6 MiB budget before freezing flagship shape. |
+| [#23](https://github.com/pueo-labs/tokens4snes/issues/23) | Historical Qwen | Comparator under D18/D25 | **Owner disposition:** close as superseded by `#149`/`#150` or require mapped build and supported-context replay. |
 
 ## Wave 14. Make pictures answer the prompt
 
-First replay the current authored composer. Score subject, relative placement, count, palette and failures on fresh combinations before asking which picture looks better.
+**All 7 issues have landed code, integer references, and dual-core Snes9x/Mesen-S CI receipts (PRs `#227` to `#231`); remaining gates are human evaluations, hardware saves, cross-repo posting, and Quick Draw approval:**
 
-| Issue | Area | Next evidence |
-| --- | --- | --- |
-| [#7](https://github.com/pueo-labs/tokens4snes/issues/7) | Prompt Painter | Check relation binding, layer order, turntable and gallery recovery. Compare the same prompts with and without the learned cells. |
-| [#73](https://github.com/pueo-labs/tokens4snes/issues/73) | Fast planner | Beat keywords on held-out compositional captions and replay the typed plan byte for byte. |
-| [#75](https://github.com/pueo-labs/tokens4snes/issues/75) | Picture critic | Start with exact scene predicates and planted wrong relations. Measure correct repairs and regressions before adding a learned ranking. |
-| [#74](https://github.com/pueo-labs/tokens4snes/issues/74) | Shape writer | Validate the bounded drawing grammar, reject unsafe or oversized programs and compare unseen subjects against the shape library. |
-| [#82](https://github.com/pueo-labs/tokens4snes/issues/82) | Save slots | Start with a persistent picture recipe and a PC round trip. Interrupt every store, then extend to text, pitches and eligible songs. |
-| [#168](https://github.com/pueo-labs/tokens4snes/issues/168) | Parlor Sketch | Prototype with authored drawings. Swap in the verified planner and critic and compare guesses, recognizable reveals and rematches. |
-| [#72](https://github.com/pueo-labs/tokens4snes/issues/72) | NES and SNES lessons | Pair the same original prompt and scene on both consoles. Publish measured transfer wins, limits and example code once both paths exist. |
+| Issue | Area | Landed receipts | Next evidence and remaining gate |
+| --- | --- | --- | --- |
+| [#73](https://github.com/pueo-labs/tokens4snes/issues/73) | Fast planner | PR `#227` (`planner-check`, pairwise scorer `58.5%` vs `36.6%`, T0 exact `<= 11f`) | **Human 2AFC (`169` pairs) + sealed scoring** once candidate freezes. |
+| [#75](https://github.com/pueo-labs/tokens4snes/issues/75) | Picture critic | PR `#228` (`critic-check`, `14/14` planted defects, `12/12` held-out pairs, T0 exact) | **Human caption-fit agreement and pairwise look test.** |
+| [#74](https://github.com/pueo-labs/tokens4snes/issues/74) | Shape writer | PR `#229` (`shape-check`, `.shp` grammar, native 4bpp rasterizer, `9/9` semantic witnesses vs `1/9` retrieval) | **Large-corpus holdout training + human forced-choice recognizability.** |
+| [#82](https://github.com/pueo-labs/tokens4snes/issues/82) | Save slots | PR `#230`, PR `#232` (`save-slots-check`, `T4S Slot v1`, 16/16 torn writes, `saves` CLI + WAV export) | **Flash-cart and real-cartridge power-cut verification (`#68`).** |
+| [#7](https://github.com/pueo-labs/tokens4snes/issues/7) | Prompt Painter | PR `#231` (`picture-pad-check`, unmodified ROM pad entry, 64-byte cap, Mode-7 guard, SRAM reload) | **Human comparison** of same prompts with and without learned cells. |
+| [#168](https://github.com/pueo-labs/tokens4snes/issues/168) | Parlor Sketch | PR `#231` (`parlor-check`, 4 MiB HiROM + 6 MiB ExHiROM, MOSAIC reveal, buzz, Fix It, SRAM) | **Human recognizability (`>= 60%`) + `#171` Quick Draw approval** for sketch guesser. |
+| [#72](https://github.com/pueo-labs/tokens4snes/issues/72) | NES/SNES lessons | PR `#231` (`docs/models/text-to-console-graphics-lessons.md`) | **Owner approval** to post cross-repo paired transfer notes on `pueo-labs/Tokens4NES`. |
 
 ## Wave 15. Make speech useful
 
-| Issue | Area | Next evidence |
-| --- | --- | --- |
-| [#77](https://github.com/pueo-labs/tokens4snes/issues/77) | Speech model | Compare pronunciation, stress and duration with the authored front end on unseen words, then test intelligibility blind. |
-| [#8](https://github.com/pueo-labs/tokens4snes/issues/8) | Signal Voice | Play a line while the main CPU works. Check underruns, legal native assembly, text alignment and response to cancellation. |
-| [#99](https://github.com/pueo-labs/tokens4snes/issues/99) | S-DSP reference | Start with isolated voices, envelopes, looping, mixing and echo. Compare independently captured PCM with written tolerances. |
-| [#80](https://github.com/pueo-labs/tokens4snes/issues/80) | Japanese | Clear source provenance, test kana coverage and held-out generation with readers, then qualify it separately from region timing. |
+**All 4 issues have landed code, integer references, and dual-core Snes9x/Mesen-S CI receipts (PR `#232` + Wave 15 speech suite); remaining gates are blinded human listening, native Japanese review, and real-corpus alignment runs:**
+
+| Issue | Area | Landed receipts | Next evidence and remaining gate |
+| --- | --- | --- | --- |
+| [#99](https://github.com/pueo-labs/tokens4snes/issues/99) | S-DSP reference | PR `#232` (`sdsp-check`, Apache-2.0 32 kHz S-DSP + SPC700 runner, `r >= 0.980`, 3/3 planted defects, WAV export) | **Hardware audio cross-check** on recorded physical SNES output (`#68`). |
+| [#77](https://github.com/pueo-labs/tokens4snes/issues/77) | Speech front end | Wave 15 PR 2 (`speech-fe-check`, `3,677 B <= 16 KiB`, `99.0%` OOV CART vs `59.6%` rules, `7.75 ms` MAE, T0 exact) | **Sealed evaluation + blinded human listening** on held-out English words. |
+| [#8](https://github.com/pueo-labs/tokens4snes/issues/8) | Signal Voice | Wave 15 PR 2 (`signal-voice-check`, `2,500 B <= 4 KiB` ARAM Option A formant voice, `0f` onset, `1f` NMI mouth skew, mute/cancel/fault) | **Blinded human word transcription + full 5-layer `stories260K` live listening integration.** |
+| [#80](https://github.com/pueo-labs/tokens4snes/issues/80) | Japanese | Wave 15 PR 2 (`speech-ja-check`, JSUT/JVS/JSSS/ReazonSpeech rejected, 128 B mora timing, 24/24 kana lines, 92-pc mora-BPE, T0 exact) | **Native Japanese speaker review + real Kokoro/Common Voice JA corpus alignment runs.** |
 
 ## Wave 16. Compose something worth hearing again
 
-Keep authored performance, procedural composition and a learned choice distinguishable. A first useful experiment replaces one notebook decision with both the rules and the learner available on the same song. Compare the result at matched listening levels with the same instruments.
+Keep authored performance, procedural composition and a learned choice distinguishable. Preserve the default 256 KiB A Good Measure ROM as volatile session-only (`$FFD6=$00, $FFD8=$00`) unless `#171` flips the edition default.
 
-| Issue | Area | Next evidence |
-| --- | --- | --- |
-| [#200](https://github.com/pueo-labs/tokens4snes/issues/200) | Notebook | Expose one real model choice on a page. Show its consequence in the performed answer and restore the rule path on cancellation. |
-| [#42](https://github.com/pueo-labs/tokens4snes/issues/42) | Composition | Check bounded harmony, phrasing, revision and returns. Compare rule, authored and learned renditions in randomized blind order. |
-| [#83](https://github.com/pueo-labs/tokens4snes/issues/83) | Song writer | Fit the existing recipe interface. Verify the compiled score and lyrics, then measure whole-song preference and recurring mannerisms. |
-| [#13](https://github.com/pueo-labs/tokens4snes/issues/13) | Pulse Deck | Test a one-bar live intervention with the eight-voice sequencer and echo under load. Check recovery on the following downbeat. |
-| [#52](https://github.com/pueo-labs/tokens4snes/issues/52) | Afterimage Sessions | Evaluate sections, build, release and thematic returns over full unattended sets with the same short-loop control. |
-| [#152](https://github.com/pueo-labs/tokens4snes/issues/152) | SPC700 models | Budget driver, samples, echo, code, scratch and model together. Compare event deadlines and audible output under worst-case traffic. |
-| [#161](https://github.com/pueo-labs/tokens4snes/issues/161) | Woodshed | Have the trio answer a played phrase and recover after a missed beat. Replay timing and listen blind against simple accompaniment. |
-| [#169](https://github.com/pueo-labs/tokens4snes/issues/169) | Singing Telegram | Use the speech timing and band contracts to align one original message to syllables, then check intelligibility and cancellation. |
-| [#198](https://github.com/pueo-labs/tokens4snes/issues/198) | Battery favorites | Keep this an explicit edition decision. If accepted, save only selected recipes, test torn writes and replay the exact favorite. Preserve the session edition. |
+| PR slice | Issue | Area | Concrete deliverable and verification gate |
+| --- | --- | --- | --- |
+| `16A` | [#152](https://github.com/pueo-labs/tokens4snes/issues/152) | SPC700 models | **Code + dual-core CI (`spc-model-check`):** 64 KiB APURAM budget reporter (driver, samples, echo, scratch, resident model `<= 16 KiB`) + deadline slack under worst-case 65816 bus traffic. |
+| `16A` | [#161](https://github.com/pueo-labs/tokens4snes/issues/161) | Woodshed | **Code + dual-core CI (`woodshed-check`):** playable 12-bar blues trio (`examples/woodshed/woodshed.s` + `src/audio/woodshed_trio.spcasm`), resident SPC700 bass/drums/comping model, chord chart, tempo, trading-fours call/response, missed-beat recovery; then **blind listening**. |
+| `16A` | [#13](https://github.com/pueo-labs/tokens4snes/issues/13) | Pulse Deck | **Code + dual-core CI:** extend Pulse Deck replay with live one-bar fill/undo intervention under 8-voice echo load and verified downbeat recovery. |
+| `16A` | [#52](https://github.com/pueo-labs/tokens4snes/issues/52) | Afterimage Sessions | **Code + dual-core CI:** unattended multi-section build, release and thematic return evaluation against a fixed short-loop control. |
+| `16B` | [#83](https://github.com/pueo-labs/tokens4snes/issues/83) | Song writer | **Code + dual-core CI (`song-writer-check`):** `t4s-pkg-v1` family `6` (`song-writer`) filling A Good Measure recipe fields with automatic scansion, rhyme, novelty and copying checks + byte-exact score replay; then **blind listening**. |
+| `16B` | [#42](https://github.com/pueo-labs/tokens4snes/issues/42) | Composition | **Code + dual-core CI:** bounded harmony/phrasing/return metrics and equal-loudness randomized blind-listening pack builder (`reveal.tsv`) comparing rule, authored and learned renditions via `sdsp.rs`; then **human blind listening**. |
+| `16B` | [#200](https://github.com/pueo-labs/tokens4snes/issues/200) | Notebook choice | **Code + dual-core CI:** expose one real learned lyric-fix candidate choice on A Good Measure's Read-it-back page, driving Matt's animation on runtime steps (`#97`), with clean B-cancel/timeout fallback to the rule writer. |
+| `16B` | [#169](https://github.com/pueo-labs/tokens4snes/issues/169) | Singing Telegram | **Code + dual-core CI (`telegram-check`):** playable cartridge (`examples/singing_telegram/telegram.s`) where 65816 writes a 4-line verse while SPC700 vamps, then sings syllable-aligned melody via Option A formant voice with clean B-cancel and replay. |
+| `16B` | [#198](https://github.com/pueo-labs/tokens4snes/issues/198) | Battery favorites | **Code + dual-core CI (opt-in `--favorites` edition):** 2 battery SRAM favorite slots (`T4S Slot v1`), double-press overwrite confirm, torn-write recovery, `saves export` round-trip while keeping default ROM strictly volatile pending `#171`. |
 
 ## Wave 17. Decisions, learning and tools
 
-Start the host task runner in Wave 13 alongside the sealed sets. Use the direct rule path as the first working agent. Make a single proposed action auditable before attempting chains. For every new model, replay a case where the proposal changes what the player sees.
+Start with deterministic task states, direct tool effects and strong rule baselines. Every learned decision or tool proposal must beat or tie its authored control on matched traces with zero unconfirmed persistent writes.
 
-| Issue | Area | Next evidence |
-| --- | --- | --- |
-| [#78](https://github.com/pueo-labs/tokens4snes/issues/78) | Game decisions | Evaluate the existing volunteer challenger against matched strong policies. Report legality, predictability, counterplay and blind choices. |
-| [#151](https://github.com/pueo-labs/tokens4snes/issues/151) | On-console learners | Build a Rust twin, test forgetting, overflow, recovery and SRAM limits, and compare learning with fixed policies before committing to a circuit. |
-| [#159](https://github.com/pueo-labs/tokens4snes/issues/159) | Jackdaw | Teach a preference with praise, reverse it, then erase it. Check that a new player cannot inherit the old learner after reset by request. |
-| [#160](https://github.com/pueo-labs/tokens4snes/issues/160) | Riposte | Use repeated patterns and a mid-bout reversal to test adaptation and exploitable counters. Preserve fair tells and a fixed opponent. |
-| [#14](https://github.com/pueo-labs/tokens4snes/issues/14) | Agent Studio | Show a constrained tool trace, linked kernel receipt and worst-case scanline work. Validate every displayed value against replay. |
-| [#27](https://github.com/pueo-labs/tokens4snes/issues/27) | Tool selection | Score first-token, phrase and abstaining variants on the same ambiguous orders. Report coverage and incorrect confident calls. |
-| [#139](https://github.com/pueo-labs/tokens4snes/issues/139) | Turn machine | Define initial state, typed transition and expected final state in Rust before encoding text. Freeze independent tasks and run direct and rules-only baselines. |
-| [#140](https://github.com/pueo-labs/tokens4snes/issues/140) | Wire codec | Round-trip one speaker, a slot, calculator arguments and a result. Reject truncated, ambiguous and out-of-range messages. Finalize vocabulary with the tokenizer. |
-| [#141](https://github.com/pueo-labs/tokens4snes/issues/141) | Tool catalog | Define bounded effects and errors. Replay a pure calculation then a confirmed note, including cancellation, duplicate submission and refusal. |
-| [#138](https://github.com/pueo-labs/tokens4snes/issues/138) | Tool data | Generate valid traces by executing those references. Label impossible requests, missing arguments and rejected effects. Separate train and test templates. |
-| [#144](https://github.com/pueo-labs/tokens4snes/issues/144) | Policy margin | Calibrate abstention and compare to strict rules with identical tools. Score selected action, arguments and final state separately. |
-| [#146](https://github.com/pueo-labs/tokens4snes/issues/146) | Fact cards | Build a small rights-tracked offline index for Quiz. Measure exact answer support, ambiguous keys, missing facts and coverage per byte before scaling for Chat. |
-| [#162](https://github.com/pueo-labs/tokens4snes/issues/162) | Lantern Quiz | Use the shared fact cards to referee answers without stalling. Test equivalent responses, ambiguity, challenge and rematch before party inputs. |
-| [#170](https://github.com/pueo-labs/tokens4snes/issues/170) | Copy Desk | After Quiz verifies the card contract, mix supported and plausible false copy. Measure corrections, missed errors and whether the explanation teaches. |
+| PR slice | Issue | Area | Concrete deliverable and verification gate |
+| --- | --- | --- | --- |
+| `17A` | [#78](https://github.com/pueo-labs/tokens4snes/issues/78) | Game decisions | **Code + dual-core CI (`decisions-check`):** unified decision benchmark comparing learned challengers against authored/model-off policies across Vanishing Act, Comet Dispatch and TURTLE (legality, predictability, counterplay). |
+| `17A` | [#151](https://github.com/pueo-labs/tokens4snes/issues/151) | On-console learners | **Code + dual-core CI (`learners-check`):** multiplication-free logic-gate / Tsetlin learner in 65816 + bit-exact Rust twin verifying online updates, forgetting, overflow, SRAM bounds and training parity. |
+| `17A` | [#159](https://github.com/pueo-labs/tokens4snes/issues/159) | Jackdaw | **Code + dual-core CI (`jackdaw-check`):** playable praise-taught bird (`examples/jackdaw/`) with readable SRAM learner, preference reversal, and verified clean-slate reset so a new player inherits nothing. |
+| `17A` | [#160](https://github.com/pueo-labs/tokens4snes/issues/160) | Riposte | **Code + dual-core CI (`riposte-check`):** playable fencing salle (`examples/riposte/`) with fair tells, fixed-policy rival and adaptive rival tested on repeated patterns and mid-bout reversals. |
+| `17B` | [#139](https://github.com/pueo-labs/tokens4snes/issues/139) | Turn machine | **Code + CI:** typed Rust turn machine (`initial state -> action -> final state`), frozen independent task benchmark, and direct + rules-only baseline scores. |
+| `17B` | [#140](https://github.com/pueo-labs/tokens4snes/issues/140) | Wire codec v2 | **Code + dual-core CI:** speaker, tool, slot and mode codec round-tripping calculator/note frames and rejecting truncated, ambiguous or out-of-range frames; aligns with `#136`. |
+| `17B` | [#141](https://github.com/pueo-labs/tokens4snes/issues/141) | Tool catalog | **Code + dual-core CI:** closed tool catalog with effect classes (`Pure`, `Session`, `ConfirmPersist`), Rust references, 65816 kernels, cancel, duplicate-submit and refusal tests. |
+| `17B` | [#138](https://github.com/pueo-labs/tokens4snes/issues/138) | Tool data | **Code + CI:** execution-first verified trace generator producing train/test template-disjoint traces including impossible requests, missing arguments and rejected effects. |
+| `17B` | [#144](https://github.com/pueo-labs/tokens4snes/issues/144) | Policy margin | **Code + dual-core CI:** calibrated first-token action margin with abstention vs strict rules scoring action, arguments and resulting state separately. |
+| `17B` | [#27](https://github.com/pueo-labs/tokens4snes/issues/27) | Tool selection | **Code + dual-core CI:** first-token vs full-phrase tie-break vs abstaining selector on ambiguous orders reporting coverage and wrong confident calls. |
+| `17B` | [#14](https://github.com/pueo-labs/tokens4snes/issues/14) | Agent Studio | **Code + dual-core CI:** scanline-accurate studio ROM showing constrained tool trace, linked Wave 1 kernel receipt and verified worst-case scanline work. |
+| `17C` | [#146](https://github.com/pueo-labs/tokens4snes/issues/146) | Fact cards | **Code + dual-core CI (`fact-cards-check`):** rights-tracked offline fact-card builder, impact-ordered ROM index, exact fact guard and abstention metrics (coverage/byte, ambiguity, missing facts). |
+| `17C` | [#162](https://github.com/pueo-labs/tokens4snes/issues/162) | Lantern Quiz | **Code + dual-core CI (`quiz-check`):** playable quiz cartridge (`examples/lantern_quiz/`) refereed by shared ROM fact cards with zero-stall pacing, equivalent-answer handling, challenge and rematch. |
+| `17C` | [#170](https://github.com/pueo-labs/tokens4snes/issues/170) | Copy Desk | **Code + dual-core CI (`copydesk-check`):** playable fact-checking desk (`examples/copy_desk/`) mixing supported and plausible false copy against shared fact cards, scoring catches, misses and explanations. |
 
 ## Wave 18. Make the assistant reliable before making it larger
 
-Use [the current cast](models/chat-cast.md) for tool and conversation tests now. The topic classifier, authored lines, direct tools, free writer and future routed assistant have different responsibilities. Keep separate scores. A solved calculation says nothing about free-form answer quality.
+Keep separate scores for topic classification, direct tools, memo/anchors, free-form writing and routed assistants. A solved calculation never substitutes for free-form grounding.
 
-| Issue | Area | Next evidence |
-| --- | --- | --- |
-| [#205](https://github.com/pueo-labs/tokens4snes/issues/205) | T4S Chat | Give one contact two threads, independent history and scrollback. Recover a cancelled draft, check exact note effects, unseen phrasing and unsupported answers. |
-| [#157](https://github.com/pueo-labs/tokens4snes/issues/157) | Assistant cart | First complete a stock-board Rune thread with a verified tool proposal, cancellation and recovery. Then compare Fast, Quality and Overnight on matched tasks at both board sizes. |
-| [#148](https://github.com/pueo-labs/tokens4snes/issues/148) | Quill | Run typing simulation before integration. Measure presses, errors and corrections on held-out text with a simple predictor first. |
-| [#147](https://github.com/pueo-labs/tokens4snes/issues/147) | Typing overlap | Verify anchors and memo hits against live output. Compare speculation and reranking after Quill has an independent baseline. Reject stale prefixes after edits. |
-| [#142](https://github.com/pueo-labs/tokens4snes/issues/142) | Assistant training | Use the failed voice and grounding runs as controls. Test one repair at a time with reply-only loss, retained conversation quality and false accepts. |
-| [#143](https://github.com/pueo-labs/tokens4snes/issues/143) | Post-training | Only after supervised gains, compare rejection sampling then preference training. Reject regressions in grounding, calibration or task completion. |
-| [#24](https://github.com/pueo-labs/tokens4snes/issues/24) | Host scoring | Pin the same held-out bytes and contexts. Run the historical 300-story and sampler comparison as a diagnostic alongside task-specific evaluations. |
-| [#18](https://github.com/pueo-labs/tokens4snes/issues/18) | Long context | Complete 256-position stress, repetition and prefix tests with integer cache receipts, interrupted turns and save restoration. |
-| [#25](https://github.com/pueo-labs/tokens4snes/issues/25) | ROM prefixes | Compare DMA-restored K/V to a fresh prefill at every supported boundary. Charge ROM, WRAM and load costs. |
-| [#26](https://github.com/pueo-labs/tokens4snes/issues/26) | Context policy | Compare rolling context, retained anchors and state cards against full history. Save token IDs and prove equivalent continuation where guaranteed. |
-| [#1](https://github.com/pueo-labs/tokens4snes/issues/1) | Terminal | Keep the live 256-position diagnostic usable. Verify scrolling, cache display, stop, restart and long transcript against token receipts. |
-| [#6](https://github.com/pueo-labs/tokens4snes/issues/6) | Midnight Desk | Recall an earlier in-character fact after several edits and a cold reboot. Preserve contact isolation and document intentional forgetting. |
-| [#76](https://github.com/pueo-labs/tokens4snes/issues/76) | Dialogue model | Beat the text control on paired facts and domain tasks. Pack a legal build and replay a full optional scene against the Rust integer reference. |
-| [#145](https://github.com/pueo-labs/tokens4snes/issues/145) | Recurrent runtime | Check anchor restoration, snapshots, cancellation, long histories and interrupted writes. Resume deterministically with bounded work loss. |
-| [#149](https://github.com/pueo-labs/tokens4snes/issues/149) | Routed flagship | Freeze only after packing, routing, runtime and board measurements. Measure stored versus active weights, useful turns and sealed tasks on both builds. |
-| [#150](https://github.com/pueo-labs/tokens4snes/issues/150) | Dense writer | Compare the same long letters with the routed model at equal board budgets. Require sustained coherence, visible progress and deterministic resume. |
-| [#158](https://github.com/pueo-labs/tokens4snes/issues/158) | Morning Ferry | Start the power-cut trial with the current kernels. Interrupt a 120-token letter, reopen it and verify continuity before integrating the winning writer. |
-| [#90](https://github.com/pueo-labs/tokens4snes/issues/90) | Elite comparison | Keep optional. Promote only if a stronger measured result justifies the additional waiting and storage against the best existing tier. |
-| [#163](https://github.com/pueo-labs/tokens4snes/issues/163) | Night School | Combine verified words and speech. Check retention, mistaken answers, reset and learner deletion by session before considering real dates. |
-| [#164](https://github.com/pueo-labs/tokens4snes/issues/164) | Fair Copy | Use Quill and verified saves on a pad-only edit, accept, undo and export task. Count recovered errors and unwanted completions. |
-| [#166](https://github.com/pueo-labs/tokens4snes/issues/166) | Night Line | Let two callers react differently to a shared event. Verify remembered facts, speaker separation and interruptible voice in a return call. |
-| [#167](https://github.com/pueo-labs/tokens4snes/issues/167) | Sealed Storybook | Check each memoized continuation against its live source. Replay a changed choice and verify correct invalidation and saved branches. |
+| PR slice | Issue | Area | Concrete deliverable and verification gate |
+| --- | --- | --- | --- |
+| `18A` | [#148](https://github.com/pueo-labs/tokens4snes/issues/148) | Quill keyboard | **Code + dual-core CI (`quill-check`):** `typing-sim` benchmark + 65816 predictive pad keyboard with next-word chips measuring presses, errors and corrections vs plain pad on held-out text. |
+| `18A` | [#147](https://github.com/pueo-labs/tokens4snes/issues/147) | Typing overlap | **Code + dual-core CI:** anchor/memo verification against live integer output, stale-prefix invalidation on edit, and speculative vs non-speculative latency comparison. |
+| `18A` | [#205](https://github.com/pueo-labs/tokens4snes/issues/205) | T4S Chat | **Code + dual-core CI:** two independent threads for Rune, scrollback, draft cancel/recover, confirmed note effects, unseen phrasing and explicit refusal of unsupported requests. |
+| `18A` | [#157](https://github.com/pueo-labs/tokens4snes/issues/157) | Harbor Almanac | **Code + dual-core CI (`almanac-check`):** assistant cartridge (`examples/harbor_almanac/`) with stock-board Rune thread, verified tool proposals, fact cards, cancel/recover, and 4 MiB / 6 MiB tier hooks (Fast/Quality/Overnight). |
+| `18B` | [#18](https://github.com/pueo-labs/tokens4snes/issues/18) | Long context | **Code + dual-core CI:** full 256-position stress, on-cart DRY repetition guard, interrupted turns and SRAM prefix cache restoration with exact integer cache receipts. |
+| `18B` | [#25](https://github.com/pueo-labs/tokens4snes/issues/25) | ROM prefixes | **Code + dual-core CI:** DMA-restored ROM K/V prefixes compared byte for byte to fresh prefill across supported boundaries with ROM, WRAM and load cycle accounting. |
+| `18B` | [#26](https://github.com/pueo-labs/tokens4snes/issues/26) | Context policy | **Code + dual-core CI:** sink-plus-window eviction, retained anchors and state cards compared to full history; save token IDs and prove exact continuation where guaranteed. |
+| `18B` | [#24](https://github.com/pueo-labs/tokens4snes/issues/24) | Host scoring | **Code + CI:** pinned held-out bits-per-byte suite, context sweep, sampler bake-off and historical 300-story diagnostic for both modes. |
+| `18B` | [#1](https://github.com/pueo-labs/tokens4snes/issues/1) | Story terminal | **Code + dual-core CI:** live 256-position instrument verification covering scrolling, 5-layer cache page, B-stop, restart, long transcript receipts and optional 64 KiB SRAM 512-position lane. |
+| `18B` | [#6](https://github.com/pueo-labs/tokens4snes/issues/6) | Midnight Desk | **Code + dual-core CI:** full-session 256-position memory recall across edits and cold SRAM reboot with strict contact isolation and documented intentional forgetting. |
+| `18C` | [#142](https://github.com/pueo-labs/tokens4snes/issues/142) | Assistant SFT | **Code + trainer CI + 4090 runs:** reply-only loss, late-pretraining format mix, known-fact filter and faithfulness repairs measured against failed voice/grounding controls. |
+| `18C` | [#143](https://github.com/pueo-labs/tokens4snes/issues/143) | Post-training | **Code + trainer CI + 4090 runs:** rejection sampling, then KTO/ORPO, then GRPO with grounding/calibration regression gates. |
+| `18C` | [#145](https://github.com/pueo-labs/tokens4snes/issues/145) | Recurrent runtime | **Code + dual-core CI (`recurrent-rt-check`):** 65816 recurrent-state runtime with ROM anchors, snapshot ring, two-copy SRAM journal and deterministic power-off resume with bounded work loss. |
+| `18C` | [#76](https://github.com/pueo-labs/tokens4snes/issues/76) | Harbor-2 chat | **Code + dual-core CI + 4090 run:** dialogue model pack + full optional scene replay against Rust integer reference beating `stories260K` on paired facts. |
+| `18C` | [#149](https://github.com/pueo-labs/tokens4snes/issues/149) | Routed flagship | **Code + dual-core CI + 4090 run:** 6 MiB ExHiROM routed-expert flagship + 4 MiB HiROM sibling packing, active-vs-stored budget, and sealed agent benchmark after `#131`/`#133`/`#171`. |
+| `18C` | [#150](https://github.com/pueo-labs/tokens4snes/issues/150) | Dense writer | **Code + dual-core CI + 4090 run:** dense overnight writer pack compared to routed flagship on identical long letters at matched board budgets with deterministic resume. |
+| `18C` | [#90](https://github.com/pueo-labs/tokens4snes/issues/90) | Elite comparator | **Code + CI (optional tier):** head-to-head quality vs wait/storage gate; promote only if measured sealed gains justify extra latency. |
+| `18C` | [#158](https://github.com/pueo-labs/tokens4snes/issues/158) | Morning Ferry | **Code + dual-core CI (`ferry-powercut-check`):** playable pen-pal cartridge with power-cut trial mid-120-token letter, battery journal recovery and verified continuation continuity. |
+| `18D` | [#163](https://github.com/pueo-labs/tokens4snes/issues/163) | Night School | **Code + dual-core CI (`nightschool-check`):** playable tutor combining verified words and Option A speech with retention tracking, mistake handling, session reset and learner deletion. |
+| `18D` | [#164](https://github.com/pueo-labs/tokens4snes/issues/164) | Fair Copy | **Code + dual-core CI (`faircopy-check`):** playable pad-only writing desk combining Quill chips, margin notes, undo, `T4S Slot v1` saves and PC export. |
+| `18D` | [#166](https://github.com/pueo-labs/tokens4snes/issues/166) | Night Line | **Code + dual-core CI (`nightline-check`):** playable telephone drama where two callers react differently to a shared event with remembered facts, speaker isolation and interruptible voice. |
+| `18D` | [#167](https://github.com/pueo-labs/tokens4snes/issues/167) | Sealed Storybook | **Code + dual-core CI (`storybook-check`):** playable memoized tale cartridge checking every memoized continuation against its live integer source, invalidating cleanly on changed choices and saving branches. |
 
 ## Wave 19. Finish the games and let others build them
 
-Start the reusable route in Wave 12. Each game needs a reason to continue after the verified opening, a comprehensible failure and a satisfying way back. Audit the full catalog, including titles without an open implementation ticket, before calling this wave done.
+Every game needs a reason to continue after the verified opening, a readable failure state and a clean way back. Audit the full catalog before closing this wave.
 
-| Issue | Area | Next evidence |
-| --- | --- | --- |
-| [#15](https://github.com/pueo-labs/tokens4snes/issues/15) | Kit | Keep the accepted lifecycle and relocatable direct page intact. Exercise a DMA-safe extension with real cancellation, restore and a second consumer. |
-| [#3](https://github.com/pueo-labs/tokens4snes/issues/3) | Notice Board | Edit the template, replay all evidence and ending combinations and prove changes survive regeneration and reload. |
-| [#20](https://github.com/pueo-labs/tokens4snes/issues/20) | Game maker | Generate a second genre from an edited project. Verify standalone build, lineage differences, cancel and resume with no source patching. |
-| [#70](https://github.com/pueo-labs/tokens4snes/issues/70) | Route finder | First discover a route in an original title from public screen observations. Reproduce it from a cold boot and held-out edit before generalizing. |
-| [#97](https://github.com/pueo-labs/tokens4snes/issues/97) | Wait companion | Expose verified model steps, compare worst NMI cost and input response with the companion off, and keep IDs identical. |
-| [#2](https://github.com/pueo-labs/tokens4snes/issues/2) | Midnight Signal | Keep clues and both endings sound through longer live lines, old log redisplay and a second visit in each language. |
-| [#4](https://github.com/pueo-labs/tokens4snes/issues/4) | Museum | Link an inspected detail to a later case decision. Check rotation while computation yields, evidence integrity and battery recovery. |
-| [#9](https://github.com/pueo-labs/tokens4snes/issues/9) | Intermission Club | Carry a set list across visits, give the crowd a readable response and blind-test the later tag against an authored control. |
-| [#10](https://github.com/pueo-labs/tokens4snes/issues/10) | Low Water | Give a tide choice a later consequence. Test seasonal ledger recovery and rumors that respect the player's actual history. |
-| [#11](https://github.com/pueo-labs/tokens4snes/issues/11) | Nowhere AM | Change an edition in response to a previous call. Test the bed during inference, listener log recovery and recognition after returning. |
-| [#69](https://github.com/pueo-labs/tokens4snes/issues/69) | Idea Machine | Define the pitch record and export one useful idea into a buildable maker project before training a pitch writer. |
-| [#79](https://github.com/pueo-labs/tokens4snes/issues/79) | Pitch model | Compare playable, distinct and feasible plans against templates. Reject pitches that fail validation or produce an unbuildable project. |
-| [#165](https://github.com/pueo-labs/tokens4snes/issues/165) | Bindery | Combine verified keyboard, planner and saves. Create, branch, reopen and export a short sound novel within a measured SRAM budget. |
+| PR slice | Issue | Area | Concrete deliverable and verification gate |
+| --- | --- | --- | --- |
+| `19A` | [#15](https://github.com/pueo-labs/tokens4snes/issues/15) | 65816 kit | **Code + dual-core CI:** keep relocatable direct-page lifecycle intact; exercise a DMA-safe extension with real cancellation, restore and second consumer. |
+| `19A` | [#3](https://github.com/pueo-labs/tokens4snes/issues/3) | Notice Board | **Code + dual-core CI:** edit template, replay all evidence/ending combinations and prove edits survive regeneration and SRAM reload. |
+| `19A` | [#20](https://github.com/pueo-labs/tokens4snes/issues/20) | SNES game maker | **Code + dual-core CI:** generate a second genre from an edited project and NES-to-SNES lineage plan; verify standalone build, cancel and resume with zero source patching; then **second-author usability trial**. |
+| `19A` | [#97](https://github.com/pueo-labs/tokens4snes/issues/97) | Wait companion | **Code + dual-core CI:** expose verified model-step hooks in the kit, compare worst NMI cost and input response with companion off vs on, and prove identical token IDs. |
+| `19B` | [#2](https://github.com/pueo-labs/tokens4snes/issues/2) | Midnight Signal | **Code + dual-core CI:** verify clues, both EN/JA endings, longer live lines, SRAM logbook redisplay from token IDs and a second visit in each language. |
+| `19B` | [#4](https://github.com/pueo-labs/tokens4snes/issues/4) | Super Museum | **Code + dual-core CI:** link an inspected Mode-7 turntable detail to a later case decision, verify yielding rotation, evidence integrity and SRAM case-file recovery. |
+| `19B` | [#9](https://github.com/pueo-labs/tokens4snes/issues/9) | Intermission Club | **Code + dual-core CI:** carry a set list across SRAM visits, verify readable crowd sprite response; then **blind-test later tags** against authored controls. |
+| `19B` | [#10](https://github.com/pueo-labs/tokens4snes/issues/10) | Super Low Water | **Code + dual-core CI:** give a tide choice a later consequence, verify seasonal SRAM ledger recovery and history-aware rumors. |
+| `19B` | [#11](https://github.com/pueo-labs/tokens4snes/issues/11) | Super Nowhere AM | **Code + dual-core CI:** change an edition from a prior call, verify SPC700 music bed during inference, listener log SRAM recovery and return recognition. |
+| `19B` | [#222](https://github.com/pueo-labs/tokens4snes/issues/222) | The Bell Below | **Code + dual-core CI (`bell-below-check`):** playable layered-town mystery (`examples/bell_below/`) with pad keyboard + verb/object strip, shoulder focus switching, SPC700 return-visit bell motif, bounded 65816 witness juxtaposition with authored fallback, and visible-screen/pad agent harness. |
+| `19C` | [#70](https://github.com/pueo-labs/tokens4snes/issues/70) | Route finder | **Code + dual-core CI:** agentic host toolset discovering a playable route in an original title strictly from public screen observations, replaying from cold boot and a held-out edit. |
+| `19C` | [#69](https://github.com/pueo-labs/tokens4snes/issues/69) | Idea Machine | **Code + dual-core CI (`idea-machine-check`):** define the `IdeaPitch` record (`T4S Slot v1` type 4) and export a console-generated pitch directly into a buildable `#20` maker project. |
+| `19C` | [#79](https://github.com/pueo-labs/tokens4snes/issues/79) | Pitch model | **Code + dual-core CI:** compact pitch writer scored on playable, distinct and feasible plans vs templates, rejecting pitches that fail validation or fail to build. |
+| `19C` | [#165](https://github.com/pueo-labs/tokens4snes/issues/165) | Bindery | **Code + dual-core CI (`bindery-check`):** playable sound-novel maker combining Quill keyboard, picture planner, Option A cues and `T4S Slot v1` saves to create, branch, reopen and export within measured SRAM. |
 
 ## Wave 20. Qualify and release
 
-Begin audit checks and provenance with the first fixture. Put owner decisions in the decision log as they are made. Keep physical hardware and optional experiments on their own evidence paths.
+Keep audit checks, rights provenance, owner decisions and physical console verification on clear, independent tracks.
 
-| Issue | Area | Next evidence |
-| --- | --- | --- |
-| [#16](https://github.com/pueo-labs/tokens4snes/issues/16) | Preflight | Extend the existing header and multiplier checks to dynamic hazards, real far-bank accesses and SRAM aliasing. Plant each failure. |
-| [#17](https://github.com/pueo-labs/tokens4snes/issues/17) | Native auditor | Cross-check remaining instruction, mapping and timing cases used by live kernels against independent cores. Publish scope and disagreements. |
-| [#68](https://github.com/pueo-labs/tokens4snes/issues/68) | Qualification | Run one bilingual route under each regional timing first. Record physical board, console, controller, video, IDs and CRC for every advertised profile. |
-| [#49](https://github.com/pueo-labs/tokens4snes/issues/49) | Rights | Inventory assets, code, data, checkpoints and redistribution evidence by digest. Keep source releases separate from any binary decision. |
-| [#153](https://github.com/pueo-labs/tokens4snes/issues/153) | Publication | Require model cards, licenses, held-out scores, controls, reproduction, board receipts and release review for every promoted model. Hugging Face comes last. |
-| [#171](https://github.com/pueo-labs/tokens4snes/issues/171) | Decisions | Record explicit choices on source eligibility, memory, peripherals, forgetting and edition changes before dependent work. Silence leaves those decisions open. |
-| [#154](https://github.com/pueo-labs/tokens4snes/issues/154) | Rented compute | Parked. Keep the local path reproducible. No rental, external job or spend without a separate explicit decision. |
+| PR slice | Issue | Area | Concrete deliverable and verification gate |
+| --- | --- | --- | --- |
+| `20A` | [#16](https://github.com/pueo-labs/tokens4snes/issues/16) | SNES preflight | **Code + CI:** extend header and multiplier checks to dynamic hazards, real far-bank accesses (`$40-$7D`/`$C0-$FF`) and SRAM aliasing, each with a planted failure test. |
+| `20A` | [#17](https://github.com/pueo-labs/tokens4snes/issues/17) | Native auditor | **Code + dual-core CI:** cross-check remaining 65816 instructions, memory mappings and timing cases used by live kernels against Snes9x and Mesen-S; publish scope and any disagreements. |
+| `20B` | [#49](https://github.com/pueo-labs/tokens4snes/issues/49) | Rights gate | **Code + CI (`rights-check`):** digest-verified inventory of every asset, source file, dataset, table and checkpoint; keep source releases strictly separate from any binary decision. |
+| `20B` | [#153](https://github.com/pueo-labs/tokens4snes/issues/153) | Publication | **Code + CI (`publish-dryrun`):** model cards, licenses, held-out scores, controls, reproduction commands, board receipts and dry-run bundle validator; Hugging Face upload comes last after `#171`. |
+| `Gate` | [#68](https://github.com/pueo-labs/tokens4snes/issues/68) | Hardware & regions | **Physical SNES hardware gate (pause for console run):** run bilingual routes under NTSC-J, NTSC-U and PAL 50 Hz; record board, console, controller, video, token IDs and CRC for every profile. |
+| `Gate` | [#171](https://github.com/pueo-labs/tokens4snes/issues/171) | Owner decisions | **Owner decision gate (pause before flipping defaults):** record explicit choices on publishing host, share-alike eligibility, 4-vs-5 ternary packing, peripherals, Quick Draw, and edition defaults. |
+| `Gate` | [#154](https://github.com/pueo-labs/tokens4snes/issues/154) | Rented compute | **Parked owner-spend gate:** keep local 4090 path reproducible; zero rental, external job or spend without explicit approval. |
 
 ## Dependencies that can otherwise stall work
 
@@ -219,6 +218,6 @@ Begin audit checks and provenance with the first fixture. Put owner decisions in
 | Deterministic task states and direct tool effects | Round-trip one action through the codec, then generate traces from execution | Learned multi-step tool chains and claims of general competence |
 | Pad simulation and integer memo verification | Compare the predictor with and without speculative reranking | Background compute on every edit |
 | Authored composer, checked quiz index, ordinary controller | Bring in the tested planner, expanded card catalog and speech separately | Party peripherals, optional boards and extra languages |
-| Volatile songbook and a separate persistent picture recipe | Trial a selected favorite only if the edition decision changes | Any default change to song persistence |
+| Volatile songbook and a separate persistent picture recipe | Trial a selected favorite only as an explicit opt-in edition | Any default change to song persistence |
 
-For new work, give each issue a primary wave and one falsifiable next check. Refresh this snapshot after a wave or material decision. Keep closed experiments and negative results linked from the [model index](models/README.md) and [verification notes](verification.md).
+For new work, give each issue a primary wave, a PR slice and one falsifiable next check. Refresh this snapshot after each wave or material decision. Keep closed experiments and negative results linked from the [model index](models/README.md) and [verification notes](verification.md).
