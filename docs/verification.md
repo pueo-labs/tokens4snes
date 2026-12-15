@@ -479,7 +479,7 @@ The terminal gallery ROM uses the source-only fixture to reproduce [the editor](
 | [voice-workshop](screens/voice-workshop.png) | Snes9x | `f7675787956e9c4f0865eaba1655ec38c3f4e07ea5ff17c2e1146c29917f2de7` |
 | [postcard-harbor](screens/postcard-harbor.png) | Snes9x | `06737087023a992be8d8c059e18f29c6e158b140ae079e2153d7a8d62fa9dbb9` |
 | [picture-pair](screens/picture-pair.png) | Snes9x | `698999285577e64b97dae30703bb86f7e2d4422bdb59a8dee059fa916e42c329` |
-| [vanishing-act](screens/vanishing-act.png) | Snes9x | `70decf20b21471e21c87d545a80e8c39f03cd647566f6611f73794a20bec2c4d` |
+| [vanishing-act](screens/vanishing-act.png) | Snes9x | `1050716cf5dcd01910ca7e7ed9df64d1149a7033d2b140a2ccc3f49c1a8aab8c` |
 | [intermission-matinee](screens/intermission-matinee.png) | Snes9x | `7e095c6ada518db3a6d98028d94a7bccf0f55b16fb957dfa2ba787200174935d` |
 | [turtle-dive](screens/turtle-dive.png) | Snes9x | `585fe8073c59fd9415c20719a393e1dabd83008768c97812df5a5fb6e7eae674` |
 | [comet-dispatch](screens/comet-dispatch.png) | Snes9x | `234b1aee86473196b59f34e3a1dbc5f1b759feb47a55c4c52b8aeaec9a107050` |

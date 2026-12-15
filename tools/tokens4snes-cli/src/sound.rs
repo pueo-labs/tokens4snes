@@ -6,6 +6,29 @@ pub(crate) fn assemble(text: &str) -> Result<Vec<u8>, String> {
     crate::spc700::assemble_at(text).map(|(_, code)| code)
 }
 
+pub(crate) fn install_stage(repo: &Path, rom: &mut [u8]) -> Result<(), String> {
+    let raw = crate::sfc::read_capped(&repo.join("src/audio/stage.spcasm"), 16384)?;
+    let driver = assemble(std::str::from_utf8(&raw).map_err(|e| e.to_string())?)?;
+    if driver.len() > 256 {
+        return Err(format!(
+            "stage driver is {} bytes and overlaps the directory at $0300",
+            driver.len()
+        ));
+    }
+    let at = rom
+        .windows(MARKER.len())
+        .position(|w| w == MARKER)
+        .ok_or("missing sound image")?
+        + MARKER.len();
+    let apu = rom.get_mut(at..at + 281).ok_or("truncated sound image")?;
+    apu[..256].fill(0);
+    apu[..driver.len()].copy_from_slice(&driver);
+    apu[256..260].copy_from_slice(&[0x10, 0x03, 0x10, 0x03]);
+    // Crisp, gentle bell-like looping waveform (16 signed 4-bit samples).
+    apu[272..281].copy_from_slice(&[0xa3, 0x02, 0x57, 0x64, 0x31, 0x0f, 0xda, 0x9b, 0xce]);
+    Ok(())
+}
+
 const MARKER: &[u8] = b"TOKENS4SNES-AUDIO\0";
 pub(crate) fn install(repo: &Path, rom: &mut [u8]) -> Result<(), String> {
     let raw = crate::sfc::read_capped(&repo.join("src/audio/station.spcasm"), 16384)?;
@@ -271,6 +294,7 @@ mod tests {
     fn every_driver_silences_power_on_echo_before_keying() {
         for (name, src) in [
             ("station", include_str!("../../../src/audio/station.spcasm")),
+            ("stage", include_str!("../../../src/audio/stage.spcasm")),
             ("club", include_str!("../../../src/audio/club.spcasm")),
             ("measure", include_str!("../../../src/audio/measure.spcasm")),
             ("voice_init", include_str!("../../../src/audio/voice_init.spcasm")),
