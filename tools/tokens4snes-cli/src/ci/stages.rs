@@ -84,6 +84,13 @@ pub(super) fn run_host(repo: &Path, args: &[String]) -> Result<String, String> {
         start.elapsed().as_secs_f64()
     ));
 
+    let start = Instant::now();
+    run_cli(&exe, repo, None, &["decisions-check".into()])?;
+    lines.push(format!(
+        "  [{:6.2}s] decisions-check (abstract MDP exploit, Station BoT router, counterfactual audit)",
+        start.elapsed().as_secs_f64()
+    ));
+
     let header = format!(
         "ci host: {} checks passed in {:.2}s",
         lines.len(),
@@ -674,6 +681,30 @@ fn build_snes9x_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec
     ));
 
     tasks.push(cli_task(
+        "learners-check",
+        64,
+        exe,
+        repo,
+        vec!["learners-check".into(), "--core".into(), core_s.clone()],
+    ));
+
+    tasks.push(cli_task(
+        "jackdaw-check",
+        66,
+        exe,
+        repo,
+        vec!["jackdaw-check".into(), "--core".into(), core_s.clone()],
+    ));
+
+    tasks.push(cli_task(
+        "riposte-check",
+        66,
+        exe,
+        repo,
+        vec!["riposte-check".into(), "--core".into(), core_s.clone()],
+    ));
+
+    tasks.push(cli_task(
         "picture-codebook-shape-palettes",
         50,
         exe,
@@ -918,6 +949,9 @@ fn build_mesen_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec<
         ("woodshed-check", 66, &["woodshed-check"]),
         ("song-writer-check", 64, &["song-writer-check"]),
         ("telegram-check", 64, &["telegram-check"]),
+        ("learners-check", 64, &["learners-check"]),
+        ("jackdaw-check", 66, &["jackdaw-check"]),
+        ("riposte-check", 66, &["riposte-check"]),
     ];
 
     for &(label, weight, base) in mesen_simple {
@@ -1300,10 +1334,10 @@ mod tests {
         let repo = Path::new(".");
         let core = Path::new("core.so");
         let snes9x = build_snes9x_tasks(exe, repo, core, "0123");
-        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 25 audio/picture/controls/boot/budget/playtest/board/recurrent/pkg/paired-kv/planner/critic/shape/save-slots/picture-pad/parlor/sdsp/speech-fe/signal-voice/speech-ja/woodshed/song-writer/telegram
-        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 25);
+        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 28 audio/picture/controls/boot/budget/playtest/board/recurrent/pkg/paired-kv/planner/critic/shape/save-slots/picture-pad/parlor/sdsp/speech-fe/signal-voice/speech-ja/woodshed/song-writer/telegram/learners/jackdaw/riposte
+        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 28);
         let mesen = build_mesen_tasks(exe, repo, core, "0123");
-        // mesen-s-check + stage-trial + lifecycle + 55 simple + playtest + voice-compose + self-test + maker
-        assert_eq!(mesen.len(), 62);
+        // mesen-s-check + stage-trial + lifecycle + 58 simple + playtest + voice-compose + self-test + maker
+        assert_eq!(mesen.len(), 65);
     }
 }
