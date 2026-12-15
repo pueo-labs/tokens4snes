@@ -106,9 +106,9 @@ Images 08 and 09. Three exhibits came from the quay. Find the one that matches t
 
 Images 10 and 11. Guide three comets home on a Mode 7 orbital chart.
 
-**Controls:** hold Y to magnify the lanes. The heading, status and legend rows stay full size. A launches. In flight, Up and Down move the beacon one lane, and A redirects while the comet is amber. On the results card A starts a new shift and the legend reads A RETRY and HOLD Y TO SURVEY. Live: X tunes the radio and B stops it. The listening card keeps the title and the number saved on screen.
+**Controls:** hold Y to magnify the lanes. The heading, status and legend rows stay full size. Select switches between the three-contact Night Watch warm-up and the three-wave Convoy Shift (two competing convoys per wave with advance forecast chevrons). A launches. In flight, Up and Down move the beacon one lane, and A redirects while the comet is amber and the ready diamond beside the beacon is lit. On the results card A starts a new shift; in Convoy Shift R immediately retries the same frozen patterns. Live: X tunes the radio and B stops it. The listening card keeps the title and the number saved on screen.
 
-**Try this:** redirect too early, then on time. Put one comet on the wrong lane. Fly a perfect shift and a shift with misses, and on the live edition press X after each.
+**Try this:** redirect too early, then on time. Put one comet on the wrong lane. Press Select for Convoy Shift, try a safe single rescue versus a risky double, watch the next-orbit lane drift after a miss, and press R to retry the same pattern immediately. Fly a perfect shift and a shift with misses, and on the live edition press X after each.
 
 **Battery** none. **Waits** about 35 to 44 s for the live radio. The amber window is about 0.4 s. Note whether it feels fair on a console.
 
