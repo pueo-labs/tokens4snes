@@ -5,6 +5,7 @@
 mod ablation;
 mod agent;
 mod boards;
+mod recurrent_bench;
 mod stats;
 mod ci;
 mod agentbench;
@@ -216,6 +217,7 @@ fn dispatch() -> Result<(), String> {
         "action-desk-check" => finish("action-desk-check",json,projection::action_desk(&repo,&args,true)),
         "controls-check" => finish("controls-check", json, projection::cancel_controls::run(&repo, &args)),
         "board-check" => finish("board-check", json, boards::check(&repo, &args)),
+        "recurrent-bench" => finish("recurrent-bench", json, recurrent_bench::check(&repo, &args)),
         "boot-check" => finish("boot-check", json, projection::boot_check::run(&repo, &args)),
         "scene-budget-check" => finish("scene-budget-check", json, projection::scene_budget::run(&repo, &args)),
         "playtest-routes" => finish("playtest-routes", json, projection::playtest_routes::run(&repo, &args)),
