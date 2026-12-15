@@ -441,6 +441,8 @@ fn check_layout(
 
 #[path = "picture_gallery.rs"]
 mod gallery;
+#[path = "picture_pad.rs"]
+pub(crate) mod pad;
 use gallery::gallery_replay;
 
 /// Macro-average over the inks actually present, so matching paper alone
