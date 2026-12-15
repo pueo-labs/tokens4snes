@@ -96,7 +96,7 @@ pub(super) enum Outcome {
 }
 
 fn addr_of(map: RomMap, pbr: u8, off: usize) -> u16 {
-    if map != RomMap::LoRom && pbr & 0x40 != 0 {
+    if map != RomMap::Lo && pbr & 0x40 != 0 {
         (off & 0xFFFF) as u16
     } else {
         0x8000 | (off & 0x7FFF) as u16
@@ -304,7 +304,7 @@ pub(super) fn check(rom: &[u8], map: RomMap, reset: u16) -> Result<Outcome, Stri
                 };
                 let here = addr_of(map, key.pbr, fall) as isize + rel;
                 let to = jump(key.pbr, (here & 0xffff) as u16);
-                let min_addr = if map != RomMap::LoRom && key.pbr & 0x40 != 0 { 0 } else { 0x8000 };
+                let min_addr = if map != RomMap::Lo && key.pbr & 0x40 != 0 { 0 } else { 0x8000 };
                 if let Some(to) = to.filter(|_| (min_addr..0x10000).contains(&here)) {
                     go(to, key.pbr, m16, x16, calls.clone(), flags.clone(), next);
                 }
@@ -344,12 +344,12 @@ mod tests {
     const DISPLAY_ON: [u8; 5] = [0xA9, 0x0F, 0x8D, 0x00, 0x21];
 
     fn proven(rom: &[u8]) -> bool {
-        matches!(check(rom, RomMap::LoRom, 0x8000), Ok(Outcome::Proven))
+        matches!(check(rom, RomMap::Lo, 0x8000), Ok(Outcome::Proven))
     }
 
     #[test]
     fn display_on_before_any_init_names_every_register_and_the_store() {
-        let err = check(&image(&DISPLAY_ON), RomMap::LoRom, 0x8000).err().unwrap();
+        let err = check(&image(&DISPLAY_ON), RomMap::Lo, 0x8000).err().unwrap();
         for (_, name) in REQUIRED {
             assert!(err.contains(name), "{err}");
         }
@@ -381,7 +381,7 @@ mod tests {
         let mut body = quiet();
         body.truncate(body.len() - 3);
         body.extend(DISPLAY_ON);
-        let err = check(&image(&body), RomMap::LoRom, 0x8000).err().unwrap();
+        let err = check(&image(&body), RomMap::Lo, 0x8000).err().unwrap();
         assert!(err.contains("SETINI") && !err.contains("TMW"), "{err}");
 
         // BEQ over the init: one path reaches the store without it.
@@ -389,7 +389,7 @@ mod tests {
         let mut body = vec![0xF0, init.len() as u8];
         body.extend(&init);
         body.extend(DISPLAY_ON);
-        assert!(check(&image(&body), RomMap::LoRom, 0x8000).is_err());
+        assert!(check(&image(&body), RomMap::Lo, 0x8000).is_err());
     }
 
     #[test]
@@ -401,7 +401,7 @@ mod tests {
         assert!(proven(&image(&body)));
         body.truncate(8);
         body.extend([0xA9, 0x0F, 0x85, 0x00]);
-        assert!(check(&image(&body), RomMap::LoRom, 0x8000).is_err());
+        assert!(check(&image(&body), RomMap::Lo, 0x8000).is_err());
     }
 
     #[test]
@@ -409,7 +409,7 @@ mod tests {
         // JML $808010; the code there turns the display on without init.
         let mut rom = image(&[0x5C, 0x10, 0x80, 0x80]);
         rom[0x10..0x15].copy_from_slice(&DISPLAY_ON);
-        let err = check(&rom, RomMap::LoRom, 0x8000).err().unwrap();
+        let err = check(&rom, RomMap::Lo, 0x8000).err().unwrap();
         assert!(err.contains("$00:8012"), "{err}");
     }
 }

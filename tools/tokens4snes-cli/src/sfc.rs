@@ -26,25 +26,25 @@ const NMI_WINDOW: usize = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RomMap {
-    LoRom,
-    HiRom,
-    ExHiRom,
+    Lo,
+    Hi,
+    ExHi,
 }
 
 impl RomMap {
     pub fn name(self) -> &'static str {
         match self {
-            Self::LoRom => "LoROM",
-            Self::HiRom => "HiROM",
-            Self::ExHiRom => "ExHiROM",
+            Self::Lo => "LoROM",
+            Self::Hi => "HiROM",
+            Self::ExHi => "ExHiROM",
         }
     }
 
     pub fn header_offset(self) -> usize {
         match self {
-            Self::LoRom => LOROM_HEADER,
-            Self::HiRom => HIROM_HEADER,
-            Self::ExHiRom => EXHIROM_HEADER,
+            Self::Lo => LOROM_HEADER,
+            Self::Hi => HIROM_HEADER,
+            Self::ExHi => EXHIROM_HEADER,
         }
     }
 
@@ -53,9 +53,9 @@ impl RomMap {
             return None;
         }
         Some(match self {
-            Self::LoRom => usize::from(addr - 0x8000),
-            Self::HiRom => usize::from(addr),
-            Self::ExHiRom => 0x40_0000 + usize::from(addr),
+            Self::Lo => usize::from(addr - 0x8000),
+            Self::Hi => usize::from(addr),
+            Self::ExHi => 0x40_0000 + usize::from(addr),
         })
     }
 
@@ -64,21 +64,21 @@ impl RomMap {
             return None;
         }
         match self {
-            Self::LoRom => {
+            Self::Lo => {
                 if addr < 0x8000 {
                     return None;
                 }
                 let off = (usize::from(bank & 0x7F) << 15) | usize::from(addr & 0x7FFF);
                 Some(off & (rom_len - 1))
             }
-            Self::HiRom => {
+            Self::Hi => {
                 if bank & 0x40 == 0 && addr < 0x8000 {
                     return None;
                 }
                 let off = (usize::from(bank & 0x3F) << 16) | usize::from(addr);
                 Some(off & (rom_len - 1))
             }
-            Self::ExHiRom => {
+            Self::ExHi => {
                 // ExHiROM inverts A23: banks $80-$FF map the lower 4 MiB (FastROM),
                 // while banks $00-$7D map the upper 2 MiB (SlowROM, mirrored past 6 MiB).
                 if bank >= 0xC0 {
@@ -200,10 +200,10 @@ pub(crate) fn format_sha256(bytes: &[u8; 32]) -> String {
 
 fn rom_checksum_sum(rom: &[u8], map: RomMap) -> u16 {
     match map {
-        RomMap::LoRom | RomMap::HiRom => {
+        RomMap::Lo | RomMap::Hi => {
             rom.iter().fold(0u32, |acc, &b| acc + u32::from(b)) as u16
         }
-        RomMap::ExHiRom => {
+        RomMap::ExHi => {
             let low: u32 = rom[..0x40_0000].iter().map(|&b| u32::from(b)).sum();
             let high: u32 = rom[0x40_0000..].iter().map(|&b| u32::from(b)).sum();
             low.wrapping_add(high.wrapping_mul(2)) as u16
@@ -213,8 +213,8 @@ fn rom_checksum_sum(rom: &[u8], map: RomMap) -> u16 {
 
 pub fn fix_checksum(rom: &mut [u8], map: RomMap) -> Result<u16, String> {
     match map {
-        RomMap::LoRom => check_geometry(rom)?,
-        RomMap::HiRom => {
+        RomMap::Lo => check_geometry(rom)?,
+        RomMap::Hi => {
             if rom.len() < 64 * 1024 || rom.len() > 4 * 1024 * 1024 || !rom.len().is_power_of_two() {
                 return Err(format!(
                     "HiROM length {} must be a power of two from 64 KiB to 4 MiB",
@@ -222,7 +222,7 @@ pub fn fix_checksum(rom: &mut [u8], map: RomMap) -> Result<u16, String> {
                 ));
             }
         }
-        RomMap::ExHiRom => {
+        RomMap::ExHi => {
             if rom.len() != EXHIROM_BYTES {
                 return Err(format!(
                     "ExHiROM length {} must be 6 MiB ({EXHIROM_BYTES} bytes, D24 ceiling)",
@@ -232,7 +232,7 @@ pub fn fix_checksum(rom: &mut [u8], map: RomMap) -> Result<u16, String> {
         }
     }
     let hdr = map.header_offset();
-    let mirror_ex = map == RomMap::ExHiRom
+    let mirror_ex = map == RomMap::ExHi
         && rom[HIROM_HEADER..HIROM_HEADER + 0x16] == rom[EXHIROM_HEADER..EXHIROM_HEADER + 0x16];
     rom[hdr + 0x1C] = 0;
     rom[hdr + 0x1D] = 0;
@@ -248,8 +248,8 @@ pub fn fix_checksum(rom: &mut [u8], map: RomMap) -> Result<u16, String> {
     // ExHiROM's header lives in the upper 2 MiB mirror counted twice in the 6 MiB sum;
     // a mirrored header at 0x00FFC0 adds one more $01FE in the lower 4 MiB.
     let hdr_add = match (map, mirror_ex) {
-        (RomMap::ExHiRom, true) => 0x5FA,
-        (RomMap::ExHiRom, false) => 0x3FC,
+        (RomMap::ExHi, true) => 0x5FA,
+        (RomMap::ExHi, false) => 0x3FC,
         _ => 0x1FE,
     };
     let checksum = (base + hdr_add) as u16;
@@ -268,7 +268,7 @@ pub fn fix_checksum(rom: &mut [u8], map: RomMap) -> Result<u16, String> {
 }
 
 pub fn fix_lorom_checksum(rom: &mut [u8]) -> Result<u16, String> {
-    fix_checksum(rom, RomMap::LoRom)
+    fix_checksum(rom, RomMap::Lo)
 }
 
 fn header_plausible(rom: &[u8], hdr: usize, allowed: &[u8]) -> bool {
@@ -289,17 +289,17 @@ fn detect_map(rom: &[u8]) -> Result<RomMap, String> {
         return Err("image has a 512-byte copier header; Tokens4SNES images do not".to_string());
     }
     if rom.len() == EXHIROM_BYTES {
-        return Ok(RomMap::ExHiRom);
+        return Ok(RomMap::ExHi);
     }
     check_geometry(rom)?;
     if rom.len() >= 64 * 1024 && rom.len() <= 4 * 1024 * 1024 {
         let hi_mode = matches!(rom[HIROM_HEADER + 0x15], 0x21 | 0x31);
         let lo_mode = matches!(rom[LOROM_HEADER + 0x15], 0x20 | 0x30);
         if hi_mode && (!lo_mode || (header_plausible(rom, HIROM_HEADER, &[0x21, 0x31]) && !header_plausible(rom, LOROM_HEADER, &[0x20, 0x30]))) {
-            return Ok(RomMap::HiRom);
+            return Ok(RomMap::Hi);
         }
     }
-    Ok(RomMap::LoRom)
+    Ok(RomMap::Lo)
 }
 
 pub fn inspect(rom: &[u8]) -> Result<SfcReport, String> {
@@ -320,21 +320,21 @@ pub fn inspect(rom: &[u8]) -> Result<SfcReport, String> {
     }
     let map_mode = rom[hdr + 0x15];
     match map {
-        RomMap::LoRom => {
+        RomMap::Lo => {
             if !matches!(map_mode, 0x20 | 0x30) {
                 return Err(format!(
                     "map mode ${map_mode:02X} at $00:FFD5 (file 0x7FD5) is not stock LoROM $20 or $30; HiROM, ExHiROM, and other map bytes are later lanes"
                 ));
             }
         }
-        RomMap::HiRom => {
+        RomMap::Hi => {
             if !matches!(map_mode, 0x21 | 0x31) {
                 return Err(format!(
                     "map mode ${map_mode:02X} at $00:FFD5 (file 0xFFD5) is not HiROM $21 or $31"
                 ));
             }
         }
-        RomMap::ExHiRom => {
+        RomMap::ExHi => {
             if !matches!(map_mode, 0x25 | 0x35) {
                 return Err(format!(
                     "map mode ${map_mode:02X} at $00:FFD5 (file 0x40FFD5) is not ExHiROM $25 or $35"
@@ -350,8 +350,8 @@ pub fn inspect(rom: &[u8]) -> Result<SfcReport, String> {
     }
     let declared = 1024u64 << rom_size_byte;
     let size_ok = match map {
-        RomMap::ExHiRom => rom_size_byte == 13 && rom.len() == EXHIROM_BYTES,
-        RomMap::LoRom | RomMap::HiRom => declared == rom.len() as u64,
+        RomMap::ExHi => rom_size_byte == 13 && rom.len() == EXHIROM_BYTES,
+        RomMap::Lo | RomMap::Hi => declared == rom.len() as u64,
     };
     if !size_ok {
         return Err(format!(
@@ -507,7 +507,7 @@ impl BoardProfile {
             }
             Self::HiRom4M => {
                 let report = inspect(rom)?;
-                if report.map != RomMap::HiRom || rom.len() != 4 * 1024 * 1024 {
+                if report.map != RomMap::Hi || rom.len() != 4 * 1024 * 1024 {
                     return Err(format!(
                         "HiROM 4 MiB board requires a 4 MiB HiROM image, found {} ({} bytes)",
                         report.map.name(),
@@ -523,7 +523,7 @@ impl BoardProfile {
             }
             Self::ExHiRom6M => {
                 let report = inspect(rom)?;
-                if report.map != RomMap::ExHiRom || rom.len() != EXHIROM_BYTES {
+                if report.map != RomMap::ExHi || rom.len() != EXHIROM_BYTES {
                     return Err(format!(
                         "ExHiROM 6 MiB board requires a 6 MiB ExHiROM image (D24), found {} ({} bytes)",
                         report.map.name(),
@@ -637,12 +637,12 @@ fn check_fastrom_claim(rom: &[u8], map: RomMap, fastrom: bool) -> Result<(), Str
     if let Some((bank, address, enabled)) = transfer
         && bank >= 0x80
     {
-        if map == RomMap::LoRom && address < 0x8000 {
+        if map == RomMap::Lo && address < 0x8000 {
             return Err(format!(
                 "FastROM reset transfer to ${bank:02X}:${address:04X} is outside the stock linker's upper LoROM window; use ${bank:02X}:8000-FFFF"
             ));
         }
-        if matches!(map, RomMap::HiRom | RomMap::ExHiRom) && bank < 0xC0 && address < 0x8000 {
+        if matches!(map, RomMap::Hi | RomMap::ExHi) && bank < 0xC0 && address < 0x8000 {
             return Err(format!(
                 "FastROM reset transfer to ${bank:02X}:${address:04X} is outside the FastROM system mirror; use $80-$BF:8000-FFFF or $C0-$FF:0000-FFFF"
             ));
@@ -1045,17 +1045,17 @@ fn writes_dp(op: u8) -> bool {
 
 fn bus_of_file_map(map: RomMap, off: usize) -> String {
     match map {
-        RomMap::LoRom => {
+        RomMap::Lo => {
             let bank = off / 0x8000;
             let addr = 0x8000 + (off % 0x8000);
             format!("${bank:02X}:{addr:04X} (file 0x{off:X})")
         }
-        RomMap::HiRom => {
+        RomMap::Hi => {
             let bank = 0xC0 + (off >> 16);
             let addr = off & 0xFFFF;
             format!("${bank:02X}:{addr:04X} (file 0x{off:X})")
         }
-        RomMap::ExHiRom => {
+        RomMap::ExHi => {
             let (bank, addr) = if off < 0x40_0000 {
                 (0xC0 + (off >> 16), off & 0xFFFF)
             } else {
@@ -2208,10 +2208,10 @@ mod tests {
         hi[hdr + 0x19] = 0x01; // NTSC
         hi[hdr + 0x2A..hdr + 0x2C].copy_from_slice(&0x8020u16.to_le_bytes());
         hi[hdr + 0x3C..hdr + 0x3E].copy_from_slice(&0x8000u16.to_le_bytes());
-        fix_checksum(&mut hi, RomMap::HiRom).unwrap();
+        fix_checksum(&mut hi, RomMap::Hi).unwrap();
 
         let rep = inspect(&hi).unwrap();
-        assert_eq!(rep.map, RomMap::HiRom);
+        assert_eq!(rep.map, RomMap::Hi);
         assert_eq!(rep.map_mode, 0x31);
         assert!(rep.fastrom);
         assert_eq!(rep.bytes, 4 * 1024 * 1024);
@@ -2219,13 +2219,13 @@ mod tests {
         preflight(&hi).unwrap();
 
         // 6 MiB FastROM ExHiROM ($35, D24 ceiling) with 32 KiB battery SRAM ($02 / $05).
-        assert_eq!(RomMap::ExHiRom.file_of(EXHIROM_BYTES, 0x00, 0x8000), Some(0x40_8000));
-        assert_eq!(RomMap::ExHiRom.file_of(EXHIROM_BYTES, 0x40, 0x0000), Some(0x40_0000));
-        assert_eq!(RomMap::ExHiRom.file_of(EXHIROM_BYTES, 0x60, 0x0000), Some(0x40_0000));
-        assert_eq!(RomMap::ExHiRom.file_of(EXHIROM_BYTES, 0x80, 0x8000), Some(0x00_8000));
-        assert_eq!(RomMap::ExHiRom.file_of(EXHIROM_BYTES, 0xC0, 0x0000), Some(0x00_0000));
-        assert_eq!(RomMap::ExHiRom.file_of(EXHIROM_BYTES, 0xFF, 0xFFFF), Some(0x3F_FFFF));
-        assert_eq!(RomMap::ExHiRom.file_of(EXHIROM_BYTES, 0x5F, 0xFFFF), Some(0x5F_FFFF));
+        assert_eq!(RomMap::ExHi.file_of(EXHIROM_BYTES, 0x00, 0x8000), Some(0x40_8000));
+        assert_eq!(RomMap::ExHi.file_of(EXHIROM_BYTES, 0x40, 0x0000), Some(0x40_0000));
+        assert_eq!(RomMap::ExHi.file_of(EXHIROM_BYTES, 0x60, 0x0000), Some(0x40_0000));
+        assert_eq!(RomMap::ExHi.file_of(EXHIROM_BYTES, 0x80, 0x8000), Some(0x00_8000));
+        assert_eq!(RomMap::ExHi.file_of(EXHIROM_BYTES, 0xC0, 0x0000), Some(0x00_0000));
+        assert_eq!(RomMap::ExHi.file_of(EXHIROM_BYTES, 0xFF, 0xFFFF), Some(0x3F_FFFF));
+        assert_eq!(RomMap::ExHi.file_of(EXHIROM_BYTES, 0x5F, 0xFFFF), Some(0x5F_FFFF));
         BoardProfile::HiRom4M.verify(&hi).unwrap();
         // Corrupting a byte outside bank 0 breaks checksum.
         hi[0x3F_FFFE] ^= 1;
@@ -2250,10 +2250,10 @@ mod tests {
         ex[eh + 0x19] = 0x01; // NTSC
         ex[eh + 0x2A..eh + 0x2C].copy_from_slice(&0x8020u16.to_le_bytes());
         ex[eh + 0x3C..eh + 0x3E].copy_from_slice(&0x8000u16.to_le_bytes());
-        fix_checksum(&mut ex, RomMap::ExHiRom).unwrap();
+        fix_checksum(&mut ex, RomMap::ExHi).unwrap();
 
         let erep = inspect(&ex).unwrap();
-        assert_eq!(erep.map, RomMap::ExHiRom);
+        assert_eq!(erep.map, RomMap::ExHi);
         assert_eq!(erep.map_mode, 0x35);
         assert!(erep.fastrom);
         assert_eq!(erep.bytes, EXHIROM_BYTES);

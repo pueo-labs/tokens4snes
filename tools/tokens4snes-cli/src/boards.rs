@@ -33,7 +33,7 @@ const LOROM_BANK1_COLS: usize = 128; // 32768 / 256 = 128 transposed columns fit
 /// and all 48 banks `$D0..$FF` (3.5 MiB total) free for larger custom models.
 pub(crate) fn wrap_fastrom_lorom_to_hirom4m(lorom: &[u8]) -> Result<Vec<u8>, String> {
     let report = sfc::inspect(lorom)?;
-    if report.map != RomMap::LoRom || !report.fastrom || lorom.len() != 512 * 1024 {
+    if report.map != RomMap::Lo || !report.fastrom || lorom.len() != 512 * 1024 {
         return Err(format!(
             "HiROM 4M board wrapper requires a 512 KiB FastROM LoROM ($30), got {} (${:02X}, {} bytes)",
             report.map.name(),
@@ -52,7 +52,7 @@ pub(crate) fn wrap_fastrom_lorom_to_hirom4m(lorom: &[u8]) -> Result<Vec<u8>, Str
     hi[hdr + 0x16] = 0x02; // ROM + RAM + battery
     hi[hdr + 0x17] = 12; // 4 MiB
     hi[hdr + 0x18] = 5; // 32 KiB battery SRAM
-    sfc::fix_checksum(&mut hi, RomMap::HiRom)?;
+    sfc::fix_checksum(&mut hi, RomMap::Hi)?;
     sfc::preflight(&hi)?;
     BoardProfile::HiRom4M.verify(&hi)?;
     Ok(hi)
@@ -133,7 +133,7 @@ fn check_hirom_4m(repo: &Path, core: &Path) -> Result<String, String> {
     stamp_u16(&mut rom, 0x3D_0000, 0x557D);
     stamp_u16(&mut rom, 0x3F_0000, 0x66FF);
     stamp_u16(&mut rom, 0x3F_F000, 0x77FF);
-    sfc::fix_checksum(&mut rom, RomMap::HiRom)?;
+    sfc::fix_checksum(&mut rom, RomMap::Hi)?;
     sfc::preflight(&rom)?;
     BoardProfile::HiRom4M.verify(&rom)?;
 
@@ -220,7 +220,7 @@ fn check_exhirom_6m(repo: &Path, core: &Path) -> Result<String, String> {
     stamp_u16(&mut rom, 0x4F_0000, 0xE103);
     stamp_u16(&mut rom, 0x5F_0000, 0xE104);
     stamp_u16(&mut rom, 0x5F_F000, 0xE105);
-    sfc::fix_checksum(&mut rom, RomMap::ExHiRom)?;
+    sfc::fix_checksum(&mut rom, RomMap::ExHi)?;
     sfc::preflight(&rom)?;
     BoardProfile::ExHiRom6M.verify(&rom)?;
 
@@ -297,7 +297,7 @@ fn check_kit_runtime_hirom(repo: &Path, core: &Path) -> Result<String, String> {
         &["ALT_PAGE", "BANKED_KIT", "HIROM4M"],
         b"TOKENS4SNES-LIFECYCLE\0",
     )?;
-    sfc::fix_checksum(&mut rom, RomMap::HiRom)?;
+    sfc::fix_checksum(&mut rom, RomMap::Hi)?;
     sfc::preflight(&rom)?;
     BoardProfile::HiRom4M.verify(&rom)?;
     let run = emu::drive(core, &rom, Some((0x10, 1)), 12, false, None)?;
@@ -423,10 +423,10 @@ struct FetchResult {
 fn run_fetch_comparison(repo: &Path, core: &Path) -> Result<Vec<FetchResult>, String> {
     let (payload, expected_rows, expected_sum) = fetch_payload();
     let modes: [(&str, &str, &str, RomMap, usize, usize); 4] = [
-        ("HiROM FastROM linear ($C1:4000)", "FETCH_MODE=1", "cfg/hirom4m.cfg", RomMap::HiRom, 0, 0),
-        ("LoROM FastROM bank-switched ($81/$82)", "FETCH_MODE=2", "cfg/lorom256.cfg", RomMap::LoRom, 0, 512),
-        ("LoROM FastROM long-indexed ($81/$82)", "FETCH_MODE=3", "cfg/lorom256.cfg", RomMap::LoRom, 0, 0),
-        ("ExHiROM SlowROM upper-2M ($41:4000)", "FETCH_MODE=4", "cfg/exhirom6m.cfg", RomMap::ExHiRom, 0, 0),
+        ("HiROM FastROM linear ($C1:4000)", "FETCH_MODE=1", "cfg/hirom4m.cfg", RomMap::Hi, 0, 0),
+        ("LoROM FastROM bank-switched ($81/$82)", "FETCH_MODE=2", "cfg/lorom256.cfg", RomMap::Lo, 0, 512),
+        ("LoROM FastROM long-indexed ($81/$82)", "FETCH_MODE=3", "cfg/lorom256.cfg", RomMap::Lo, 0, 0),
+        ("ExHiROM SlowROM upper-2M ($41:4000)", "FETCH_MODE=4", "cfg/exhirom6m.cfg", RomMap::ExHi, 0, 0),
     ];
     let mut out = Vec::with_capacity(modes.len());
     for (idx, &(label, def, cfg, map, pad_bytes, bank_switches)) in modes.iter().enumerate() {
@@ -578,11 +578,12 @@ fn check_stock_hirom_replay(repo: &Path, core: &Path, args: &[String]) -> Result
 
 pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let core = flag_path(args, "--core").ok_or("board-check requires --core <libretro.so>")?;
-    let mut lines = Vec::new();
-    lines.push(check_hirom_4m(repo, &core)?);
-    lines.push(check_exhirom_6m(repo, &core)?);
-    lines.push(check_kit_runtime_hirom(repo, &core)?);
-    lines.push(check_synthetic_hirom_sequence(repo, &core)?);
+    let mut lines = vec![
+        check_hirom_4m(repo, &core)?,
+        check_exhirom_6m(repo, &core)?,
+        check_kit_runtime_hirom(repo, &core)?,
+        check_synthetic_hirom_sequence(repo, &core)?,
+    ];
     let fetches = run_fetch_comparison(repo, &core)?;
     let base_clocks = fetches[0].clocks as f64;
     lines.push(format!(
@@ -633,7 +634,7 @@ mod tests {
         let hi = wrap_fastrom_lorom_to_hirom4m(&lorom).unwrap();
         assert_eq!(hi.len(), HIROM_4M_BYTES);
         let rep = sfc::inspect(&hi).unwrap();
-        assert_eq!(rep.map, RomMap::HiRom);
+        assert_eq!(rep.map, RomMap::Hi);
         assert_eq!(rep.map_mode, 0x31);
         assert_eq!(rep.chipset, 0x02);
         assert_eq!(rep.rom_size_byte, 12);

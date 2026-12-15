@@ -571,7 +571,7 @@ fn cmd_all(repo: &Path, json: bool) -> Result<(), String> {
 }
 
 fn format_report(report: &SfcReport, path: &Path) -> String {
-    let map_tag = if report.map == sfc::RomMap::LoRom {
+    let map_tag = if report.map == sfc::RomMap::Lo {
         String::new()
     } else {
         format!(" {}", report.map.name())
