@@ -5,8 +5,10 @@
 mod ablation;
 mod agent;
 mod boards;
+mod lowrank_screen;
 #[path = "../../model_pkg.rs"]
 mod model_pkg;
+mod paired_kv_bench;
 mod pkg_cart;
 mod recurrent_bench;
 mod stats;
@@ -220,8 +222,10 @@ fn dispatch() -> Result<(), String> {
         "action-desk-check" => finish("action-desk-check",json,projection::action_desk(&repo,&args,true)),
         "controls-check" => finish("controls-check", json, projection::cancel_controls::run(&repo, &args)),
         "board-check" => finish("board-check", json, boards::check(&repo, &args)),
+        "lowrank-screen" => finish("lowrank-screen", json, lowrank_screen::run(&args)),
         "model" => finish("model", json, pkg_cart::run_model(&args)),
         "pack" => finish("pack", json, pkg_cart::run_pack(&repo, &args)),
+        "paired-kv-bench" => finish("paired-kv-bench", json, paired_kv_bench::check(&repo, &args)),
         "pkg-check" => finish("pkg-check", json, pkg_cart::check(&repo, &args)),
         "recurrent-bench" => finish("recurrent-bench", json, recurrent_bench::check(&repo, &args)),
         "boot-check" => finish("boot-check", json, projection::boot_check::run(&repo, &args)),

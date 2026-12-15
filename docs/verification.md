@@ -1050,4 +1050,31 @@ Run `pkg-check --core <libretro.so>` on Snes9x and Mesen-S (wired into both CI c
 | `5` `decision-policy` | `lorom256` (`$20`, lower) | `half-even` | 3 frag B (action + margin) + 6 logits | `asm-table` (1,317 B) | `a02c7cd4fc728633...` |
 | `6` `song-writer` | `exhirom6m` (`$35`, upper 2 MiB) | `half-up-carry` | 12 frag B (3 events) + 4 logits + `h` | Far-bank `$41`/`$42` reads + minGRU | `e5243ba84ae42210...` |
 
+### Native paired query-head shared K/V benchmark (#45)
+
+Run `paired-kv-bench --core <libretro.so>` on Snes9x and Mesen-S (wired into both CI core jobs, zero weight files required). `src/bench_paired_kv.s` runs both serial 2-head attention and paired shared-K/V 2-head attention over canonical 68-byte packed KV slots in `$7E:4000+` (`1,600 B` paired workspace at `$7F:D600..DC3F`, Mode-7 safe) across `n = 1, 50, 256` with exact K ties, zero-scale K/V slots, and exponent spread. Serial, paired, and Rust `ref_model` match bit for bit on all variants (`0` mismatches, stack canary `$AC35` intact), halving logical KV reads from `10,240` B to `5,120` B per pair at `n = 256`:
+
+| Variant (`src/bench_paired_kv.s`, `n = 256`, T0 exact) | Serial clocks (Snes9x / Mesen-S) | Paired clocks (Snes9x / Mesen-S) | Delta | Live NMIs | ROM SHA-256 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| LoROM SlowROM (`$20`) quiet | 20,178,204 / 20,178,204 | 19,227,936 / 19,227,936 | -4.71% | 54 | `a7924b969e7c4bf9...` |
+| LoROM FastROM (`$30`) quiet | 17,465,396 / 17,465,396 | 16,672,212 / 16,672,212 | -4.54% | 47 | `c9868782b8044930...` |
+| LoROM FastROM (`$30`) live Mode 1 + NMI + joypad | 17,649,980 / 17,649,972 | 16,849,248 / 16,849,248 | -4.54% | 47 | `ea89814ee3d4bec4...` |
+
+Verdict (`#45`): because halving KV byte fetches yields only a 4.54%-4.71% clock gain while doubling simultaneous scratch to `1,600 B` in `$7F`, the stock runtime keeps the simpler serial path as default.
+
+### Low-rank binary projection host screen (#180)
+
+Run `lowrank-screen` (no weights required). On the `192 x 96` FFN matrix (SVD cumulative energy `58.7%` at `r=4`, `70.6%` at `r=8`, `80.8%` at `r=16`, `89.4%` at `r=32`) across 48 ordinary inputs and 32 decision-changing paired clues:
+
+| Candidate (`192 x 96` FFN, host screen) | ROM B (`bits + scales + align`) | WRAM B | H1 clk | Ord RMSE | Clue RMSE | Clue Flip% | Clamps |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `T3 ternary (full)` (`#87` baseline) | 6,720 (`6144+576+0`) | 2,048 | 539,348 | 5.18 | 5.01 | 93.8% | 0 |
+| `T3 narrow (half-ff)` | 3,360 (`3072+288+0`) | 2,048 | 323,338 | 8.80 | 8.42 | 65.6% | 0 |
+| `i8-lowrank r=8` (same-layer control) | 2,944 (`2304+600+40`) | 16 | 513,542 | 6.20 | 5.97 | 93.8% | 112 |
+| `i8-lowrank r=16` (same-layer control) | 5,264 (`4608+624+32`) | 32 | 1,027,085 | 5.13 | 4.82 | 93.8% | 112 |
+| `unrot-bin r=16` / `rot-bin r=16` | 1,248 (`576+608+64`) | 928 | 258,381 | 9.71 / 8.83 | 9.12 / 8.49 | 84.4% / 87.5% | 113 / 112 |
+| `unrot-bin r=32` / `rot-bin r=32` | 1,856 (`1152+640+64`) | 1,088 | 359,322 | 9.68 / 8.45 | 9.04 / 7.88 | 75.0% / 90.6% | 113 / 117 |
+
+Stop-rule verdict (`#180`): **STOP** (keep measured ternary; do not build a 2-pass low-rank binary 65816 kernel).
+
 Parity tier: emulator. These times are emulator field counts on Snes9x and Mesen-S, not hardware measurements. No real-hardware run has been recorded.
