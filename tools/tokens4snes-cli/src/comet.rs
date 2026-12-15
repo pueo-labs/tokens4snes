@@ -243,7 +243,7 @@ fn atlas() -> Result<(Vec<u8>, Vec<u8>), String> {
 
 fn pack_4bpp(chunky: &[u8]) -> Vec<u8> {
     let mut planar = vec![0u8; chunky.len() / 2];
-    for (tile_idx, tile) in chunky.chunks_exact(64).enumerate() {
+    for (tile_idx, tile) in chunky.as_chunks::<64>().0.iter().enumerate() {
         let base = tile_idx * 32;
         for y in 0..8 {
             for x in 0..8 {
