@@ -848,7 +848,12 @@ fn forward_image(
             bank.get_mut(..blob.len()).ok_or("prefix exceeds bank 14")?.copy_from_slice(blob);
             if let Some(script) = night {
                 crate::radio::install_thresholds(bank, blob.len(), pack)?;
-                let game = crate::midnight::scene_bank(repo, Some(script.tokenizer), script.language)?;
+                let scene_flags: &[&str] = if script.cutoffs.contains(&"CAPE_HV_TRACE") {
+                    &["CAPE_HV_TRACE"]
+                } else {
+                    &[]
+                };
+                let game = crate::midnight::scene_image(repo, Some(script.tokenizer), script.language, scene_flags)?;
                 let slot = &mut rom[15*32768..16*32768];
                 if slot.iter().any(|&b| b != 0xff) || pack.offsets.values().any(|&off| off / 32768 == 15) {
                     return Err("night watch overlaps bank 15".into());
@@ -1890,6 +1895,10 @@ mod station_play;
 pub(crate) mod cancel_controls;
 #[path = "boot_check.rs"]
 pub(crate) mod boot_check;
+#[path = "scene_budget.rs"]
+pub(crate) mod scene_budget;
+#[path = "playtest_routes.rs"]
+pub(crate) mod playtest_routes;
 
 pub fn sequence(repo: &Path, args: &[String]) -> Result<String, String> {
     if args.iter().any(|s|s=="--dialogue-pad") {

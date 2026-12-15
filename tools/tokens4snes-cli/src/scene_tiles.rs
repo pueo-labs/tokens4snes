@@ -118,6 +118,52 @@ pub(crate) fn verify_caption(
     Ok(())
 }
 
+/// Decode a single 28-column caption row purely from rendered 256x224 pixels
+/// (zero WRAM reads), matching the shared five-by-seven uppercase lettering.
+pub(crate) fn read_caption(frame: &crate::emu::RgbImage, row: usize) -> Result<String, String> {
+    if (frame.width, frame.height) != (256, 224) || row >= 28 {
+        return Err("expected 256 by 224 game frame and row < 28".into());
+    }
+    let glyphs = lettering();
+    let marks = marks();
+    let candidates: Vec<(char, [u8; 8])> = (b'A'..=b'Z')
+        .map(|c| {
+            let mut rows = [0u8; 8];
+            for y in 0..8 {
+                rows[y] = glyphs[usize::from(c - b'A' + 1)][2 * y];
+            }
+            (c as char, rows)
+        })
+        .chain([
+            (' ', [0u8; 8]),
+            ('.', DOT_ROWS),
+            ('"', QUOTE_ROWS),
+            ('[', [marks[0][0], marks[0][2], marks[0][4], marks[0][6], marks[0][8], marks[0][10], marks[0][12], marks[0][14]]),
+            ('*', [marks[1][0], marks[1][2], marks[1][4], marks[1][6], marks[1][8], marks[1][10], marks[1][12], marks[1][14]]),
+            (']', [marks[2][0], marks[2][2], marks[2][4], marks[2][6], marks[2][8], marks[2][10], marks[2][12], marks[2][14]]),
+        ])
+        .collect();
+    let mut out = String::with_capacity(28);
+    for col in 0..28 {
+        let mut cell = [0u8; 8];
+        for (y, dst) in cell.iter_mut().enumerate() {
+            let mut bits = 0u8;
+            for x in 0..8 {
+                if frame.rgb[(row * 8 + y) * 256 + (col + 2) * 8 + x][0] > 160 {
+                    bits |= 0x80 >> x;
+                }
+            }
+            *dst = bits;
+        }
+        let ch = candidates
+            .iter()
+            .find(|(_, rows)| *rows == cell)
+            .map_or('?', |(c, _)| *c);
+        out.push(ch);
+    }
+    Ok(out.trim_end().to_string())
+}
+
 pub(crate) fn publish_capture(frame: &crate::emu::RgbImage, path: &Path) -> Result<(), String> {
     match path.extension().and_then(|s| s.to_str()) {
         Some("png") => return rombuild::publish_file(path, &crate::emu::encode_png(frame)?, false),

@@ -205,6 +205,19 @@ MOUTH_FRAMES = 9
     jsr room_now
     jsr draw_panel
     jsr vblank_work
+.ifdef MEASURE_HV_TRACE
+    rep #$20
+    .a16
+    ldx #0
+@zero_trace:
+    stz a:$0d00,x
+    inx
+    inx
+    cpx #$0020
+    bne @zero_trace
+    sep #$20
+    .a8
+.endif
     lda #1
     sta NMITIMEN
     lda #$0f
@@ -241,6 +254,21 @@ MOUTH_FRAMES = 9
 .proc vblank_work
     .a8
     .i16
+.ifdef MEASURE_HV_TRACE
+    stz a:$0d0a
+    stz a:$0d0b
+    lda a:SLHV
+    lda a:OPHCT
+    sta a:$0d00
+    lda a:OPHCT
+    and #1
+    sta a:$0d01
+    lda a:OPVCT
+    sta a:$0d02
+    lda a:OPVCT
+    and #1
+    sta a:$0d03
+.endif
     lda z:ROOM
     cmp z:SHOWN_ROOM
     bne @room
@@ -248,6 +276,10 @@ MOUTH_FRAMES = 9
     cmp z:SHOWN_GUITAR
     beq :+
 @room:
+.ifdef MEASURE_HV_TRACE
+    lda #1
+    sta a:$0d0a
+.endif
     jsr room_now
 :
     lda #$80
@@ -277,7 +309,69 @@ MOUTH_FRAMES = 9
     stx a:$4305
     lda #1
     sta a:$420b
+.ifdef MEASURE_HV_TRACE
+    jsr hand_now
+    lda a:SLHV
+    lda a:OPHCT
+    sta a:$0d04
+    lda a:OPHCT
+    and #1
+    sta a:$0d05
+    lda a:OPVCT
+    sta a:$0d06
+    lda a:OPVCT
+    and #1
+    sta a:$0d07
+    rep #$20
+    .a16
+    inc a:$0d08
+    lda a:$0d06
+    cmp #225
+    bcs @trace_in_vb
+    inc a:$0d0c
+    bra @trace_done
+@trace_in_vb:
+    cmp a:$0d14
+    bcc @trace_room
+    bne @trace_overall
+    lda a:$0d04
+    cmp a:$0d16
+    bcc @trace_room
+@trace_overall:
+    lda a:$0d02
+    sta a:$0d10
+    lda a:$0d00
+    sta a:$0d12
+    lda a:$0d06
+    sta a:$0d14
+    lda a:$0d04
+    sta a:$0d16
+@trace_room:
+    lda a:$0d0a
+    beq @trace_done
+    lda a:$0d06
+    cmp a:$0d1c
+    bcc @trace_done
+    bne @trace_room_store
+    lda a:$0d04
+    cmp a:$0d1e
+    bcc @trace_done
+@trace_room_store:
+    lda a:$0d02
+    sta a:$0d18
+    lda a:$0d00
+    sta a:$0d1a
+    lda a:$0d06
+    sta a:$0d1c
+    lda a:$0d04
+    sta a:$0d1e
+@trace_done:
+    sep #$20
+    .a8
+    rts
+.else
     jmp hand_now
+.endif
 .endproc
 
 .proc read_pad

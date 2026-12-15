@@ -97,6 +97,21 @@ NIGHT_FONT_BYTES = 480
     sta f:ARCHIVE_MODE
     sta f:CUE_EPOCH
     sta f:VISIBLE_PIECE
+.ifdef CAPE_HV_TRACE
+    ldx #0
+@zero_hv:
+    sta f:$7e3800,x
+    inx
+    inx
+    cpx #$0030
+    bne @zero_hv
+    sep #$20
+    .a8
+    lda a:$213f
+    rep #$20
+    .a16
+    lda #0
+.endif
 .endif
     stz a:PICK
     stz a:CLUE
