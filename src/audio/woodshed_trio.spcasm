@@ -1,0 +1,773 @@
+; Woodshed Practice Trio: 100% original SPC700 generative blues trio (#152, #161).
+; Runs a 2 KiB resident generative Markov/cell model at $1000..$17ff stepped
+; strictly by SPC700 Timer 0 (64 Hz at 120 BPM with 20/12 jazz swing ticks).
+;
+; ARAM map (64 KiB):
+;   $0000..$01ff : Zero page state + stack (512 B)
+;   $0200..$07ff : Driver code (<= 1,536 B)
+;   $0800..$08ff : S-DSP sample directory (DIR = $08, 6 instruments)
+;   $1000..$17ff : 2,048 B resident generative model (chart, pitches, Markov, cells)
+;   $1800..$5fff : Original BRR instrument pack (bass, ride, kick, rhodes, snare, vibe)
+;   $e000..$efff : 4,096 B room echo ring buffer (ESA = $e0, EDL = 2)
+;
+; Mailbox ($f4-$f7 <-> 65816 $2140-$2143):
+;   In  $f4: non-zero epoch
+;   In  $f5: command
+;       $01 = START/SEED (arg1=seed_lo, arg2=seed_hi)
+;       $02 = SET_TEMPO (arg1=preset 0..3 -> 96/120/144/160 BPM, bar-line commit)
+;       $03 = CUE_FILL/STOP_TIME (arg1=1 fill, 2 stop-time, bar-line commit)
+;       $04 = SET_MODEL (arg1=1 generative, 0 authored loop control, bar-line commit)
+;       $05 = PAD_SOLO_CALL (arg1=pitch_idx, arg2=vel -> plays Voice 5 + cues trade-4s)
+;       $06 = STOP
+;   Out $f4: echoed epoch
+;   Out $f5: (bar_idx << 2) | (sub >> 1)  [0..47 across 12-bar blues]
+;   Out $f6: (model_on << 7) | (trade_resp << 6) | (fill_bar << 5) | (bass_cell & 31)
+;   Out $f7: monotonic quarter-beat sequence counter (mod 256; $a5 during boot)
+
+org $0200
+
+; Direct-page state ($00..$3f)
+epoch       = $00
+playing     = $01
+bar_idx     = $02
+sub_idx     = $03
+chorus_idx  = $04
+tick_rem    = $05
+beat_seq    = $06
+model_on    = $07
+pend_model  = $08
+pend_tempo  = $09
+pend_fill   = $0a
+fill_bar    = $0b
+stop_time   = $0c
+trade_call  = $0d
+trade_resp  = $0e
+bass_cell   = $0f
+prev_cell   = $10
+drum_cell   = $11
+comp_cell   = $12
+lfsr_lo     = $13
+lfsr_hi     = $14
+tmp0        = $15
+tmp1        = $16
+tmp2        = $17
+kon_mask    = $18
+ptr_lo      = $1a
+ptr_hi      = $1b
+clr_lo      = $1c
+clr_hi      = $1d
+tempo_idx   = $1e
+bar_dirty   = $1f
+
+; Resident 2 KiB model addresses ($1000..$17ff)
+chart_chord = $1000
+chart_grp   = $100c
+auth_bass   = $1018
+auth_drum   = $1024
+auth_comp   = $1030
+tempo_tbl   = $103c
+pitch_tbl   = $1040
+pitch_hi    = $1041
+bass_cells  = $1100
+bass_vels   = $1104
+markov_even = $1200
+markov_odd  = $1300
+drum_cells  = $1400
+comp_cells  = $1600
+
+start:
+    clrp
+    mov x,#$ef
+    mov sp,x
+
+    ; Silence DSP and disable echo writes before clearing $e000..$efff ring.
+    mov $f2,#$6c
+    mov $f3,#$e0
+    mov $f2,#$5c
+    mov $f3,#$ff
+    mov $f2,#$4c
+    mov $f3,#$00
+    mov $f2,#$2c
+    mov $f3,#$00
+    mov $f2,#$3c
+    mov $f3,#$00
+    mov $f2,#$0d
+    mov $f3,#$00
+    mov $f2,#$2d
+    mov $f3,#$00
+    mov $f2,#$3d
+    mov $f3,#$00
+    mov $f2,#$4d
+    mov $f3,#$00
+    mov $f2,#$5d
+    mov $f3,#$08
+    mov $f2,#$6d
+    mov $f3,#$e0
+    mov $f2,#$7d
+    mov $f3,#$02
+
+    ; Clear 4 KiB echo buffer ($e000..$efff) for dirty power-on safety.
+    mov clr_lo,#$00
+    mov clr_hi,#$e0
+clr_echo_pg:
+    mov y,#$00
+    mov a,#$00
+clr_echo_b:
+    mov [clr_lo]+y,a
+    inc y
+    bne clr_echo_b
+    inc clr_hi
+    mov a,clr_hi
+    cmp a,#$f0
+    bne clr_echo_pg
+
+    ; Subtle jazz room echo FIR (warm low-pass room tail on Rhodes + vibe).
+    mov $f2,#$0f
+    mov $f3,#$2c
+    mov $f2,#$1f
+    mov $f3,#$24
+    mov $f2,#$2f
+    mov $f3,#$18
+    mov $f2,#$3f
+    mov $f3,#$0e
+    mov $f2,#$4f
+    mov $f3,#$06
+    mov $f2,#$5f
+    mov $f3,#$00
+    mov $f2,#$6f
+    mov $f3,#$00
+    mov $f2,#$7f
+    mov $f3,#$00
+    mov $f2,#$0d
+    mov $f3,#$24
+    mov $f2,#$2c
+    mov $f3,#$16
+    mov $f2,#$3c
+    mov $f3,#$16
+    mov $f2,#$4d
+    mov $f3,#$38
+
+    ; Main volume
+    mov $f2,#$0c
+    mov $f3,#$68
+    mov $f2,#$1c
+    mov $f3,#$68
+
+    ; Voice 0: Upright Bass (SRCN 0, warm center-left, ADSR fast attack/wood decay)
+    mov $f2,#$04
+    mov $f3,#$00
+    mov $f2,#$05
+    mov $f3,#$ef
+    mov $f2,#$06
+    mov $f3,#$4c
+
+    ; Voice 1: Jazz Ride / Brush (SRCN 1, right of center, direct GAIN)
+    mov $f2,#$14
+    mov $f3,#$01
+    mov $f2,#$12
+    mov $f3,#$00
+    mov $f2,#$13
+    mov $f3,#$08
+    mov $f2,#$15
+    mov $f3,#$00
+    mov $f2,#$17
+    mov $f3,#$68
+
+    ; Voice 2: Soft Kick / Cross-Stick Snare (SRCN 2 or 4, center)
+    mov $f2,#$24
+    mov $f3,#$02
+    mov $f2,#$22
+    mov $f3,#$00
+    mov $f2,#$23
+    mov $f3,#$06
+    mov $f2,#$25
+    mov $f3,#$00
+    mov $f2,#$27
+    mov $f3,#$64
+
+    ; Voice 3 & 4: Rhodes Comping 2-Note Shell (SRCN 3, warm stereo spread, ADSR)
+    mov $f2,#$34
+    mov $f3,#$03
+    mov $f2,#$35
+    mov $f3,#$df
+    mov $f2,#$36
+    mov $f3,#$49
+
+    mov $f2,#$44
+    mov $f3,#$03
+    mov $f2,#$45
+    mov $f3,#$df
+    mov $f2,#$46
+    mov $f3,#$49
+
+    ; Voice 5: Player Pad Solo Vibraphone (SRCN 5, center-bright, ADSR)
+    mov $f2,#$54
+    mov $f3,#$05
+    mov $f2,#$55
+    mov $f3,#$ef
+    mov $f2,#$56
+    mov $f3,#$52
+
+    ; Release KOFF, unmute DSP, enable echo ring writes.
+    mov $f2,#$5c
+    mov $f3,#$00
+    mov $f2,#$6c
+    mov $f3,#$00
+
+    ; Initialize state defaults: 120 BPM (preset 1 -> T0 = $7d), model ON.
+    mov playing,#$00
+    mov bar_idx,#$00
+    mov sub_idx,#$00
+    mov chorus_idx,#$00
+    mov tick_rem,#$01
+    mov beat_seq,#$00
+    mov model_on,#$01
+    mov pend_model,#$01
+    mov tempo_idx,#$01
+    mov pend_tempo,#$01
+    mov pend_fill,#$00
+    mov fill_bar,#$00
+    mov stop_time,#$00
+    mov trade_call,#$00
+    mov trade_resp,#$00
+    mov bass_cell,#$00
+    mov prev_cell,#$00
+    mov drum_cell,#$00
+    mov comp_cell,#$00
+    mov lfsr_lo,#$e1
+    mov lfsr_hi,#$ac
+    mov bar_dirty,#$00
+
+    ; Start Timer 0 at 120 BPM ($7d = 125 -> 64 Hz).
+    mov $f1,#$00
+    mov $fa,#$7d
+    mov $f1,#$01
+    mov a,$fd
+
+    ; Handshake ready ($f7 = $a5).
+    mov a,$f4
+    mov epoch,a
+    mov $f4,a
+    mov $f5,#$00
+    mov $f6,#$80
+    mov $f7,#$a5
+
+main_loop:
+    ; 1. Poll 65816 mailbox epoch on $f4.
+    mov a,$f4
+    cmp a,epoch
+    beq check_timer
+    mov epoch,a
+    call handle_cmd
+    mov a,epoch
+    mov $f4,a
+
+check_timer:
+    ; 2. Advance musical clock strictly from SPC700 Timer 0 ($fd).
+    mov a,$fd
+    beq main_loop
+    mov tmp0,a
+    mov a,playing
+    beq main_loop
+    mov a,tick_rem
+    setc
+    sbc a,tmp0
+    bcc step_due
+    beq step_due
+    mov tick_rem,a
+    bra main_loop
+
+step_due:
+    ; Swing 8th cadence: even sub = 20 ticks ($14), odd sub = 12 ticks ($0c) -> 32 ticks/beat.
+    mov a,sub_idx
+    and a,#$01
+    bne odd_swing
+    mov tick_rem,#$14
+    bra do_sub
+odd_swing:
+    mov tick_rem,#$0c
+do_sub:
+    call play_subdivision
+    jmp main_loop
+
+; ------------------------------------------------------------------ Mailbox
+handle_cmd:
+    mov a,$f5
+    cmp a,#$01
+    beq cmd_start
+    cmp a,#$02
+    beq cmd_tempo
+    cmp a,#$03
+    beq cmd_fill
+    cmp a,#$04
+    beq cmd_model
+    cmp a,#$05
+    bne chk_cmd_stop
+    jmp cmd_solo
+chk_cmd_stop:
+    cmp a,#$06
+    bne cmd_ret
+    jmp cmd_stop
+cmd_ret:
+    ret
+
+cmd_start:
+    ; arg1 ($f6) = seed_lo, arg2 ($f7) = seed_hi
+    mov a,$f6
+    mov lfsr_lo,a
+    mov a,$f7
+    mov lfsr_hi,a
+    or a,lfsr_lo
+    bne seed_nz
+    mov lfsr_lo,#$e1
+    mov lfsr_hi,#$ac
+seed_nz:
+    mov bar_idx,#$00
+    mov sub_idx,#$00
+    mov chorus_idx,#$00
+    mov beat_seq,#$00
+    mov prev_cell,#$00
+    mov fill_bar,#$00
+    mov stop_time,#$00
+    mov trade_call,#$00
+    mov trade_resp,#$00
+    mov pend_fill,#$00
+    mov a,pend_model
+    mov model_on,a
+    mov playing,#$01
+    mov tick_rem,#$01
+    mov $f7,#$00
+    mov a,$fd
+    ret
+
+cmd_tempo:
+    ; Latch tempo preset 0..3; commits cleanly at next bar line.
+    mov a,$f6
+    and a,#$03
+    mov pend_tempo,a
+    mov bar_dirty,#$01
+    ret
+
+cmd_fill:
+    ; Latch fill (1) or stop-time (2) for next bar line.
+    mov a,$f6
+    and a,#$03
+    mov pend_fill,a
+    ret
+
+cmd_model:
+    ; Latch model mode (1=generative, 0=authored loop control) for next bar line.
+    mov a,$f6
+    and a,#$01
+    mov pend_model,a
+    ret
+
+cmd_solo:
+    ; Immediate player pad solo note on Voice 5 + cue trading-fours response.
+    mov a,$f6
+    cmp a,#$60
+    bcc solo_ok
+    mov a,#$30
+solo_ok:
+    asl a
+    mov x,a
+    mov a,pitch_tbl+x
+    mov $f2,#$52
+    mov $f3,a
+    mov a,pitch_hi+x
+    mov $f2,#$53
+    mov $f3,a
+    mov a,$f7
+    and a,#$7f
+    mov $f2,#$50
+    mov $f3,a
+    mov $f2,#$51
+    mov $f3,a
+    mov $f2,#$5c
+    mov $f3,#$00
+    mov $f2,#$4c
+    mov $f3,#$20
+    mov trade_call,#$01
+    ret
+
+cmd_stop:
+    mov playing,#$00
+    mov $f2,#$5c
+    mov $f3,#$3f
+    ret
+
+; ------------------------------------------------------------------ 16-bit Galois LFSR ($b400, 4-bit step)
+step_lfsr:
+    mov y,#$04
+lfsr_lp:
+    mov a,lfsr_hi
+    lsr a
+    mov lfsr_hi,a
+    mov a,lfsr_lo
+    ror a
+    mov lfsr_lo,a
+    bcc lfsr_nx
+    mov a,lfsr_hi
+    eor a,#$b4
+    mov lfsr_hi,a
+lfsr_nx:
+    dbnz y,lfsr_lp
+    ret
+
+; ------------------------------------------------------------------ Bar-Boundary Model Step
+bar_boundary:
+    ; Commit latched model toggle cleanly at bar line.
+    mov a,pend_model
+    mov model_on,a
+
+    ; Commit latched tempo cleanly at bar line (without restarting beat phase).
+    mov a,bar_dirty
+    beq chk_fill_latch
+    mov bar_dirty,#$00
+    mov a,pend_tempo
+    cmp a,tempo_idx
+    beq chk_fill_latch
+    mov tempo_idx,a
+    mov x,a
+    mov a,tempo_tbl+x
+    mov $f1,#$00
+    mov $fa,a
+    mov $f1,#$01
+    mov a,$fd
+
+chk_fill_latch:
+    ; Commit latched fill / stop-time for this bar only.
+    mov fill_bar,#$00
+    mov stop_time,#$00
+    mov a,pend_fill
+    beq chk_trade
+    cmp a,#$02
+    beq set_stop_bar
+    mov fill_bar,#$01
+    bra clr_fill_l
+set_stop_bar:
+    mov stop_time,#$01
+clr_fill_l:
+    mov pend_fill,#$00
+
+chk_trade:
+    ; Trading fours: if player called during prior phrase, trio answers on next 4-bar turn.
+    mov a,bar_idx
+    and a,#$03
+    bne run_bar_model
+    mov trade_resp,#$00
+    mov a,trade_call
+    beq run_bar_model
+    mov trade_call,#$00
+    mov trade_resp,#$01
+
+run_bar_model:
+    mov x,bar_idx
+    mov a,model_on
+    bne gen_model_bar
+    ; Authored fixed-loop control (model off): deterministic chart cells.
+    mov a,auth_bass+x
+    mov bass_cell,a
+    mov prev_cell,a
+    mov a,auth_drum+x
+    mov drum_cell,a
+    mov a,auth_comp+x
+    mov comp_cell,a
+    ret
+
+gen_model_bar:
+    ; Step 1: Generative walking-bass Markov choice over idiomatic cells for active chord.
+    ; Index = (chord_grp << 6) | ((prev_cell & 7) << 3) | ((lfsr_lo ^ chorus ^ bar) & 7) in 0..255.
+    call step_lfsr
+    mov x,bar_idx
+    mov a,chart_grp+x
+    xcn a
+    asl a
+    asl a
+    mov tmp0,a
+    mov a,prev_cell
+    and a,#$07
+    asl a
+    asl a
+    asl a
+    or a,tmp0
+    mov tmp0,a
+    mov a,lfsr_lo
+    eor a,lfsr_hi
+    eor a,chorus_idx
+    eor a,bar_idx
+    and a,#$07
+    or a,tmp0
+    mov x,a
+    mov a,chorus_idx
+    and a,#$01
+    bne read_odd_mk
+    mov a,markov_even+x
+    bra got_cand
+read_odd_mk:
+    mov a,markov_odd+x
+got_cand:
+    ; Anti-repeat guard inside same chord group (toggles bit 0 if identical to prev_cell).
+    cmp a,prev_cell
+    bne store_bass_c
+    eor a,#$01
+store_bass_c:
+    mov bass_cell,a
+    mov prev_cell,a
+
+    ; Step 2: Generative drum swing/fill/trade-4s cell (0..31).
+    call step_lfsr
+    mov a,fill_bar
+    bne pick_fill_dr
+    mov a,trade_resp
+    bne pick_trade_dr
+    mov a,lfsr_lo
+    and a,#$0f
+    bra store_drum_c
+pick_fill_dr:
+    mov a,lfsr_lo
+    and a,#$07
+    or a,#$10
+    bra store_drum_c
+pick_trade_dr:
+    mov a,lfsr_lo
+    and a,#$07
+    or a,#$18
+store_drum_c:
+    mov drum_cell,a
+
+    ; Step 3: Generative Rhodes comping cell matching active chord group (0..31).
+    mov x,bar_idx
+    mov a,chart_grp+x
+    asl a
+    asl a
+    asl a
+    mov tmp0,a
+    mov a,lfsr_hi
+    eor a,bar_idx
+    and a,#$07
+    or a,tmp0
+    mov comp_cell,a
+    ret
+
+; ------------------------------------------------------------------ Subdivision Step (0..7)
+play_subdivision:
+    mov a,sub_idx
+    bne skip_bar_b
+    call bar_boundary
+skip_bar_b:
+    mov kon_mask,#$00
+
+    ; --- Voice 0: Upright Bass (quarter-note downbeats: sub_idx even) ---
+    mov a,sub_idx
+    and a,#$01
+    beq do_bass
+    jmp do_drums
+do_bass:
+    mov a,stop_time
+    beq bass_not_stop
+    mov a,sub_idx
+    bne bass_skip_note
+bass_not_stop:
+    ; Offset = (bass_cell << 3) + (sub_idx >> 1)
+    mov a,bass_cell
+    asl a
+    asl a
+    asl a
+    mov tmp0,a
+    mov a,sub_idx
+    lsr a
+    clrc
+    adc a,tmp0
+    mov x,a
+    mov a,bass_cells+x
+    beq bass_skip_note
+    asl a
+    mov y,a
+    mov a,bass_vels+x
+    mov $f2,#$00
+    mov $f3,a
+    mov $f2,#$01
+    mov $f3,a
+    mov a,pitch_tbl+y
+    mov $f2,#$02
+    mov $f3,a
+    mov a,pitch_hi+y
+    mov $f2,#$03
+    mov $f3,a
+    mov a,kon_mask
+    or a,#$01
+    mov kon_mask,a
+bass_skip_note:
+
+    ; --- Publish exact quarter-beat telemetry to 65816 ---
+    mov a,bar_idx
+    asl a
+    asl a
+    mov tmp0,a
+    mov a,sub_idx
+    lsr a
+    or a,tmp0
+    mov $f5,a
+
+    mov a,bass_cell
+    and a,#$1f
+    mov tmp0,a
+    mov a,fill_bar
+    beq pub_no_fill
+    mov a,tmp0
+    or a,#$20
+    mov tmp0,a
+pub_no_fill:
+    mov a,trade_resp
+    beq pub_no_tr
+    mov a,tmp0
+    or a,#$40
+    mov tmp0,a
+pub_no_tr:
+    mov a,model_on
+    beq pub_write_f6
+    mov a,tmp0
+    or a,#$80
+    mov tmp0,a
+pub_write_f6:
+    mov $f6,tmp0
+    inc beat_seq
+    mov a,beat_seq
+    mov $f7,a
+
+do_drums:
+    ; --- Voice 1 (Ride/Brush) & Voice 2 (Kick/Snare) from $1400 + drum_cell*16 ---
+    mov a,drum_cell
+    xcn a
+    mov tmp0,a
+    and a,#$f0
+    mov ptr_lo,a
+    mov a,tmp0
+    and a,#$01
+    clrc
+    adc a,#$14
+    mov ptr_hi,a
+
+    mov a,sub_idx
+    asl a
+    mov y,a
+    mov a,[ptr_lo]+y
+    beq chk_perc
+    ; Ride cymbal on Voice 1 (panned slightly right)
+    mov $f2,#$10
+    mov $f3,a
+    lsr a
+    clrc
+    adc a,#$10
+    mov $f2,#$11
+    mov $f3,a
+    mov a,kon_mask
+    or a,#$02
+    mov kon_mask,a
+
+chk_perc:
+    inc y
+    mov a,[ptr_lo]+y
+    beq do_comp
+    mov tmp1,a
+    and a,#$80
+    bne use_snare
+    mov $f2,#$24
+    mov $f3,#$02
+    bra set_perc_v
+use_snare:
+    mov $f2,#$24
+    mov $f3,#$04
+set_perc_v:
+    mov a,tmp1
+    and a,#$7f
+    mov $f2,#$20
+    mov $f3,a
+    mov $f2,#$21
+    mov $f3,a
+    mov a,kon_mask
+    or a,#$04
+    mov kon_mask,a
+
+do_comp:
+    ; --- Voices 3 & 4: Rhodes 2-Note Shell Comping from $1600 + comp_cell*16 ---
+    mov a,stop_time
+    beq comp_ok
+    mov a,sub_idx
+    bne trigger_voices
+comp_ok:
+    mov a,comp_cell
+    xcn a
+    mov tmp0,a
+    and a,#$f0
+    mov ptr_lo,a
+    mov a,tmp0
+    and a,#$01
+    clrc
+    adc a,#$16
+    mov ptr_hi,a
+
+    mov a,sub_idx
+    asl a
+    mov y,a
+    mov a,[ptr_lo]+y
+    beq chk_comp_hi
+    asl a
+    mov x,a
+    mov a,pitch_tbl+x
+    mov $f2,#$32
+    mov $f3,a
+    mov a,pitch_hi+x
+    mov $f2,#$33
+    mov $f3,a
+    mov $f2,#$30
+    mov $f3,#$32
+    mov $f2,#$31
+    mov $f3,#$26
+    mov a,kon_mask
+    or a,#$08
+    mov kon_mask,a
+
+chk_comp_hi:
+    inc y
+    mov a,[ptr_lo]+y
+    beq trigger_voices
+    asl a
+    mov x,a
+    mov a,pitch_tbl+x
+    mov $f2,#$42
+    mov $f3,a
+    mov a,pitch_hi+x
+    mov $f2,#$43
+    mov $f3,a
+    mov $f2,#$40
+    mov $f3,#$24
+    mov $f2,#$41
+    mov $f3,#$34
+    mov a,kon_mask
+    or a,#$10
+    mov kon_mask,a
+
+trigger_voices:
+    mov a,kon_mask
+    beq advance_pos
+    mov $f2,#$5c
+    mov $f3,#$00
+    mov $f2,#$4c
+    mov $f3,a
+
+advance_pos:
+    inc sub_idx
+    mov a,sub_idx
+    cmp a,#$08
+    bcc sub_done
+    mov sub_idx,#$00
+    inc bar_idx
+    mov a,bar_idx
+    cmp a,#$0c
+    bcc sub_done
+    mov bar_idx,#$00
+    inc chorus_idx
+sub_done:
+    ret
