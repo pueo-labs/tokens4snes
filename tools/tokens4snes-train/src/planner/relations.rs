@@ -1,6 +1,9 @@
 //! Development-only scoring and an exact search over predicted relation conflicts.
 
-use super::{Example, Plan, Planners, Style, canonical, decode_relations, keyword_parse, legal};
+use super::{
+    Example, Plan, Planners, Style, canonical, decode_relations, keyword_parse, legal,
+    pair_rel::IntPairRel,
+};
 use std::collections::HashSet;
 use std::fmt::Write as _;
 
@@ -138,7 +141,11 @@ impl Binding {
     }
 }
 
-pub(super) fn study(pl: &Planners<'_>, sets: &[(&str, &[Example])]) -> String {
+pub(super) fn study(
+    pl: &Planners<'_>,
+    sets: &[(&str, &[Example])],
+    pair_rel: Option<&IntPairRel>,
+) -> String {
     let mut out = String::from(concat!(
         "\nDevelopment relation binding (counts, directed triples, near-water excluded):\n",
         "| set | planner | captions | matched | missed | extra | missing source | missing target | reversed | wrong kind | wrong target | exact relation sets | exact with required edges | exact plans | legal |\n",
@@ -148,14 +155,25 @@ pub(super) fn study(pl: &Planners<'_>, sets: &[(&str, &[Example])]) -> String {
         "\n| set | int8 pairs | changed relation sets | constrained wins | constrained losses |\n",
         "| --- | ---: | ---: | ---: | ---: |\n",
     ));
+    let mut pair_vs = String::from(concat!(
+        "\n| set | int8 pairs | pairwise changed | pairwise wins vs greedy | pairwise losses vs greedy |\n",
+        "| --- | ---: | ---: | ---: | ---: |\n",
+    ));
     for (set, examples) in sets {
         for (name, style) in [
             ("canonical", Style::Canonical),
             ("paraphrase", Style::Paraphrase),
             ("novel word", Style::Novel),
         ] {
-            let mut score = [Binding::default(), Binding::default(), Binding::default()];
+            let mut score = [
+                Binding::default(),
+                Binding::default(),
+                Binding::default(),
+                Binding::default(),
+                Binding::default(),
+            ];
             let (mut seen, mut changed, mut wins, mut losses) = (0, 0, 0, 0);
+            let (mut p_changed, mut p_wins, mut p_losses) = (0, 0, 0);
             for ex in examples.iter().filter(|e| e.style == style) {
                 let feats: Vec<_> = pl.feat.feats(&ex.text).into_iter().map(|f| f.0).collect();
                 let logits = pl.int8.logits(&feats);
@@ -172,21 +190,63 @@ pub(super) fn study(pl: &Planners<'_>, sets: &[(&str, &[Example])]) -> String {
                 changed += usize::from(ordinary != adjusted);
                 wins += usize::from(after && !before);
                 losses += usize::from(before && !after);
+                if let Some(pr) = pair_rel {
+                    let (pg, pc) = pr.decode_plan(&ex.text, pl.feat, pl.int8, &logits, pl.layout);
+                    let pg_edges = edges(&pg);
+                    let pc_edges = edges(&pc);
+                    let pg_ok = score[3].add(&ex.plan, &pg, &want, &pg_edges);
+                    let pc_ok = score[4].add(&ex.plan, &pc, &want, &pc_edges);
+                    let _ = pg_ok;
+                    p_changed += usize::from(ordinary != pc_edges);
+                    p_wins += usize::from(pc_ok && !before);
+                    p_losses += usize::from(before && !pc_ok);
+                }
             }
             if seen == 0 {
                 continue;
             }
             let name = format!("{set} {name}");
-            for (arm, score) in ["keyword", "int8 greedy", "int8 constrained"]
-                .into_iter()
-                .zip(score)
-            {
-                score.row(&mut out, &name, arm, seen);
+            let arms: &[(&str, usize)] = if pair_rel.is_some() {
+                &[
+                    ("keyword", 0),
+                    ("int8 greedy", 1),
+                    ("int8 constrained", 2),
+                    ("int8 pairwise", 3),
+                    ("int8 pairwise+constrained", 4),
+                ]
+            } else {
+                &[
+                    ("keyword", 0),
+                    ("int8 greedy", 1),
+                    ("int8 constrained", 2),
+                ]
+            };
+            for &(arm, idx) in arms {
+                score[idx].row(&mut out, &name, arm, seen);
             }
             writeln!(pairs, "| {name} | {seen} | {changed} | {wins} | {losses} |").unwrap();
+            if pair_rel.is_some() {
+                writeln!(
+                    pair_vs,
+                    "| {name} | {seen} | {p_changed} | {p_wins} | {p_losses} |"
+                )
+                .unwrap();
+            }
         }
     }
     out.push_str(&pairs);
+    if let Some(pr) = pair_rel {
+        writeln!(
+            out,
+            "\nPairwise relation scorer payload: {} B (sparse {} B, dense {} B, bias+mult {} B)",
+            pr.payload_bytes(),
+            pr.w_sparse.len(),
+            pr.w_dense.len(),
+            pr.payload_bytes() - pr.w_sparse.len() - pr.w_dense.len()
+        )
+        .unwrap();
+        out.push_str(&pair_vs);
+    }
     out
 }
 

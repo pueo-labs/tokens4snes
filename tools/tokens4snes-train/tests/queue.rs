@@ -162,22 +162,20 @@ fn queue_serializes_workers_and_recovers_only_abandoned_records() {
     // Simulate an abandoned running row followed by a torn completion event.
     let before = fs::read_to_string(&ledger).unwrap();
     fs::write(&ledger, format!("{before}running\t1\tpid=0\ndone\t1\t")).unwrap();
-    let lock = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .open(dir.join("worker.lock"))
-        .unwrap();
-    lock.try_lock().unwrap();
+    let lock = LockHolder::spawn(&dir.join("worker.lock"));
     assert!(!queue(&root, &dir, &["run"]).status.success());
     assert!(fs::read_to_string(&ledger).unwrap().ends_with("done\t1\t"));
-    drop(lock);
+    lock.release();
 
     // Job 1 stays interrupted, job 2 stays cancelled, and jobs 3 and 4 run
     // serially from their saved working directory, not the coordinator's.
     let drained = queue(&root, &dir, &["run"]);
     assert!(!drained.status.success());
-    assert!(String::from_utf8_lossy(&drained.stderr).contains("2 done, 0 failed, 1 interrupted"));
+    let stderr = String::from_utf8_lossy(&drained.stderr);
+    assert!(
+        stderr.contains("2 done, 0 failed, 1 interrupted"),
+        "unexpected drain stderr: {stderr}"
+    );
     let after = fs::read_to_string(&ledger).unwrap();
     let events: Vec<_> = after
         .lines()

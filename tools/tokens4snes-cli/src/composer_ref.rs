@@ -367,11 +367,14 @@ fn nz_nibbles(b: u8) -> u8 {
 
 impl<'a> Composer<'a> {
     pub fn new(k: &'a CartKit, caption: usize) -> Self {
-        let plan = parse(CAPTIONS[caption]);
+        Self::from_plan(k, parse(CAPTIONS[caption]), seed(caption))
+    }
+
+    pub fn from_plan(k: &'a CartKit, plan: Plan, seed: u16) -> Self {
         Composer {
             k,
             plan,
-            seed: seed(caption),
+            seed,
             s: State {
                 g: [[NONE; 160]; 2],
                 objs: Vec::new(),

@@ -12,6 +12,7 @@
 //!
 //! The sealed owner set (test/painter/held-out-prompts.txt) is never read.
 mod net;
+mod pair_rel;
 mod relations;
 mod wordnet;
 
@@ -1534,6 +1535,10 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
     };
     let final_test = args.iter().any(|a| a == "--final-test");
     let relation_study = args.iter().any(|a| a == "--relation-study");
+    let no_pair_rel = args.iter().any(|a| a == "--no-pair-rel");
+    let pair_rel_flag = args.iter().any(|a| a == "--pair-rel") || (relation_study && !no_pair_rel);
+    let pair_epochs: usize = num(args, "--pair-epochs", 4)?;
+    let export_pkg = flag(args, "--export-pkg");
     if relation_study && final_test {
         return Err("--relation-study is development-only and cannot run with --final-test".into());
     }
@@ -1685,12 +1690,28 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
             }
         }
     }
+    let pair_scorer = if pair_rel_flag || export_pkg.is_some() {
+        let t_pr = Instant::now();
+        let pr = pair_rel::train_pair_scorer(&data.train, &feat, &int8, layout, seed, pair_epochs);
+        say(
+            &mut report,
+            format!(
+                "trained integer pairwise relation scorer ({} B, {pair_epochs} epochs) in {:.1}s",
+                pr.payload_bytes(),
+                t_pr.elapsed().as_secs_f64()
+            ),
+        );
+        Some(pr)
+    } else {
+        None
+    };
+
     let table = pl.table(&[("dev", &data.dev), ("dev-combo", &data.dev_combo)]);
     say(&mut report, format!("\nDev results (percent):\n{}\n{table}", Score::HEADER));
     if relation_study {
         say(
             &mut report,
-            relations::study(&pl, &relation_sets),
+            relations::study(&pl, &relation_sets, pair_scorer.as_ref()),
         );
     }
     if final_test {
@@ -1712,6 +1733,29 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
             ),
         );
     }
+    if let Some(pkg_dir) = export_pkg {
+        let pkg_path = Path::new(&pkg_dir);
+        let manifest_path = export_planner_pkg(
+            pkg_path,
+            &int8,
+            pair_scorer.as_ref(),
+            buckets as usize,
+            seed,
+            epochs as u64,
+        )?;
+        let verified = crate::model_pkg::check_package(&manifest_path)?;
+        say(
+            &mut report,
+            format!(
+                "exported t4s-pkg-v1 ({}, {} tensors, {} B, sha256={}) to {}",
+                verified.manifest.family.as_str(),
+                verified.manifest.tensors.len(),
+                verified.total_tensor_bytes,
+                verified.manifest_sha256,
+                manifest_path.display()
+            ),
+        );
+    }
     if let Some(dir) = flag(args, "--out") {
         let dir = Path::new(&dir);
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -1724,12 +1768,180 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
                 std::fs::write(dir.join(&file), bytes).map_err(|e| e.to_string())?;
             }
         }
+        if let Some(pr) = pair_scorer.as_ref() {
+            for (name, bytes) in pr.tensors() {
+                writeln!(manifest, "{name}\t{}\t{}", bytes.len(), crate::ckpt::sha256_hex(&bytes)).unwrap();
+                std::fs::write(dir.join(&name), bytes).map_err(|e| e.to_string())?;
+            }
+        }
         std::fs::write(dir.join("manifest.tsv"), &manifest).map_err(|e| e.to_string())?;
         say(&mut report, format!("wrote tensors and manifest.tsv to {}", dir.display()));
         std::fs::write(dir.join("report.md"), &report).map_err(|e| e.to_string())?;
     }
     say(&mut report, format!("total {:.0}s", start.elapsed().as_secs_f64()));
     Ok(format!("planner: {} report lines", report.lines().count()))
+}
+
+fn export_planner_pkg(
+    dir: &Path,
+    int8: &IntNet,
+    pair_rel: Option<&pair_rel::IntPairRel>,
+    buckets: usize,
+    seed: u64,
+    updates: u64,
+) -> Result<std::path::PathBuf, String> {
+    use crate::model_pkg::{
+        CorpusRole, EmitMode, LayerOp, LayerSpec, ModelFamily, PackageManifest, RoundingRule,
+        SealedBinding, TensorFormat, TensorSpec, sha256_hex,
+    };
+
+    std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    let mut tensors = Vec::new();
+    let mut layers = Vec::new();
+
+    let mut add_tensor = |name: &str,
+                          format: TensorFormat,
+                          shape: Vec<usize>,
+                          bytes: &[u8]|
+     -> Result<(), String> {
+        let rel = format!("{name}.bin");
+        std::fs::write(dir.join(&rel), bytes)
+            .map_err(|e| format!("write {rel}: {e}"))?;
+        tensors.push(TensorSpec {
+            name: name.to_string(),
+            rel_path: rel,
+            format,
+            shape,
+            bytes: bytes.len(),
+            sha256: sha256_hex(bytes),
+        });
+        Ok(())
+    };
+
+    let row_scale_bytes = |mults: &[i64], accum_bound: u64| -> Vec<u8> {
+        let max_num = (i32::MAX as u64 / accum_bound.max(1))
+            .min(u64::from(u16::MAX))
+            .max(1);
+        let mut out = Vec::with_capacity(mults.len() * 3);
+        for &m in mults {
+            let mag = m.unsigned_abs().max(1);
+            let mut shift = 0u8;
+            let mut val = mag;
+            while val > max_num && shift < 24 {
+                val >>= 1;
+                shift += 1;
+            }
+            let num = (val.min(max_num) as u16).max(1);
+            out.extend_from_slice(&num.to_le_bytes());
+            out.push(shift);
+        }
+        out
+    };
+
+    let emb_bytes: Vec<u8> = int8.e.iter().map(|&v| v as u8).collect();
+    add_tensor("emb", TensorFormat::I8, vec![buckets, int8.d], &emb_bytes)?;
+    layers.push(LayerSpec {
+        index: layers.len(),
+        op: LayerOp::Embed,
+        rows: buckets,
+        cols: int8.d,
+        format: TensorFormat::I8,
+        shift: 0,
+        accum_bound: 127 * 32,
+        tensor_name: "emb".into(),
+        scale_tensor: None,
+    });
+
+    for (wname, sname, layer, op) in [
+        ("l1_w", "l1_s", &int8.l1, LayerOp::I8Proj),
+        ("l2_w", "l2_s", &int8.l2, LayerOp::I8Proj),
+        ("head_w", "head_s", &int8.lh, LayerOp::HeadI8),
+    ] {
+        let rows = layer.bias.len();
+        let cols = layer.cols;
+        let accum_bound = (cols as u64) * 127 * 127;
+        let wbytes: Vec<u8> = layer.w.iter().map(|&v| v as u8).collect();
+        let sbytes = row_scale_bytes(&layer.mult, accum_bound);
+        add_tensor(wname, TensorFormat::I8, vec![rows, cols], &wbytes)?;
+        add_tensor(sname, TensorFormat::RowScaleU16U8, vec![rows], &sbytes)?;
+        layers.push(LayerSpec {
+            index: layers.len(),
+            op,
+            rows,
+            cols,
+            format: TensorFormat::I8,
+            shift: 8,
+            accum_bound,
+            tensor_name: wname.into(),
+            scale_tensor: Some(sname.into()),
+        });
+    }
+
+    if let Some(pr) = pair_rel {
+        let accum_bound = (pair_rel::PAIR_BUCKETS as u64) * 127;
+        let sp_bytes: Vec<u8> = pr.w_sparse.iter().map(|&v| v as u8).collect();
+        let pr_scales = row_scale_bytes(&pr.mult, accum_bound);
+        add_tensor(
+            "pair_rel_w",
+            TensorFormat::I8,
+            vec![5, pair_rel::PAIR_BUCKETS],
+            &sp_bytes,
+        )?;
+        add_tensor("pair_rel_s", TensorFormat::RowScaleU16U8, vec![5], &pr_scales)?;
+        layers.push(LayerSpec {
+            index: layers.len(),
+            op: LayerOp::TableLookup,
+            rows: 5,
+            cols: pair_rel::PAIR_BUCKETS,
+            format: TensorFormat::I8,
+            shift: 8,
+            accum_bound,
+            tensor_name: "pair_rel_w".into(),
+            scale_tensor: Some("pair_rel_s".into()),
+        });
+    }
+
+    let manifest = PackageManifest {
+        family: ModelFamily::PicturePlanner,
+        name: "fast-picture-planner-v1".into(),
+        rounding: RoundingRule::HalfUpCarry,
+        act_frac_bits: 7,
+        logit_frac_bits: 8,
+        accum_bits: 32,
+        symbol_set_name: "scene-composer-concepts-23".into(),
+        symbol_set_size: NCON,
+        symbol_set_sha256: sha256_hex(NAMES.join("\n").as_bytes()),
+        emit_mode: EmitMode::RomPack,
+        recipe: "planner-int8-pairwise-v1".into(),
+        seed,
+        trainer_rev: option_env!("T4S_GIT_REV").unwrap_or("dev").into(),
+        backend: "cpu".into(),
+        optimizer: "adam".into(),
+        schedule: "cosine".into(),
+        updates,
+        parent_sha256: None,
+        corpus_source: "scene-composer-grammar".into(),
+        corpus_rev: "v1".into(),
+        corpus_license: "Apache-2.0".into(),
+        corpus_role: CorpusRole::Synthetic,
+        corpus_split_rule: "plan-sha256-held-pairs".into(),
+        corpus_sha256: sha256_hex(format!("planner-buckets-{buckets}-seed-{seed}").as_bytes()),
+        teacher_spec: "none".into(),
+        judge_rubric: "none".into(),
+        eval_dev_summary: "dev-relation-study".into(),
+        eval_sealed_sha256: None,
+        sealed: vec![SealedBinding {
+            path: "test/sealed/painter-captions-v1.tsv".into(),
+            sha256: "0b954e7d353d77f13a000ff7479701b802526b4965ac064a61ccfc58fa26a51d".into(),
+        }],
+        corpus_docs: Vec::new(),
+        layers,
+        tensors,
+    };
+    let manifest_path = dir.join("manifest.t4s");
+    std::fs::write(&manifest_path, manifest.render())
+        .map_err(|e| format!("write manifest: {e}"))?;
+    Ok(manifest_path)
 }
 
 #[cfg(test)]
@@ -1861,5 +2073,34 @@ mod tests {
         assert!(a.iter().any(|x| x.1 == 0), "the mapped word's raw features carry its dropout group");
         assert!(a.iter().any(|x| x.0 == fnv(b'C', &["#8"]) % 4096));
         assert_eq!(fnv(b'U', &["LOG"]), fnv(b'U', &["LOG"]));
+    }
+
+    #[test]
+    fn relation_study_runs_pairwise_scorer_and_exports_valid_pkg() {
+        let dir = std::env::temp_dir().join(format!("t4s-planner-pkg-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let out_dir = dir.join("out");
+        let pkg_dir = dir.join("pkg");
+        let mut args: Vec<String> = "planner --plans 160 --paraphrases 2 --epochs 1 --ternary-epochs 0 --pair-epochs 2 --threads 1 --buckets 64 --dim 8 --hidden 8 --votes --relation-study"
+            .split_whitespace()
+            .map(String::from)
+            .collect();
+        args.extend([
+            "--out".into(),
+            out_dir.to_str().unwrap().into(),
+            "--export-pkg".into(),
+            pkg_dir.to_str().unwrap().into(),
+        ]);
+        run(&args).unwrap();
+        let report = std::fs::read_to_string(out_dir.join("report.md")).unwrap();
+        assert!(report.contains("int8 pairwise+constrained"));
+        assert!(report.contains("Pairwise relation scorer payload: 2680 B"));
+        assert!(report.contains("exported t4s-pkg-v1 (picture-planner"));
+        let verified = crate::model_pkg::check_package(&pkg_dir.join("manifest.t4s")).unwrap();
+        assert_eq!(
+            verified.manifest.family,
+            crate::model_pkg::ModelFamily::PicturePlanner
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
