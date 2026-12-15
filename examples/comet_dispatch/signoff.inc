@@ -210,6 +210,18 @@ comet_restore:
     .a8
     lda #1
     sta NMITIMEN
+    lda f:$7e3205
+    beq :+
+    rep #$20
+    .a16
+    lda #0
+    sta f:LIVE_IDS
+    sta f:LIVE_IDS+2
+    lda #3
+    sta f:LIVE_FINISHED
+    sep #$20
+    .a8
+:
     vblank_edge
     lda #$80
     sta INIDISP
@@ -228,7 +240,7 @@ comet_restore:
     inx
     cpx #COMET_LAST+2-PHASE
     bne @restore
-    lda a:$4218
+    lda #$ffff
     sta a:LAST_PAD
     sep #$20
     .a8

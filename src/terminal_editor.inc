@@ -36,6 +36,7 @@
     ; Open on Rune. A completed or canceled free turn returns to that editor.
     stz a:$0610
     stz a:$0616
+    stz a:CAST_CHORD
     lda f:$7e33f6
     bne :+
     inc a:$0610
@@ -43,9 +44,10 @@
     sta f:$7e33f6
 :
 .endif
+    ; A button held through power-on or generation is not a fresh press.
     rep #$20
     .a16
-    lda a:$4218
+    lda #$ffff
     sta a:$0540
     sep #$20
     .a8
@@ -129,6 +131,79 @@
     lda a:$4218
     sta a:$0540
     pla
+.ifdef CHAT_CAST
+    ; In the free writer (ACTOR == 0), Y+Start triggers the direct tool in
+    ; either press order without clobbering the draft or launching AI.
+    ldx a:$0610
+    bne @cast_actor
+    bit #$afff
+    beq :+
+    sep #$20
+    .a8
+    stz a:CAST_CHORD
+    rep #$20
+    .a16
+:
+    bit #$5000
+    beq @cast_check_release
+    pha
+    lda a:$0540
+    and #$5000
+    cmp #$5000
+    pla
+    bcc @cast_arm
+    sep #$20
+    .a8
+    stz a:CAST_CHORD
+    jmp @cast_free_tool
+@cast_arm:
+    .a16
+    bit #$1000
+    beq @cast_arm_y
+    sep #$20
+    .a8
+    lda #2
+    sta a:CAST_CHORD
+    jmp @again
+@cast_arm_y:
+    sep #$20
+    .a8
+    lda #1
+    sta a:CAST_CHORD
+    jmp @again
+@cast_check_release:
+    .a16
+    pha
+    lda a:CAST_CHORD
+    and #255
+    beq @cast_no_rel
+    cmp #2
+    beq @cast_rel_start
+    lda a:$0540
+    and #$4000
+    bne @cast_no_rel
+    sep #$20
+    .a8
+    stz a:CAST_CHORD
+    rep #$20
+    .a16
+    pla
+    jmp @use_card
+@cast_rel_start:
+    lda a:$0540
+    and #$1000
+    bne @cast_no_rel
+    sep #$20
+    .a8
+    stz a:CAST_CHORD
+    rep #$20
+    .a16
+    pla
+    jmp @submit
+@cast_no_rel:
+    pla
+@cast_actor:
+.endif
     bit #$1000
     beq @editing
     jmp @submit
@@ -475,6 +550,14 @@
     lda a:$0541
     and #$40
     beq :+
+@cast_free_tool:
+    ldx a:PLEN
+@tool_validate:
+    cpx #0
+    beq @chat_empty
+    dex
+    lda a:PROMPT,x
+    beq @tool_validate
     jsr quick_run
     jsl f:$0cb012
     jmp @upload
@@ -696,6 +779,7 @@ PROGRESS_COUNT = $7e3206
 .endproc
 
 CANCEL_FLAG = $7e3205
+CAST_CHORD = $054a
 status_lines:
 stopped_note: .byte 19,20,15,16,16,5,4,0,0,4,18,1,6,20,0,11,5,16,20
 stopped_note_end:

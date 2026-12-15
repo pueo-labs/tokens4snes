@@ -24,7 +24,7 @@ fn lettering(text: &str) -> Vec<u8> {
 /// a piece that starts with a space starts a word, a word that would pass
 /// column 28 moves to the next row without its space, and a longer run is
 /// cut at 28 columns. Copy past the fourth row is not shown.
-fn radio_lines(pieces: &[String]) -> Vec<String> {
+pub(super) fn radio_lines(pieces: &[String]) -> Vec<String> {
     const WIDTH: usize = 28;
     const ROWS: usize = 4;
     let mut lines = vec![String::new()];
@@ -72,7 +72,7 @@ fn radio_lines(pieces: &[String]) -> Vec<String> {
     lines
 }
 
-fn radio_pieces(tok: &crate::ref_model::Tokenizer, ids: &[usize]) -> Vec<String> {
+pub(super) fn radio_pieces(tok: &crate::ref_model::Tokenizer, ids: &[usize]) -> Vec<String> {
     ids.iter()
         .map(|&id| {
             if id == 1 || id == 2 {
@@ -84,7 +84,7 @@ fn radio_pieces(tok: &crate::ref_model::Tokenizer, ids: &[usize]) -> Vec<String>
         .collect()
 }
 
-fn verify_radio_copy(frame: &emu::RgbImage, lines: &[String]) -> Result<(), String> {
+pub(super) fn verify_radio_copy(frame: &emu::RgbImage, lines: &[String]) -> Result<(), String> {
     for (row, line) in [20, 22, 24, 26].into_iter().zip(lines) {
         crate::scene_tiles::verify_caption(frame, row, line)?;
     }
@@ -122,7 +122,7 @@ fn verify_sea_dots(
     Ok(seen)
 }
 
-fn install(
+pub(super) fn install(
     repo: &Path,
     rom: &mut [u8],
     tok: &crate::ref_model::Tokenizer,

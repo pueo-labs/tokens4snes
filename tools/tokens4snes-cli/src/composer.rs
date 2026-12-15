@@ -35,7 +35,7 @@ pub(crate) const PENCIL_SOFT: [u8; 3] = [12, 10, 9];
 pub(crate) const TENTHS_STEP: u32 = 10905;
 
 // WRAM addresses shared with examples/scene_composer/composer.s.
-const W_DONE: usize = 0x0010;
+pub(crate) const W_DONE: usize = 0x0010;
 /// Counts narration rows that ran past column 29 or pages past two rows.
 const W_NAR_OVF: usize = 0x0118;
 const W_FRAMES: usize = 0x0104;
@@ -556,7 +556,11 @@ fn press_field(caption: usize) -> u32 {
     PAD_START + 10 * caption as u32
 }
 
-fn caption_pad(caption: usize) -> impl Fn(u32) -> u16 {
+pub(crate) fn image_bytes(repo: &Path) -> Result<Vec<u8>, String> {
+    Ok(image(repo)?.rom)
+}
+
+pub(crate) fn caption_pad(caption: usize) -> impl Fn(u32) -> u16 {
     const DOWN: u16 = 1 << 5;
     const A: u16 = 1 << 8;
     move |f: u32| {

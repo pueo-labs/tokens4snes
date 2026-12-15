@@ -68,7 +68,7 @@ The live turn generates two vocabulary tokens. The five-layer transformer reads 
 | Lantern and key | 1, 298, 425, 306 | 1390 / 3008 | 1057 / 807 | 382, 394 |
 | Bell and key | 1, 280, 323, 419 | 2129 / 5708 | 959 / 425 | 382, 394 |
 
-Mesen-S and Snes9x ran identical live ROM `2fce1ba91a21279ae288de857eebfe21100e59a79507032ec3b2bc555d5dc6bc`. Both prompts produced the same two model words, **WE SAW**, with different logits. For each turn the emulator matched the integer reference on the two emitted IDs, four candidate scores, all 512 final logits and all five layers' KV records at every used position. It checked the printed line, cancellation, the missing-pair refusal and the independent solve. `--fixture-model` exercises the same link and replay using deterministic synthetic weights for environments without the checkpoint. `--turn-capture` remains part of the default authored replay.
+Mesen-S and Snes9x ran identical live ROM `3763aab4d8dd2b10bfa2328198acbc2a7c960748b627099cf43665be69b6713d`. Both prompts produced the same two model words, **WE SAW**, with different logits. For each turn the emulator matched the integer reference on the two emitted IDs, four candidate scores, all 512 final logits and all five layers' KV records at every used position. It checked the printed line, cancellation, the missing-pair refusal and the independent solve. `--fixture-model` exercises the same link and replay using deterministic synthetic weights for environments without the checkpoint. `--turn-capture` remains part of the default authored replay.
 
 The Snes9x capture of the first live comparison has PNG SHA256 `c7dce42e073a1b4cbe6eddace7ef823815d09be9b499fc57a5eff8bf4d7ba9f4`.
 

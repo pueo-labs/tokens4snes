@@ -210,6 +210,8 @@ fn dispatch() -> Result<(), String> {
         "saved-replay-check" => finish("saved-replay-check", json, projection::saved_replay::run(&repo, &args)),
         "station-head-check" => finish("station-head-check", json, projection::station_head::run(&repo, &args)),
         "action-desk-check" => finish("action-desk-check",json,projection::action_desk(&repo,&args,true)),
+        "controls-check" => finish("controls-check", json, projection::cancel_controls::run(&repo, &args)),
+        "boot-check" => finish("boot-check", json, projection::boot_check::run(&repo, &args)),
         "phrase-replay" => finish("phrase-replay", json, projection::phrase_replay(&repo,&args)),
         "phrase-check" => finish("phrase-check", json, phrase::check(&repo, flag_path(&args, "--core").as_deref())),
         "phrase-study" => finish("phrase-study", json, phrase::run(&repo, &args)),

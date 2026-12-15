@@ -118,6 +118,23 @@ fn has_models(repo: &Path) -> bool {
     ["models/stories260K.bin", "models/tok512.bin"].iter().all(|p| repo.join(p).is_file())
 }
 
+pub(crate) fn cold_boot_editions(repo: &Path, core: &Path, include_live: bool) -> Result<Vec<(String, String, u32)>, String> {
+    let dir = crate::scratch::Scratch::new("boot-editions")?;
+    let mut rows = Vec::new();
+    for cart in CARTS {
+        if cart.model && (!include_live || !has_models(repo)) {
+            continue;
+        }
+        let path = dir.path().join(cart.file);
+        produce(repo, cart, &path)?;
+        let rom = crate::read_capped(&path, sfc::MAX_ROM)?;
+        let (first, _) = crate::emu::probe_cold_boot(core, &rom, None, 240, |_| 0)?;
+        let field = first.ok_or_else(|| format!("{} produced no visible picture within 240 fields", cart.file))?;
+        rows.push((cart.file.to_string(), format!("{} ({})", cart.game, cart.edition), field));
+    }
+    Ok(rows)
+}
+
 fn produce(repo: &Path, cart: &Cart, out: &Path) -> Result<String, String> {
     let out = out.to_str().ok_or("output path is not UTF-8")?.to_owned();
     let tail = |verb: &str, rest: &[&str]| -> Vec<String> {

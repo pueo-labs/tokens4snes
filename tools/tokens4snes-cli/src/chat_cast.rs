@@ -16,7 +16,7 @@ const NUMBERS: [&str; 9] = [
     "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE",
 ];
 
-fn tiles(text: &str) -> Result<[u8; 30], String> {
+pub(in crate::projection) fn tiles(text: &str) -> Result<[u8; 30], String> {
     if text.len() > 30
         || !text
             .bytes()

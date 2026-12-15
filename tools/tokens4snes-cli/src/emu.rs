@@ -2454,6 +2454,175 @@ pub(crate) fn drive_battery_until(core: &Path, rom: &[u8], done: (usize, u8), fr
     drive_with_budget(core, rom, Some(done), Budget::Battery(frames, save), false, Some(buttons))
 }
 
+// libretro exposes one callback set per loaded core; serialize the host and PCM state.
+static EMU_SESSION: Mutex<()> = Mutex::new(());
+
+/// Run from reset to `fork_at`, capture a full core save state via
+/// `retro_serialize`, and replay each `(end_frame, buttons)` fork from that
+/// exact snapshot. Cuts multi-frame commit-bracket replays by ~10x while
+/// keeping identical from-reset CPU/PPU/WRAM/VRAM/SRAM state at `fork_at`.
+pub(crate) fn drive_forks(
+    core_path: &Path,
+    rom: &[u8],
+    battery: Option<&[u8]>,
+    fork_at: u32,
+    prefix_pad: impl Fn(u32) -> u16,
+    forks: &[(u32, &dyn Fn(u32) -> u16)],
+) -> Result<Vec<(EmuRun, Vec<u8>)>, String> {
+    if forks.iter().any(|&(end, _)| end <= fork_at) {
+        return Err("fork end frame must be greater than fork_at".into());
+    }
+    let _session = EMU_SESSION.lock().map_err(|_| "emulator session lock")?;
+    let temp = crate::scratch::Scratch::new("emu-fork")?;
+    let scratch = temp.path();
+    let rom_path = scratch.join("rom.sfc");
+    fs::write(&rom_path, rom).map_err(|e| format!("write rom: {e}"))?;
+    let system = CString::new(scratch.to_str().ok_or("scratch path")?).map_err(|_| "dir")?;
+    let save = system.clone();
+    {
+        let mut host = HOST.lock().map_err(|_| "emu lock")?;
+        *host = Some(HostState {
+            cold_title: false,
+            system_dir: Box::leak(system.into_boxed_c_str()),
+            save_dir: Box::leak(save.into_boxed_c_str()),
+            pixels: Vec::new(),
+            width: 0,
+            height: 0,
+            format: 0,
+            log: Vec::new(),
+            buttons: 0,
+        });
+    }
+    let loaded = load_core(core_path)?;
+    let outcome = unsafe { execute_forks(&loaded, &rom_path, rom, battery, fork_at, &prefix_pad, forks) };
+    unsafe { (loaded.fns.deinit)() };
+    loader::close(loaded.handle);
+    outcome
+}
+
+unsafe fn execute_forks(
+    loaded: &Loaded,
+    rom_path: &Path,
+    rom: &[u8],
+    battery: Option<&[u8]>,
+    fork_at: u32,
+    prefix_pad: &dyn Fn(u32) -> u16,
+    forks: &[(u32, &dyn Fn(u32) -> u16)],
+) -> Result<Vec<(EmuRun, Vec<u8>)>, String> {
+    unsafe {
+        (loaded.fns.set_environment)(Some(environment));
+        (loaded.fns.init)();
+        (loaded.fns.set_video)(Some(video));
+        (loaded.fns.set_audio)(Some(audio));
+        (loaded.fns.set_audio_batch)(Some(audio_batch));
+        (loaded.fns.set_input_poll)(Some(poll_input));
+        (loaded.fns.set_input_state)(Some(input_state));
+    }
+    let mut info = RetroSystemInfo {
+        library_name: ptr::null(),
+        library_version: ptr::null(),
+        valid_extensions: ptr::null(),
+        need_fullpath: false,
+        block_extract: false,
+    };
+    unsafe { (loaded.fns.get_system_info)(&mut info) };
+    let path = CString::new(rom_path.to_str().ok_or("rom path")?).map_err(|_| "rom path")?;
+    let game = RetroGameInfo {
+        path: path.as_ptr(),
+        data: if info.need_fullpath { ptr::null() } else { rom.as_ptr() },
+        size: if info.need_fullpath { 0 } else { rom.len() },
+        meta: ptr::null(),
+    };
+    if !unsafe { (loaded.fns.load_game)(&game) } {
+        return Err(format!("core rejected the ROM ({})", tail_log()));
+    }
+    let snes9x = !info.library_name.is_null()
+        && unsafe { CStr::from_ptr(info.library_name) }.to_bytes().eq_ignore_ascii_case(b"snes9x");
+    let result = run_forks_loaded(loaded, battery, fork_at, prefix_pad, forks, snes9x);
+    unsafe { (loaded.fns.unload)() };
+    result
+}
+
+fn run_forks_loaded(
+    loaded: &Loaded,
+    battery: Option<&[u8]>,
+    fork_at: u32,
+    prefix_pad: &dyn Fn(u32) -> u16,
+    forks: &[(u32, &dyn Fn(u32) -> u16)],
+    snes9x: bool,
+) -> Result<Vec<(EmuRun, Vec<u8>)>, String> {
+    unsafe { (loaded.fns.set_port)(0, DEVICE_JOYPAD) };
+    match power_on() {
+        PowerOn::Zero => {}
+        mode if snes9x => fill_power_on(loaded, mode)?,
+        _ => {}
+    }
+    if let Some(save) = battery {
+        let ptr = battery_ptr(loaded, save.len())?;
+        unsafe { ptr::copy_nonoverlapping(save.as_ptr(), ptr, save.len()) };
+    }
+    for f in 0..fork_at {
+        if let Some(host) = HOST.lock().map_err(|_| "emu lock")?.as_mut() {
+            host.buttons = prefix_pad(f);
+        }
+        unsafe { (loaded.fns.run)() };
+    }
+    let size = unsafe { (loaded.fns.serialize_size)() };
+    let mut state = vec![0u8; size];
+    if size == 0 || !unsafe { (loaded.fns.serialize)(state.as_mut_ptr().cast(), size) } {
+        return Err("core refused save-state snapshot at fork point".into());
+    }
+    let mut fork_sram = vec![0u8; battery.map_or(0, <[u8]>::len)];
+    if !fork_sram.is_empty() {
+        read_battery(loaded, &mut fork_sram)?;
+    }
+    let mut out = Vec::with_capacity(forks.len());
+    for &(end_frame, buttons) in forks {
+        if !unsafe { (loaded.fns.unserialize)(state.as_ptr().cast(), size) } {
+            return Err("core rejected save-state restore at fork point".into());
+        }
+        if !fork_sram.is_empty() {
+            let ptr = battery_ptr(loaded, fork_sram.len())?;
+            unsafe { ptr::copy_nonoverlapping(fork_sram.as_ptr(), ptr, fork_sram.len()) };
+        }
+        for f in fork_at..end_frame {
+            if let Some(host) = HOST.lock().map_err(|_| "emu lock")?.as_mut() {
+                host.buttons = buttons(f);
+            }
+            unsafe { (loaded.fns.run)() };
+        }
+        let wram = with_wram(loaded, |bytes| bytes.to_vec())?;
+        let mut sram_out = vec![0u8; fork_sram.len()];
+        if !sram_out.is_empty() {
+            read_battery(loaded, &mut sram_out)?;
+        }
+        out.push((finish(end_frame, wram), sram_out));
+    }
+    Ok(out)
+}
+
+/// Run from reset and record the first 1-based field showing any non-black pixel.
+/// When `done` is `None`, stops immediately on that first visible field.
+pub(crate) fn probe_cold_boot(
+    core: &Path,
+    rom: &[u8],
+    done: Option<(usize, u8)>,
+    max_fields: u32,
+    buttons: impl Fn(u32) -> u16,
+) -> Result<(Option<u32>, EmuRun), String> {
+    let mut first_visible = None;
+    let stop_on_visible = done.is_none();
+    let run = drive_with_budget(
+        core,
+        rom,
+        done,
+        Budget::ColdBoot { max_fields, first_visible: &mut first_visible, stop_on_visible },
+        false,
+        Some(buttons),
+    )?;
+    Ok((first_visible, run))
+}
+
 #[derive(Default)]
 pub(crate) struct AudioTrace {
     pub sample_rate: f64,
@@ -2610,6 +2779,11 @@ pub(crate) fn drive_unattended(
 enum Budget<'a> {
     Watch(u32, WatchObserver<'a>, &'a mut RetroAvInfo),
     ScreenPlayer(u32, ScreenObserver<'a>),
+    ColdBoot {
+        max_fields: u32,
+        first_visible: &'a mut Option<u32>,
+        stop_on_visible: bool,
+    },
     PadCheckpoints {
         last: u32,
         remaining: &'a [u32],
@@ -2643,9 +2817,7 @@ fn drive_with_budget(
     clear_wram: bool,
     pad_replay: Option<impl Fn(u32) -> u16>,
 ) -> Result<EmuRun, String> {
-    // libretro exposes one callback set per loaded core; serialize the host and PCM state.
-    static SESSION: Mutex<()> = Mutex::new(());
-    let _session = SESSION.lock().map_err(|_| "emulator session lock")?;
+    let _session = EMU_SESSION.lock().map_err(|_| "emulator session lock")?;
     let temp = crate::scratch::Scratch::new("emu")?;
     let scratch = temp.path();
     let rom_path = scratch.join("rom.sfc");
@@ -2851,6 +3023,7 @@ fn run_loaded(
     }
     let max_frames = match budget {
         Budget::Battery(frames, _) | Budget::Audio(frames, ..) | Budget::Observed(frames, _) => frames,
+        Budget::ColdBoot { max_fields, .. } => max_fields,
         Budget::PadCheckpoints { last, .. } | Budget::ScreenPlayer(last, _) => last,
         Budget::ColdTitle(_) => 8,
         Budget::Frames(n) | Budget::Watch(n, ..) => n,
@@ -2901,6 +3074,18 @@ fn run_loaded(
             observe(&view)?;
             *remaining = &remaining[1..];
             if remaining.is_empty() { return Ok(view); }
+        }
+        if let Budget::ColdBoot { first_visible, stop_on_visible, .. } = &mut budget
+            && first_visible.is_none()
+        {
+            let view = finish(frames, Vec::new());
+            if view.frame.as_ref().is_some_and(|f| f.rgb.iter().any(|&px| px != [0, 0, 0])) {
+                **first_visible = Some(frames);
+                if *stop_on_visible {
+                    let wram = with_wram(loaded, |bytes| bytes.to_vec())?;
+                    return Ok(finish(frames, wram));
+                }
+            }
         }
         if let Budget::Observed(_, observe) = &mut budget {
             with_wram(loaded, |ram| observe(frames, ram))??;

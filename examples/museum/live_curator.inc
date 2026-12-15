@@ -121,18 +121,15 @@ live_cancel:
     rep #$30
     .a16
     .i16
+    lda #0
+    sta f:LIVE_IDS
+    sta f:LIVE_IDS+2
     lda #3
     bra live_restore
 live_done:
     rep #$30
     .a16
     .i16
-    lda f:LIVE_PAIR
-    sta f:VISIT_PAIR
-    lda f:LIVE_IDS
-    sta f:VISIT_IDS
-    lda f:LIVE_IDS+2
-    sta f:VISIT_IDS+2
     lda #2
 live_restore:
     sta f:LIVE_RENDER
@@ -147,6 +144,26 @@ live_restore:
     rep #$30
     .a16
     .i16
+    lda f:$7e3205
+    and #255
+    beq @live_commit
+    lda #0
+    sta f:LIVE_IDS
+    sta f:LIVE_IDS+2
+    lda #3
+    sta f:LIVE_RENDER
+    bra @live_stack
+@live_commit:
+    lda f:LIVE_RENDER
+    cmp #2
+    bne @live_stack
+    lda f:LIVE_PAIR
+    sta f:VISIT_PAIR
+    lda f:LIVE_IDS
+    sta f:VISIT_IDS
+    lda f:LIVE_IDS+2
+    sta f:VISIT_IDS+2
+@live_stack:
     lda f:LIVE_STACK
     tcs
     lda #$1200
@@ -167,7 +184,7 @@ live_restore:
     inx
     cpx #28
     bne @kit
-    lda a:$4218
+    lda #$ffff
     sta a:LAST_PAD
     lda #1
     sta a:READY

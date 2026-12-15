@@ -870,9 +870,9 @@ impl Cpu {
                 let addr = self.fetch16()?;
                 self.rmw(self.dbr, addr, op == 0xEE)?;
             }
-            0xE6 => {
+            0xE6 | 0xC6 => {
                 let off = self.fetch()?;
-                self.rmw(0, self.dp(off), true)?;
+                self.rmw(0, self.dp(off), op == 0xE6)?;
             }
             0xC5 => {
                 let off = self.fetch()?;
@@ -978,6 +978,11 @@ impl Cpu {
                 let value = self.read_m(self.dbr, self.indexed(base, self.x))?;
                 self.logic(value, 2);
             }
+            0x45 => {
+                let off = self.fetch()?;
+                let value = self.read_m(0, self.dp(off))?;
+                self.logic(value, 2);
+            }
             0x4D => {
                 let addr = self.fetch16()?;
                 let value = self.read_m(self.dbr, addr)?;
@@ -1062,6 +1067,11 @@ impl Cpu {
             0xE0 => {
                 let imm = self.fetch_x()?;
                 self.cmp_index(self.x, imm);
+            }
+            0xC4 => {
+                let off = self.fetch()?;
+                let value = self.read_x_at(0, self.dp(off))?;
+                self.cmp_index(self.y, value);
             }
             0xCC => {
                 let addr = self.fetch16()?;

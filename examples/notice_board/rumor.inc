@@ -148,6 +148,12 @@ rumor_restore:
     .a8
     lda #1
     sta f:$004200
+    cpx #0
+    bne :+
+    lda f:$7e3205
+    beq :+
+    ldx #1
+:
     rep #$30
     .a16
     .i16
@@ -169,7 +175,7 @@ rumor_restore:
     cpy #OWNER_READ+2
     bne @restore
     stx z:RT_CANCEL_REQ
-    lda a:$4218
+    lda #$ffff
     sta z:PREVIOUS
     stz z:MAP_READY
     ldx #0
@@ -182,6 +188,9 @@ rumor_restore:
     bne @room
     lda z:RT_CANCEL_REQ
     beq :+
+    lda #0
+    sta f:LIVE_IDS
+    sta f:LIVE_IDS+2
     stz a:TEXT
     stz a:TEXT+2
     lda #0

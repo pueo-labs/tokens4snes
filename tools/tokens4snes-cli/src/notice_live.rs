@@ -5,10 +5,10 @@ use std::path::Path;
 
 const MARKER: &[u8] = b"NOTICE-LIVE-PROMPTS\0";
 #[path = "notice_context.rs"]
-mod notice_context;
-const WORDS: [&str; 4] = ["I", "we", "saw", "had"];
+pub(super) mod notice_context;
+pub(super) const WORDS: [&str; 4] = ["I", "we", "saw", "had"];
 
-fn cartridge(
+pub(super) fn cartridge(
     repo: &Path,
     project: &Path,
     dir: &Path,
@@ -275,7 +275,7 @@ fn publish_stage(run: &emu::EmuRun, stages: Option<&Path>, name: &str) -> Result
     Ok(())
 }
 
-fn check_line(run: &emu::EmuRun, line: &str) -> Result<(), String> {
+pub(super) fn check_line(run: &emu::EmuRun, line: &str) -> Result<(), String> {
     let frame = emu::crop_black(run.frame.as_ref().ok_or("missing Notice Board frame")?);
     scene_tiles::verify_caption(&frame, 21, line)
 }

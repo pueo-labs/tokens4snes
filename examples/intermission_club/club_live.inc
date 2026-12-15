@@ -215,6 +215,15 @@ club_restore:
     .a8
     lda #1
     sta NMITIMEN
+    lda f:$7e3205
+    beq :+
+    rep #$20
+    .a16
+    lda #3
+    sta f:LIVE_FINISHED
+    sep #$20
+    .a8
+:
     lda #$8f
     sta INIDISP
     rep #$30
@@ -232,7 +241,7 @@ club_restore:
     inx
     cpx #OBJ_ATTR+2-LAST_PAD
     bne @restore
-    lda a:$4218
+    lda #$ffff
     sta a:LAST_PAD
     lda f:STOP_REASON
     cmp #2

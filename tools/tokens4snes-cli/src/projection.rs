@@ -1886,6 +1886,10 @@ pub(crate) mod terminal_decode;
 mod terminal_starters;
 #[path = "station_play.rs"]
 mod station_play;
+#[path = "cancel_controls.rs"]
+pub(crate) mod cancel_controls;
+#[path = "boot_check.rs"]
+pub(crate) mod boot_check;
 
 pub fn sequence(repo: &Path, args: &[String]) -> Result<String, String> {
     if args.iter().any(|s|s=="--dialogue-pad") {

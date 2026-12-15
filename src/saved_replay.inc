@@ -88,6 +88,30 @@ SAVE_CRC = $7e3720
     jsl f:$8f8003
 .else
     ; Valid battery waits for Start to restore or B to discard the request.
+    jsr saved_boot_prompt
+    bcs @cancel
+.endif
+    lda #1
+    sta f:SAVE_ROUTE
+    lda f:SAVE+44
+    sta f:PULSE_STATE
+    rts
+.ifndef FERRY_CARD
+@cancel:
+    lda #2
+    sta f:SAVE_ROUTE
+.endif
+@fresh:
+.ifdef FERRY_CARD
+    jsl f:$8f8000
+.endif
+    rts
+.endproc
+
+.ifndef FERRY_CARD
+.proc saved_boot_prompt
+    .a16
+    .i16
     sep #$20
     .a8
     lda #1
@@ -113,23 +137,13 @@ SAVE_CRC = $7e3720
     bne @cancel
     bit #$1000
     beq @pad
-.endif
-    lda #1
-    sta f:SAVE_ROUTE
-    lda f:SAVE+44
-    sta f:PULSE_STATE
+    clc
     rts
-.ifndef FERRY_CARD
 @cancel:
-    lda #2
-    sta f:SAVE_ROUTE
-.endif
-@fresh:
-.ifdef FERRY_CARD
-    jsl f:$8f8000
-.endif
+    sec
     rts
 .endproc
+.endif
 
 .proc saved_input
     .a16
@@ -181,6 +195,16 @@ SAVE_CRC = $7e3720
     lda a:SEQ_POS
     cmp #4
     bne @record
+    sep #$20
+    .a8
+    lda #1
+    sta f:$004200
+    lda f:$7e3759
+    beq :+
+    jml f:$008003
+:
+    rep #$20
+    .a16
     jsl f:$8f800f
 .endif
 @record:

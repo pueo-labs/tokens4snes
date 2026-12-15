@@ -98,13 +98,17 @@ end_job: .asciiz "SHIFT COMPLETE"
     .a8
     lda #1
     sta NMITIMEN
+    lda f:$7e3205
+    beq :+
+    jml f:$008003
+:
     rep #$20
     .a16
     lda f:SHIFT_PROPOSAL
     sta f:SHIFT_CURSOR
     lda f:SHIFT_STAGE
     sta f:SHIFT_REVISION
-    lda a:$4218
+    lda #$ffff
     sta a:$0540
 @paint:
     rep #$20

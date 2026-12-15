@@ -499,6 +499,22 @@ fn build_snes9x_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec
     ));
 
     tasks.push(cli_task(
+        "controls-check",
+        80,
+        exe,
+        repo,
+        vec!["controls-check".into(), "--core".into(), core_s.clone()],
+    ));
+
+    tasks.push(cli_task(
+        "boot-check",
+        70,
+        exe,
+        repo,
+        vec!["boot-check".into(), "--core".into(), core_s.clone()],
+    ));
+
+    tasks.push(cli_task(
         "picture-codebook-shape-palettes",
         50,
         exe,
@@ -722,6 +738,8 @@ fn build_mesen_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec<
             &["mac-check", "--row-costs", "--fixture-model"],
         ),
         ("audit-native-names", 45, &["audit", "--native-names"]),
+        ("controls-check", 82, &["controls-check"]),
+        ("boot-check", 72, &["boot-check"]),
     ];
 
     for &(label, weight, base) in mesen_simple {
@@ -1104,10 +1122,10 @@ mod tests {
         let repo = Path::new(".");
         let core = Path::new("core.so");
         let snes9x = build_snes9x_tasks(exe, repo, core, "0123");
-        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 4 audio/picture
-        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 4);
+        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 6 audio/picture/controls/boot
+        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 6);
         let mesen = build_mesen_tasks(exe, repo, core, "0123");
-        // mesen-s-check + stage-trial + lifecycle + 34 simple + playtest + voice-compose + self-test + maker
-        assert_eq!(mesen.len(), 41);
+        // mesen-s-check + stage-trial + lifecycle + 36 simple + playtest + voice-compose + self-test + maker
+        assert_eq!(mesen.len(), 43);
     }
 }

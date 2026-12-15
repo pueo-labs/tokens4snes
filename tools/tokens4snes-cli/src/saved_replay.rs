@@ -36,14 +36,26 @@ pub(super) fn image(
     mode: Mode,
     identity: &[u8; 32],
 ) -> Result<Vec<u8>, String> {
-    let (positions, flags) = mode.configuration();
     let dispatch = crate::tools::dispatch_rows(tok)?;
+    image_with_dispatch(repo, tables, pack, &dispatch, prompt, mode, identity)
+}
+
+pub(super) fn image_with_dispatch(
+    repo: &Path,
+    tables: &Path,
+    pack: &layout::Packed,
+    dispatch: &[usize; 5],
+    prompt: &[usize],
+    mode: Mode,
+    identity: &[u8; 32],
+) -> Result<Vec<u8>, String> {
+    let (positions, flags) = mode.configuration();
     let mut rom = forward_image(
         repo,
         tables,
         pack,
         true,
-        &dispatch,
+        dispatch,
         ForwardMode::CacheReplay {
             positions,
             prompt,
