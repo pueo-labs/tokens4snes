@@ -80,6 +80,8 @@ mod harbor_almanac;
 mod context_policy;
 mod terminal512;
 mod midnight_desk;
+mod assistant_recipes;
+mod morning_ferry;
 mod rune;
 mod reading_room;
 mod composer;
@@ -265,6 +267,8 @@ fn dispatch() -> Result<(), String> {
         "context-policy-check" | "eval-ledger" => finish(&args[0], json, context_policy::check()),
         "terminal512-check" => finish("terminal512-check", json, terminal512::check(&repo, &args)),
         "desk-check" => finish("desk-check", json, midnight_desk::check(&repo, &args)),
+        "recipes-check" => finish("recipes-check", json, assistant_recipes::check()),
+        "morning-ferry-check" => finish("morning-ferry-check", json, morning_ferry::check(&repo, &args)),
         cmd @ ("ferry-post" | "ferry-check") => finish(cmd, json, projection::ferry_post::run(&repo, &args, cmd == "ferry-check")),
         "screens" => finish("screens",json,screens::run(&repo,&args)),
         "save" | "saves" => finish(&args[0], json, save::run(&args)),
@@ -424,6 +428,10 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     if target == "midnight-desk" {
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/midnight-desk.sfc"));
         return midnight_desk::build_target(repo, &out);
+    }
+    if target == "morning-ferry" {
+        let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/morning-ferry.sfc"));
+        return morning_ferry::build_target(repo, args, &out);
     }
     if target == "intermission-club" { return club::run(repo, args, false); }
     if target == "good-measure" { return measure::run(repo, args, false); }
