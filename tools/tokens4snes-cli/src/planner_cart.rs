@@ -2203,7 +2203,7 @@ fn verify_caption_on_core(
         return Err(format!(
             "{caption:?}: canonical typed PLAN_OUT mismatch\n  cart={:?}\n  ref ={:?}\n  wpos={:?}\n  edges_src={:?} rel={:?} tgt={:?}",
             &wram[W_PLAN_OUT..W_PLAN_OUT + trace.plan_bytes.len()],
-            &trace.plan_bytes,
+            trace.plan_bytes,
             &wram[0x0300..0x0317],
             &wram[0x03b4..0x03ba],
             &wram[0x03ba..0x03c0],
