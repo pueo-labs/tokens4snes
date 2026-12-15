@@ -13,6 +13,7 @@ mod paired_kv_bench;
 mod pkg_cart;
 mod planner_cart;
 mod recurrent_bench;
+mod shape_dsl;
 mod stats;
 mod ci;
 mod agentbench;
@@ -207,6 +208,7 @@ fn dispatch() -> Result<(), String> {
         "composer-check" => finish("composer-check",json,composer::run(&repo,&args,true)),
         "planner-check" => finish("planner-check", json, planner_cart::run(&repo, &args)),
         "critic-check" => finish("critic-check", json, composer_critic::run(&repo, &args)),
+        "shape-check" => finish("shape-check", json, shape_dsl::run(&repo, &args)),
         "voice-study" => finish("voice-study",json,voice::study(&repo, &args)),
         "voice-duration" => finish("voice-duration",json,voice_duration::study(&repo, &args)),
         "sound-check" => finish("sound-check",json,sound::check_capture(&repo,&flag_path(&args,"--core").ok_or("sound-check needs --core")?,flag_path(&args,"--capture").as_deref())),
