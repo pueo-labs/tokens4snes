@@ -1003,4 +1003,37 @@ Run `board-check --core <libretro.so>` on Snes9x and Mesen-S (model-free checks 
 | ExHiROM SlowROM upper 2 MiB (`$41:4000`, `abs,X`, D24) | 1,344,736 (27.359) | 1,344,736 (27.359) | +2.060 clk/B | 0 | `4e9397bb5fa5c889...` |
 | LoROM FastROM long-indexed (`$81/$82:8000`, `long,X`) | 1,547,636 (31.487) | 1,547,640 (31.487) | +6.188 clk/B | 0 | `864f3aae195549b3...` |
 
+### Native ternary recurrent token go/no-go (#87)
+
+Run `recurrent-bench --core <libretro.so>` on Snes9x and Mesen-S (wired into both CI core jobs, zero weight files required). Every variant matches the Rust integer reference in `recurrent_bench.rs` bit-for-bit across all 96 residual words, all persistent recurrent `h`/`x_prev` state words, all expert routes, all 256 signed logits, argmax token and stack canary `$AC35`, while remaining 100% Mode-7 safe.
+
+**Go/no-go verdict (`#87`):** **GO (`<= 40` master clocks per active ternary weight with 0 mismatches)** on both Snes9x and Mesen-S for clean FastROM (`38.955 clk/w`, `3.57 tok/s`), live Mode 1 + VBlank NMI + 256 B VRAM DMA + auto-joypad + SPC700 port (`39.302 clk/w`, `3.54 tok/s`, `f_live = 1.0089x`), and the held-out 3-layer token (`39.390 clk/w`).
+
+| Variant (`src/bench_recurrent.s`, 4 MiB HiROM `$31`, T0 exact) | Active weights | Snes9x clocks (clk/w) | Mesen-S clocks (clk/w) | Key finding | ROM SHA-256 |
+| --- | ---: | ---: | ---: | --- | --- |
+| Clean 2L FastROM token (`REC_MODE=1`) | 154,368 | 6,013,412 (38.955) | 6,013,412 (38.955) | 0.280 s/tok (3.57 tok/s), GO (`<= 40`) | `389d0c78972b30c0...` |
+| Live 2L Mode 1 + NMI + 256 B DMA + joypad + SPC700 (`REC_MODE=2`) | 154,368 | 6,066,908 (39.302) | 6,066,904 (39.302) | `f_live = 1.0089x`, 18 VBlanks, GO; B cancels cleanly at sub-step 1 | `1bcfbe8e5cc91b22...` |
+| SlowROM weights (`$01-$0B`) + FastROM code + long WRAM (`REC_MODE=3`) | 154,368 | 6,299,104 (40.806) | 6,299,068 (40.806) | `+1.851 clk/w` over FastROM clean | `284adf0cc136fac1...` |
+| Page alignment `128x96`: aligned vs `+$FF` unaligned (`REC_MODE=4`) | 12,288 | 276,540 vs 301,636 | 276,540 vs 301,640 | `+2.042 clk/w` across 4,064 crossings | `66038a186d5d449a...` |
+| Held-out 3L FastROM token (`REC_MODE=6`, routes `[1, 3, 0]`) | 219,264 | 8,636,748 (39.390) | 8,636,752 (39.390) | H1 pred `8,565,584` (`-0.82%` residual), GO | `a68957beff743526...` |
+| Optional static-scale int8 attention (`REC_MODE=7`, 64 keys x 16 lanes) | 1,024 prod | 1,251,132 (1,221.8/prod) | 1,251,132 (1,221.8/prod) | 19,548.9 clk/key (2x-4x faster than stock, Mode-7 safe) | `10103412f9545145...` |
+
+**H1 measured kernel table vs `docs/models/arch-experiments.md` estimates (FastROM HiROM, T0 exact, Snes9x / Mesen-S):**
+
+| Kernel / component | `arch-experiments.md` estimate (opt / pes) | Measured (Snes9x / Mesen-S) | Status |
+| --- | ---: | ---: | --- |
+| T3 lookup weight (`H2`) | 19.3 / 46.3 clk/weight | 20.324 / 20.325 clk/weight | Confirmed (within 5.3% of opt; no 2.4x inflation) |
+| T3 per-row overhead (incl. static shift + store) | 200 / 600 clk/row | 299.0 / 299.0 clk/row | Confirmed (within range) |
+| T3 table build per input element | 1,200 / 2,880 clk/elem | 1,118.0 / 1,118.0 clk/elem | Confirmed (beats opt) |
+| Embed + hashed bigram + trigram (`d = 96`) | 200..600 + 96 adds | 81,996 / 81,956 clk total | Replaced (1.36% of 2L token) |
+| Token shift (`d = 96`, static `1/2` and `3/4`) | 150 / 600 clk/ch | 436.5 / 437.0 clk/ch | Confirmed (within range) |
+| Static-scale RMSNorm + int8 quantize (5A22) | 150 / 600 clk/ch | 832.8 / 832.8 clk/ch | Replaced (1.39x pes; Mode-7 safe) |
+| minGRU gated recurrent update (5A22, Mode-7 safe) | 300 / 900 clk/ch | 1,581.6 / 1,581.6 clk/ch | Replaced (1.76x pes; 5.0% of 2L token) |
+| ReLU^2 + int8 quantize (`ff = 192`, ROM LUT) | 150 / 600 clk/ch | 285.2 / 285.2 clk/ch | Confirmed (within range) |
+| 4-expert ternary router (`4 x 96` + argmax) | unmeasured | 10,760 / 10,760 clk | Measured (0.18% of 2L token) |
+| Signed 16-bit argmax (`V = 256`) | 30 clk/tok | 249.8 / 249.8 clk/tok | Replaced (1.06% of 2L token) |
+| Static-scale attention (`64` keys x `16` lanes, 5A22) | 400..3,000 + 120..300/lane | 19,548.9 clk/key (1,221.8/prod) | Replaced (2x-4x cheaper than stock) |
+
+**H1 held-out full-projection residuals (`REC_MODE=5`, independent activation and weight traces, ROM `869aba6173c4f773...`):** `64x96` actual `245,444 / 245,448` vs pred `251,339 / 251,336` (`+2.40%`), `128x96` actual `384,328 / 384,324` vs pred `395,349 / 395,344` (`+2.87%`), `192x192` actual `995,480 / 995,484` vs pred `1,021,304 / 1,021,304` (`+2.59%`).
+
 Parity tier: emulator. These times are emulator field counts on Snes9x and Mesen-S, not hardware measurements. No real-hardware run has been recorded.
