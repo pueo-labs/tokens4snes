@@ -1,6 +1,4 @@
-use crate::Batch;
 use crate::assist::TurnTarget;
-use burn::tensor::{Device, Tensor, TensorData};
 
 const FLAG: &str = "--prompt-weight";
 
@@ -31,26 +29,11 @@ pub(super) fn prompt_weight(args: &[String], replies: bool) -> Result<Option<f64
     Ok(Some(if value == 0.0 { 0.0 } else { value }))
 }
 
-pub(super) fn weighted_batch(
-    rows: &[(&[usize], &[TurnTarget])],
-    prompt_weight: f64,
-    dev: &Device,
-) -> Result<Batch, String> {
-    let t = rows.iter().map(|(ids, _)| ids.len() - 1).max().unwrap();
-    let (inputs, targets, weights) = weighted_rows(rows, prompt_weight, t)?;
-    let n = weights.len();
-    Ok(Batch {
-        tokens: Tensor::from_data(TensorData::new(inputs, [rows.len(), t]), dev),
-        targets: Tensor::from_data(TensorData::new(targets, [n]), dev),
-        weights: Tensor::from_data(TensorData::new(weights, [n]), dev),
-    })
-}
-
 type WeightedRows = (Vec<i32>, Vec<i32>, Vec<f32>);
 
 /// Normalize the supervised mass within this minibatch. A prompt-only
 /// batch has positive mass when prompt weighting is enabled above zero.
-fn weighted_rows(
+pub(super) fn weighted_rows(
     rows: &[(&[usize], &[TurnTarget])],
     prompt_weight: f64,
     t: usize,

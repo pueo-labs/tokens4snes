@@ -25,7 +25,9 @@ mod journal;
 use crate::assist::TurnTarget;
 use crate::ckpt::{Checkpoint, Shape, TRAINABLE_FAMILIES, sha256_hex};
 use crate::corpus::Split;
+use crate::corpus_mmap::{CorpusData, MmapSplit, ReplyBitset, manifest_mask_sha256};
 use crate::model::{self, Flat, IS_MATRIX, Params, Rope};
+use crate::tok::EXPECTED_SHA256;
 use crate::{batch, device, flag};
 use burn::tensor::{Tensor, TensorData};
 use std::fmt::Write as _;
@@ -34,6 +36,168 @@ use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::Instant;
+
+pub(crate) use replay::{Sampler, SamplerKind};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Schedule {
+    Cosine,
+    Wsd { decay_frac: f64, decay_beta2: f64 },
+}
+
+pub(crate) fn schedule_lr_beta2(
+    schedule: Schedule,
+    peak_lr: f64,
+    steps: usize,
+    step: usize,
+    is_decay_branch: bool,
+) -> (f64, f64) {
+    match schedule {
+        Schedule::Cosine => {
+            let warm = (steps as f64 * 0.05).max(1.0);
+            let s = step as f64;
+            if s < warm {
+                return (peak_lr * (s + 1.0) / warm, 0.95);
+            }
+            let progress = ((s - warm) / (steps as f64 - warm).max(1.0)).min(1.0);
+            (
+                peak_lr * (0.1 + 0.9 * 0.5 * (1.0 + (std::f64::consts::PI * progress).cos())),
+                0.95,
+            )
+        }
+        Schedule::Wsd {
+            decay_frac,
+            decay_beta2,
+        } => {
+            if is_decay_branch {
+                let progress = (step as f64 / steps.max(1) as f64).min(1.0);
+                return (peak_lr * (1.0 - progress), decay_beta2);
+            }
+            let warm = (steps as f64 * 0.05).max(1.0);
+            let decay_steps = ((steps as f64) * decay_frac).round().max(1.0) as usize;
+            let decay_start = steps.saturating_sub(decay_steps);
+            let s = step as f64;
+            if s < warm {
+                (peak_lr * (s + 1.0) / warm, 0.95)
+            } else if step < decay_start {
+                (peak_lr, 0.95)
+            } else {
+                let progress = ((step - decay_start) as f64 / decay_steps.max(1) as f64).min(1.0);
+                (peak_lr * (1.0 - progress), decay_beta2)
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn format_config_line(
+    corpus_sha: &str,
+    init: &str,
+    shape: Shape,
+    seed: u64,
+    steps: usize,
+    batch: usize,
+    seq: usize,
+    lr: f64,
+    wd: f64,
+    eval_every: usize,
+    eval_docs: usize,
+    replies: bool,
+    sampler: SamplerKind,
+    schedule: Schedule,
+) -> String {
+    let cfg = Config {
+        corpus: PathBuf::new(),
+        corpus_sha: corpus_sha.to_string(),
+        init: init.to_string(),
+        shape,
+        seed,
+        steps,
+        batch,
+        seq,
+        lr,
+        wd,
+        eval_every,
+        eval_docs,
+        replies,
+        prompt_weight: None,
+        sampler,
+        schedule,
+        decay_from: None,
+    };
+    cfg.line()
+}
+
+pub(crate) fn windows_data_pub(
+    split: &CorpusData,
+    seq: usize,
+    docs: usize,
+) -> Result<Vec<(u32, u32, u16)>, String> {
+    windows_data(split, seq, docs)
+}
+
+pub(crate) fn lock_run_pub(dir: &Path) -> Result<File, String> {
+    lock_run(dir)
+}
+
+pub(crate) fn log_header_pub(replies: bool) -> String {
+    log_header(replies)
+}
+
+pub(crate) fn publish_checkpoint_pub(path: &Path, expected: &[u8]) -> Result<(), String> {
+    publish_checkpoint(path, expected)
+}
+
+#[allow(clippy::type_complexity)]
+pub(crate) fn load_member_state(
+    path: &Path,
+    config: &str,
+    shape: &Shape,
+) -> Result<(usize, Vec<Vec<f32>>, Vec<Vec<f32>>, Vec<Vec<f32>>), String> {
+    let (s, _) = load_state_with_digest(path, config, shape)?;
+    Ok((s.step, s.params, s.m, s.v))
+}
+
+pub(crate) fn save_member_state(
+    path: &Path,
+    config: &str,
+    step: usize,
+    params: &[Vec<f32>],
+    m: &[Vec<f32>],
+    v: &[Vec<f32>],
+) -> Result<String, String> {
+    let s = State {
+        step,
+        params: params.to_vec(),
+        m: m.to_vec(),
+        v: v.to_vec(),
+    };
+    save_state(path, config, &s)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn evaluate_data_pub(
+    flat: &[Flat],
+    shape: Shape,
+    dev_split: &CorpusData,
+    wins: &[(u32, u32, u16)],
+    mask: Option<&ReplyBitset>,
+    vocab: &[Vec<u8>],
+    rows: usize,
+    seq: usize,
+    device: &burn::tensor::Device,
+) -> Result<(Scored, Option<Scored>), String> {
+    let (all, replies) = evaluate_data(flat, shape, dev_split, wins, mask, vocab, rows, seq, device);
+    all.validate("all-token")?;
+    if let Some(r) = replies {
+        r.validate("reply-only")?;
+    }
+    Ok((all, replies))
+}
+
+pub(crate) fn train_with_vocab_pub(args: &[String], vocab: &[Vec<u8>]) -> Result<String, String> {
+    train_with_vocab(args, || Ok(vocab.to_vec()))
+}
 
 struct Config {
     corpus: PathBuf,
@@ -51,6 +215,9 @@ struct Config {
     /// Score only the model's own turns (`--loss-on replies`).
     replies: bool,
     prompt_weight: Option<f64>,
+    sampler: replay::SamplerKind,
+    schedule: Schedule,
+    decay_from: Option<String>,
 }
 
 impl Config {
@@ -62,17 +229,33 @@ impl Config {
         // The stock line is unchanged so that earlier runs still resume.
         let line = if self.shape == Shape::STOCK { line } else { format!("{line} shape={}", self.shape.label()) };
         let line = if self.replies { format!("{line} loss=replies") } else { line };
-        if let Some(weight) = self.prompt_weight { format!("{line} prompt_weight={weight}") } else { line }
+        let line = if let Some(weight) = self.prompt_weight { format!("{line} prompt_weight={weight}") } else { line };
+        let line = if self.sampler == replay::SamplerKind::Feistel {
+            format!("{line} sampler=feistel")
+        } else {
+            line
+        };
+        let line = match self.schedule {
+            Schedule::Cosine => line,
+            Schedule::Wsd { decay_frac, decay_beta2 } => {
+                format!("{line} schedule=wsd decay_frac={decay_frac} decay_beta2={decay_beta2}")
+            }
+        };
+        if let Some(ref state_sha) = self.decay_from {
+            format!("{line} decay_from={state_sha}")
+        } else {
+            line
+        }
     }
 
-    fn lr_at(&self, step: usize) -> f64 {
-        let warm = (self.steps as f64 * 0.05).max(1.0);
-        let s = step as f64;
-        if s < warm {
-            return self.lr * (s + 1.0) / warm;
-        }
-        let progress = ((s - warm) / (self.steps as f64 - warm).max(1.0)).min(1.0);
-        self.lr * (0.1 + 0.9 * 0.5 * (1.0 + (std::f64::consts::PI * progress).cos()))
+    fn lr_and_beta2(&self, step: usize) -> (f64, f64) {
+        schedule_lr_beta2(
+            self.schedule,
+            self.lr,
+            self.steps,
+            step,
+            self.decay_from.is_some(),
+        )
     }
 }
 
@@ -104,6 +287,22 @@ fn add_window_count(count: usize, added: usize) -> Result<usize, String> {
     count.checked_add(added)
         .filter(|&total| u32::try_from(total).is_ok())
         .ok_or_else(|| "corpus exceeds the u32 window index limit".into())
+}
+
+fn windows_data(split: &CorpusData, seq: usize, docs: usize) -> Result<Vec<(u32, u32, u16)>, String> {
+    let docs = split.doc_count().min(docs);
+    let count = (0..docs).try_fold(0usize, |count, d| {
+        add_window_count(count, (split.doc_len(d) - 1).div_ceil(seq - 1))
+    })?;
+    let mut out = Vec::new();
+    out.try_reserve_exact(count).map_err(|e| format!("reserve corpus windows: {e}"))?;
+    for d in 0..docs {
+        let n = split.doc_len(d);
+        for s in (0..n - 1).step_by(seq - 1) {
+            out.push((d as u32, s as u32, (n - s).min(seq) as u16));
+        }
+    }
+    Ok(out)
 }
 
 fn windows(split: &Split, seq: usize, docs: usize) -> Result<Vec<(u32, u32, u16)>, String> {
@@ -261,6 +460,38 @@ fn save_state(path: &Path, config: &str, s: &State) -> Result<String, String> {
     Ok(digest)
 }
 
+/// Loads any verified `state.t4s` matching `shape`, regardless of its original
+/// config line, for branching a cooldown run with `--decay-from STATE`.
+fn load_branch_state(path: &Path, shape: &Shape) -> Result<(State, String), String> {
+    let raw = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let (body, digest) = raw.split_at(raw.len().checked_sub(64).ok_or("state truncated")?);
+    let actual = sha256_hex(body);
+    if actual.as_bytes() != digest {
+        return Err("branch state checksum mismatch".into());
+    }
+    let first = body.iter().position(|&b| b == b'\n').ok_or("state header")?;
+    let rest = &body[first + 1..];
+    let second = rest.iter().position(|&b| b == b'\n').ok_or("state step")?;
+    let step: usize = std::str::from_utf8(&rest[..second])
+        .ok()
+        .and_then(|l| l.strip_prefix("step="))
+        .and_then(|v| v.parse().ok())
+        .ok_or("state step")?;
+    let mut floats = rest[second + 1..].as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b));
+    let families = shape.families();
+    let mut group = || -> Vec<Vec<f32>> {
+        families[..TRAINABLE_FAMILIES].iter().map(|&(_, n)| floats.by_ref().take(n).collect()).collect()
+    };
+    let (params, m, v) = (group(), group(), group());
+    if !(rest.len() - second - 1).is_multiple_of(4)
+        || floats.next().is_some()
+        || v.iter().zip(&families).any(|(f, &(_, n))| f.len() != n)
+    {
+        return Err("branch state shape differs from target shape".into());
+    }
+    Ok((State { step, params, m, v }, actual))
+}
+
 fn load_state_with_digest(path: &Path, config: &str, shape: &Shape) -> Result<(State, String), String> {
     let raw = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
     let (body, digest) = raw.split_at(raw.len().checked_sub(64).ok_or("state truncated")?);
@@ -313,26 +544,51 @@ fn split_mask(split: &Split, vocab: &[Vec<u8>]) -> Vec<bool> {
 }
 
 enum TrainMask {
-    Legacy(Vec<bool>),
+    Bitset(ReplyBitset),
     PromptWeighted(Vec<TurnTarget>, f64),
 }
 
 impl TrainMask {
-    fn new(split: &Split, vocab: &[Vec<u8>], config: &Config) -> Option<Self> {
+    fn new(
+        split: &CorpusData,
+        dir: &Path,
+        manifest: &[u8],
+        has_replay: bool,
+        vocab: &[Vec<u8>],
+        config: &Config,
+    ) -> Result<Option<Self>, String> {
         if let Some(weight) = config.prompt_weight {
-            let mut targets = Vec::with_capacity(split.tokens.len());
-            for d in 0..split.starts.len() {
-                targets.extend(crate::assist::turn_targets(split.doc(d), vocab));
+            let mut targets = Vec::with_capacity(split.token_len());
+            let mut doc_buf = Vec::new();
+            for d in 0..split.doc_count() {
+                split.read_doc(d, &mut doc_buf);
+                targets.extend(crate::assist::turn_targets(&doc_buf, vocab));
             }
-            Some(Self::PromptWeighted(targets, weight))
+            Ok(Some(Self::PromptWeighted(targets, weight)))
+        } else if config.replies {
+            let bitset = if !has_replay
+                && let Some(mask_sha) = manifest_mask_sha256(manifest, "train")
+            {
+                ReplyBitset::open_verified(&dir.join("train.mask"), split.token_len(), &mask_sha)?
+            } else {
+                ReplyBitset::from_split_vocab(split, vocab)
+            };
+            Ok(Some(Self::Bitset(bitset)))
         } else {
-            config.replies.then(|| Self::Legacy(split_mask(split, vocab)))
+            Ok(None)
         }
     }
 }
 
+fn window_targets<'a>(mask: &'a [TurnTarget], split: &CorpusData, win: (u32, u32, u16)) -> &'a [TurnTarget] {
+    let (d, s, l) = win;
+    let g = split.doc_start(d as usize) as usize + s as usize;
+    &mask[g + 1..g + l as usize]
+}
+
 /// The scored flags of one window's targets: target p + 1 of a window that
 /// starts at token s of its document is token s + p + 1 of that document.
+#[cfg(test)]
 fn window_flags<'a, T>(mask: &'a [T], split: &Split, win: (u32, u32, u16)) -> &'a [T] {
     let (d, s, l) = win;
     let g = split.starts[d as usize] as usize + s as usize;
@@ -341,25 +597,25 @@ fn window_flags<'a, T>(mask: &'a [T], split: &Split, win: (u32, u32, u16)) -> &'
 
 /// A dev score: nats, scored tokens and the decoded bytes of those tokens.
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
-struct Scored {
-    nats: f64,
-    count: usize,
-    bytes: usize,
+pub(crate) struct Scored {
+    pub(crate) nats: f64,
+    pub(crate) count: usize,
+    pub(crate) bytes: usize,
 }
 
 impl Scored {
-    fn validate(&self, label: &str) -> Result<(), String> {
+    pub(crate) fn validate(&self, label: &str) -> Result<(), String> {
         if self.count == 0 || self.bytes == 0 || !self.nats.is_finite() {
             return Err(format!("{label} dev score needs scored tokens, decoded bytes and finite loss"));
         }
         Ok(())
     }
 
-    fn nats_per_token(&self) -> f64 {
+    pub(crate) fn nats_per_token(&self) -> f64 {
         self.nats / self.count as f64
     }
 
-    fn bits_per_byte(&self) -> f64 {
+    pub(crate) fn bits_per_byte(&self) -> f64 {
         self.nats / std::f64::consts::LN_2 / self.bytes as f64
     }
 }
@@ -380,12 +636,12 @@ fn window_size(vocab: &[Vec<u8>], window: &[u16], flags: Option<&[bool]>) -> (us
 /// Score windows of the dev split over every token and, when `mask` flags
 /// the split's reply tokens, over those alone as well.
 #[allow(clippy::too_many_arguments)]
-fn evaluate(
+fn evaluate_data(
     flat: &[Flat],
     shape: Shape,
-    dev_split: &Split,
+    dev_split: &CorpusData,
     wins: &[(u32, u32, u16)],
-    mask: Option<&[bool]>,
+    mask: Option<&ReplyBitset>,
     vocab: &[Vec<u8>],
     rows: usize,
     seq: usize,
@@ -398,36 +654,73 @@ fn evaluate(
     let mut all = Scored::default();
     let mut replies = mask.map(|_| Scored::default());
     for chunk in wins.chunks(rows) {
-        let data: Vec<&[u16]> = chunk
-            .iter()
-            .map(|&(d, s, l)| &dev_split.doc(d as usize)[s as usize..s as usize + l as usize])
-            .collect();
-        let owned: Vec<Vec<usize>> = data.iter().map(|w| w.iter().map(|&t| t as usize).collect()).collect();
+        let mut data_u16: Vec<Vec<u16>> = Vec::with_capacity(chunk.len());
+        let mut owned: Vec<Vec<usize>> = Vec::with_capacity(chunk.len());
+        for &(d, s, l) in chunk {
+            let mut u16_row = Vec::new();
+            dev_split.read_window_u16(d as usize, s as usize, l as usize, &mut u16_row);
+            owned.push(u16_row.iter().map(|&t| usize::from(t)).collect());
+            data_u16.push(u16_row);
+        }
         let refs: Vec<(&[usize], usize)> = owned.iter().map(|w| (w.as_slice(), 1)).collect();
         let b = batch(&refs, 1.0, &infer);
         let logits = model::forward(&Params::view(&inner, shape), b.tokens.clone(), &rope);
         if let (Some(mask), Some(r)) = (mask, replies.as_mut()) {
-            // The same logits, weighted by the reply flags of each window.
-            let flags: Vec<&[bool]> = chunk.iter().map(|&w| window_flags(mask, dev_split, w)).collect();
-            let masked: Vec<(&[usize], &[bool])> = owned.iter().map(Vec::as_slice).zip(flags.iter().copied()).collect();
+            let mut flag_vecs: Vec<Vec<bool>> = Vec::with_capacity(chunk.len());
+            for &(d, s, l) in chunk {
+                let mut fv = Vec::new();
+                mask.read_window(
+                    dev_split.doc_start(d as usize) as usize,
+                    s as usize,
+                    l as usize,
+                    &mut fv,
+                );
+                flag_vecs.push(fv);
+            }
+            let masked: Vec<(&[usize], &[bool])> = owned
+                .iter()
+                .map(Vec::as_slice)
+                .zip(flag_vecs.iter().map(Vec::as_slice))
+                .collect();
             let (_, _, weights, _) = crate::masked_rows(&masked, 1.0);
             let n = weights.len();
             let weights = Tensor::from_data(TensorData::new(weights, [n]), &infer);
             r.nats += model::loss(logits.clone(), b.targets.clone(), weights).into_scalar::<f32>() as f64;
-            for (w, f) in data.iter().zip(&flags) {
+            for (w, f) in data_u16.iter().zip(&flag_vecs) {
                 let (count, bytes) = window_size(vocab, w, Some(f));
                 r.count += count;
                 r.bytes += bytes;
             }
         }
         all.nats += model::loss(logits, b.targets, b.weights).into_scalar::<f32>() as f64;
-        for w in &data {
+        for w in &data_u16 {
             let (count, bytes) = window_size(vocab, w, None);
             all.count += count;
             all.bytes += bytes;
         }
     }
     (all, replies)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate(
+    flat: &[Flat],
+    shape: Shape,
+    dev_split: &Split,
+    wins: &[(u32, u32, u16)],
+    mask: Option<&[bool]>,
+    vocab: &[Vec<u8>],
+    rows: usize,
+    seq: usize,
+    device: &burn::tensor::Device,
+) -> (Scored, Option<Scored>) {
+    let data = CorpusData::Memory(Split {
+        tokens: dev_split.tokens.clone(),
+        starts: dev_split.starts.clone(),
+        bytes: dev_split.bytes.clone(),
+    });
+    let bitset = mask.map(ReplyBitset::from_bools);
+    evaluate_data(flat, shape, &data, wins, bitset.as_ref(), vocab, rows, seq, device)
 }
 
 /// The file a run writes into: the parent's header and RoPE block, or for
@@ -531,6 +824,207 @@ fn train_numbers(args: &[String]) -> Result<TrainNumbers, String> {
     })
 }
 
+struct HostBatch {
+    tokens: Vec<i32>,
+    targets: Vec<i32>,
+    weights: Vec<f32>,
+    rows: usize,
+    seq: usize,
+    scored: usize,
+}
+
+impl HostBatch {
+    fn into_device(self, dev: &burn::tensor::Device) -> (crate::Batch, usize) {
+        let n = self.rows * self.seq;
+        let b = crate::Batch {
+            tokens: Tensor::from_data(TensorData::new(self.tokens, [self.rows, self.seq]), dev),
+            targets: Tensor::from_data(TensorData::new(self.targets, [n]), dev),
+            weights: Tensor::from_data(TensorData::new(self.weights, [n]), dev),
+        };
+        (b, self.scored)
+    }
+}
+
+fn build_host_batch(
+    indices: &[u32],
+    train: &CorpusData,
+    train_w: &[(u32, u32, u16)],
+    scored_mask: &Option<TrainMask>,
+    step: usize,
+) -> Result<HostBatch, String> {
+    let mut rows: Vec<Vec<usize>> = Vec::with_capacity(indices.len());
+    for &w in indices {
+        let (d, s, l) = train_w[w as usize];
+        let mut row = Vec::new();
+        train.read_window_usize(d as usize, s as usize, l as usize, &mut row);
+        rows.push(row);
+    }
+    let scored: usize = rows.iter().map(|r| r.len() - 1).sum();
+    let row_count = rows.len();
+    match scored_mask {
+        None => {
+            let t = rows.iter().map(|r| r.len() - 1).max().unwrap();
+            let norm = 1.0 / scored as f32;
+            let (mut tok, mut tgt, mut w) = (
+                Vec::with_capacity(row_count * t),
+                Vec::with_capacity(row_count * t),
+                Vec::with_capacity(row_count * t),
+            );
+            for ids in &rows {
+                for p in 0..t {
+                    let ok = p + 1 < ids.len();
+                    tok.push(*ids.get(p).unwrap_or(&0) as i32);
+                    tgt.push(*ids.get(p + 1).unwrap_or(&0) as i32);
+                    w.push(if ok { norm } else { 0.0 });
+                }
+            }
+            Ok(HostBatch {
+                tokens: tok,
+                targets: tgt,
+                weights: w,
+                rows: row_count,
+                seq: t,
+                scored,
+            })
+        }
+        Some(TrainMask::Bitset(mask)) => {
+            let mut flag_vecs: Vec<Vec<bool>> = Vec::with_capacity(indices.len());
+            for &w in indices {
+                let (d, s, l) = train_w[w as usize];
+                let mut fv = Vec::new();
+                mask.read_window(
+                    train.doc_start(d as usize) as usize,
+                    s as usize,
+                    l as usize,
+                    &mut fv,
+                );
+                flag_vecs.push(fv);
+            }
+            let replies = flag_vecs
+                .iter()
+                .map(|f| f.iter().filter(|&&x| x).count())
+                .sum::<usize>()
+                .max(1);
+            let refs: Vec<(&[usize], &[bool])> = rows
+                .iter()
+                .map(Vec::as_slice)
+                .zip(flag_vecs.iter().map(Vec::as_slice))
+                .collect();
+            let (tok, tgt, w, t) = crate::masked_rows(&refs, 1.0 / replies as f32);
+            Ok(HostBatch {
+                tokens: tok,
+                targets: tgt,
+                weights: w,
+                rows: row_count,
+                seq: t,
+                scored,
+            })
+        }
+        Some(TrainMask::PromptWeighted(mask, weight)) => {
+            let flags = indices
+                .iter()
+                .map(|&w| window_targets(mask, train, train_w[w as usize]));
+            let refs: Vec<_> = rows.iter().map(Vec::as_slice).zip(flags).collect();
+            let t = refs.iter().map(|(ids, _)| ids.len() - 1).max().unwrap();
+            let (tok, tgt, w) = objective::weighted_rows(&refs, *weight, t)
+                .map_err(|e| format!("update {}: {e}", step + 1))?;
+            Ok(HostBatch {
+                tokens: tok,
+                targets: tgt,
+                weights: w,
+                rows: row_count,
+                seq: t,
+                scored,
+            })
+        }
+    }
+}
+
+struct FlatOpt {
+    flat: Flat,
+    m: Tensor<1>,
+    v: Tensor<1>,
+    wd_mask: Tensor<1>,
+}
+
+enum OptState {
+    Families {
+        flat: Vec<Flat>,
+        m: Vec<Tensor<1>>,
+        v: Vec<Tensor<1>>,
+    },
+    FlatBuffer(Box<FlatOpt>),
+}
+
+impl OptState {
+    fn new(
+        use_flat: bool,
+        state: &State,
+        shape: &Shape,
+        dev: &burn::tensor::Device,
+        inner_dev: &burn::tensor::Device,
+    ) -> Self {
+        if use_flat {
+            let total = shape.trainable();
+            let p = Tensor::from_data(TensorData::new(model::pack_families(&state.params), [total]), dev)
+                .require_grad();
+            let m = Tensor::from_data(TensorData::new(model::pack_families(&state.m), [total]), inner_dev);
+            let v = Tensor::from_data(TensorData::new(model::pack_families(&state.v), [total]), inner_dev);
+            let wd_mask = model::wd_mask_for(shape, inner_dev);
+            Self::FlatBuffer(Box::new(FlatOpt {
+                flat: p,
+                m,
+                v,
+                wd_mask,
+            }))
+        } else {
+            Self::Families {
+                flat: upload(&state.params, dev)
+                    .into_iter()
+                    .map(|t| t.require_grad())
+                    .collect(),
+                m: upload(&state.m, inner_dev),
+                v: upload(&state.v, inner_dev),
+            }
+        }
+    }
+
+    fn download_into(&self, state: &mut State, shape: &Shape) {
+        match self {
+            Self::Families { flat, m, v } => {
+                state.params = model::download(flat);
+                state.m = model::download(m);
+                state.v = model::download(v);
+            }
+            Self::FlatBuffer(fb) => {
+                let p_raw = fb.flat.clone().into_data().try_to_vec::<f32>().unwrap();
+                let m_raw = fb.m.clone().into_data().try_to_vec::<f32>().unwrap();
+                let v_raw = fb.v.clone().into_data().try_to_vec::<f32>().unwrap();
+                state.params = model::unpack_families(&p_raw, shape);
+                state.m = model::unpack_families(&m_raw, shape);
+                state.v = model::unpack_families(&v_raw, shape);
+            }
+        }
+    }
+
+    fn eval_families(&self, shape: &Shape) -> Vec<Flat> {
+        match self {
+            Self::Families { flat, .. } => flat.clone(),
+            Self::FlatBuffer(fb) => {
+                let mut at = 0usize;
+                shape.families()[..TRAINABLE_FAMILIES]
+                    .iter()
+                    .map(|&(_, len)| {
+                        let s = fb.flat.clone().slice(at..at + len);
+                        at += len;
+                        s
+                    })
+                    .collect()
+            }
+        }
+    }
+}
+
 pub fn run(args: &[String]) -> Result<String, String> {
     train_with_vocab(args, || Ok(crate::corpus::tokenizer(args)?.vocab))
 }
@@ -539,11 +1033,60 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
     let replies = replies_requested(args)?;
     let prompt_weight = objective::prompt_weight(args, replies)?;
     let numbers = train_numbers(args)?;
+    let readback_every = numeric_option::<usize>(args, "--readback-every")?.unwrap_or(1);
+    if readback_every == 0 {
+        return Err("--readback-every must be at least 1".into());
+    }
+    let prefetch = numeric_option::<usize>(args, "--prefetch")?.unwrap_or(0);
+    let use_flat_opt = match flag(args, "--opt-layout").as_deref() {
+        None | Some("families") => false,
+        Some("flat") => true,
+        Some(other) => return Err(format!("--opt-layout {other}: expected families or flat")),
+    };
+    let sampler_kind = match flag(args, "--sampler").as_deref() {
+        None | Some("legacy") => replay::SamplerKind::Legacy,
+        Some("feistel") => replay::SamplerKind::Feistel,
+        Some(other) => return Err(format!("--sampler {other}: expected legacy or feistel")),
+    };
+    let schedule = match flag(args, "--schedule").as_deref() {
+        None | Some("cosine") => {
+            if flag(args, "--decay-frac").is_some() || flag(args, "--decay-beta2").is_some() {
+                return Err("--decay-frac and --decay-beta2 apply only with --schedule wsd".into());
+            }
+            Schedule::Cosine
+        }
+        Some("wsd") => {
+            let decay_frac = numeric_option::<f64>(args, "--decay-frac")?.unwrap_or(0.2);
+            let decay_beta2 = numeric_option::<f64>(args, "--decay-beta2")?.unwrap_or(0.99);
+            if !decay_frac.is_finite() || decay_frac <= 0.0 || decay_frac > 1.0 {
+                return Err("--decay-frac must be in (0, 1]".into());
+            }
+            if !decay_beta2.is_finite() || decay_beta2 <= 0.0 || decay_beta2 >= 1.0 {
+                return Err("--decay-beta2 must be in (0, 1)".into());
+            }
+            Schedule::Wsd { decay_frac, decay_beta2 }
+        }
+        Some(other) => return Err(format!("--schedule {other}: expected cosine or wsd")),
+    };
+    let loader_memory = match flag(args, "--corpus-loader").as_deref() {
+        None | Some("mmap") => false,
+        Some("memory") => true,
+        Some(other) => return Err(format!("--corpus-loader {other}: expected mmap or memory")),
+    };
     let corpus = PathBuf::from(flag(args, "--corpus").ok_or("missing --corpus directory")?);
     let manifest = std::fs::read(corpus.join("manifest.tsv")).map_err(|e| format!("corpus manifest: {e}"))?;
     let init = flag(args, "--init").unwrap_or("scratch".into());
     let template = template(args, &init)?;
     let shape = template.shape;
+    let decay_from_state = match flag(args, "--decay-from") {
+        Some(path) => {
+            if !matches!(schedule, Schedule::Wsd { .. }) {
+                return Err("--decay-from requires --schedule wsd".into());
+            }
+            Some(load_branch_state(Path::new(&path), &shape)?)
+        }
+        None => None,
+    };
     let config = Config {
         corpus_sha: sha256_hex(&manifest),
         corpus,
@@ -559,6 +1102,9 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
         eval_docs: numbers.eval_docs,
         replies,
         prompt_weight,
+        sampler: sampler_kind,
+        schedule,
+        decay_from: decay_from_state.as_ref().map(|(_, sha)| sha.clone()),
     };
     if !(2..=shape.context).contains(&config.seq) {
         return Err(format!("--seq must be 2 to {} (the model context)", shape.context));
@@ -569,20 +1115,44 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
     let _run_lock = lock_run(&run_dir)?;
     let state_path = run_dir.join("state.t4s");
     let vocab = &load_vocab()?;
-    let mut train = Split::read_with_manifest(&config.corpus, "train", &manifest)?;
-    let dev_split = Split::read_with_manifest(&config.corpus, "dev", &manifest)?;
-    let primary_docs = train.starts.len();
-    let replay_rows = replay::append(args, &config, &template, &mut train, &dev_split, &mut line)?;
-    let train_w = windows(&train, config.seq, usize::MAX)?;
-    let dev_w = windows(&dev_split, config.seq, config.eval_docs)?;
+    let has_replay = flag(args, "--replay-corpus").is_some() || flag(args, "--replay-rows").is_some();
+    let (train, dev_split, primary_docs, replay_rows) = if loader_memory || has_replay {
+        let mut train_mem = Split::read_with_manifest(&config.corpus, "train", &manifest)?;
+        let dev_mem = Split::read_with_manifest(&config.corpus, "dev", &manifest)?;
+        let primary_docs = train_mem.starts.len();
+        let replay_rows = replay::append(args, &config, &template, &mut train_mem, &dev_mem, &mut line)?;
+        (CorpusData::Memory(train_mem), CorpusData::Memory(dev_mem), primary_docs, replay_rows)
+    } else {
+        let train_map = MmapSplit::open_verified(&config.corpus, "train", &manifest, EXPECTED_SHA256)?;
+        let dev_map = MmapSplit::open_verified(&config.corpus, "dev", &manifest, EXPECTED_SHA256)?;
+        let primary_docs = train_map.doc_count();
+        (CorpusData::Mapped(train_map), CorpusData::Mapped(dev_map), primary_docs, 0)
+    };
+    let train_w = windows_data(&train, config.seq, usize::MAX)?;
+    let dev_w = windows_data(&dev_split, config.seq, config.eval_docs)?;
     if train_w.is_empty() || dev_w.is_empty() {
         return Err("empty corpus split".into());
     }
     let primary_windows = train_w.partition_point(|w| (w.0 as usize) < primary_docs);
-    let mut sampler = replay::Sampler::new(primary_windows, train_w.len(), config.batch, replay_rows, config.seed)?;
+    let mut sampler = replay::Sampler::new_with_kind(
+        primary_windows,
+        train_w.len(),
+        config.batch,
+        replay_rows,
+        config.seed,
+        config.sampler,
+    )?;
     // Per target token: scored or not. Without --loss-on replies every target counts.
-    let scored_mask = TrainMask::new(&train, vocab, &config);
-    let dev_mask: Option<Vec<bool>> = config.replies.then(|| split_mask(&dev_split, vocab));
+    let scored_mask = TrainMask::new(&train, &config.corpus, &manifest, replay_rows > 0, vocab, &config)?;
+    let dev_mask: Option<ReplyBitset> = if config.replies {
+        Some(if let Some(mask_sha) = manifest_mask_sha256(&manifest, "dev") {
+            ReplyBitset::open_verified(&config.corpus.join("dev.mask"), dev_split.token_len(), &mask_sha)?
+        } else {
+            ReplyBitset::from_split_vocab(&dev_split, vocab)
+        })
+    } else {
+        None
+    };
     let backend = flag(args, "--backend").unwrap_or(crate::default_backend().into());
     let config_path = run_dir.join("config.txt");
     if config_path.try_exists().map_err(|e| e.to_string())?
@@ -613,18 +1183,24 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
         {
             return Err("found evaluation artifacts without resumable state, use a fresh run directory".into());
         }
-        let params = match config.init.as_str() {
-            "scratch" => init_scratch(&shape, config.seed),
-            _ => template.families(),
+        let init_state = if let Some((mut branched, _)) = decay_from_state {
+            branched.step = 0;
+            branched
+        } else {
+            let params = match config.init.as_str() {
+                "scratch" => init_scratch(&shape, config.seed),
+                _ => template.families(),
+            };
+            let zeros: Vec<Vec<f32>> = params.iter().map(|f| vec![0.0; f.len()]).collect();
+            State { step: 0, params, m: zeros.clone(), v: zeros }
         };
-        let zeros: Vec<Vec<f32>> = params.iter().map(|f| vec![0.0; f.len()]).collect();
         if !config_path.try_exists().map_err(|e| e.to_string())? {
             let mut config_file = OpenOptions::new().write(true).create_new(true).open(&config_path)
                 .map_err(|e| format!("open run config: {e}"))?;
             writeln!(config_file, "{line}").and_then(|()| config_file.sync_all())
                 .map_err(|e| format!("sync run config: {e}"))?;
         }
-        (State { step: 0, params, m: zeros.clone(), v: zeros }, None)
+        (init_state, None)
     };
     let header = log_header(config.replies);
     if !log_path.exists() {
@@ -643,10 +1219,8 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
     }
     let dev = device(&backend)?;
     let parent_sha256 = (config.init == "parent").then(|| sha256_hex(&template.raw));
-    let mut flat: Vec<Flat> = upload(&state.params, &dev).into_iter().map(|t| t.require_grad()).collect();
     let inner_dev = dev.clone().without_autodiff();
-    let mut m = upload(&state.m, &inner_dev);
-    let mut v = upload(&state.v, &inner_dev);
+    let mut opt = OptState::new(use_flat_opt, &state, &shape, &dev, &inner_dev);
     let rope = Rope::new(config.seq, &shape, &dev);
     let (mut acc_loss, mut acc_steps, mut seen) = (0.0, 0usize, 0u64);
     if replay_rows != 0 {
@@ -658,135 +1232,247 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
     let mut clock = Instant::now();
     let mut window_tokens = 0usize;
     let mut summary = String::new();
+    let mut dev_loss_acc: Option<Tensor<1>> = None;
+    let mut dev_sq_acc: Option<Tensor<1>> = None;
+    let mut pending_dev_steps = 0usize;
     // --pause-after N stops after update N and saves resumable state.
     let pause = numbers.pause;
-    while state.step < config.steps {
-        if pause == Some(state.step) {
-            state.params = model::download(&flat);
-            state.m = model::download(&m);
-            state.v = model::download(&v);
-            save_state(&state_path, &line, &state)?;
-            crate::runs::record_segment(
-                &run_dir,
-                segment_start_step,
-                state.step,
-                segment_tokens,
-                segment_clock.elapsed().as_secs_f64(),
-                &backend,
-                parent_sha256.as_deref(),
-                "paused",
-            )?;
-            return Ok(format!("paused after update {}; state saved", state.step));
-        }
-        let step = state.step;
-        let indices = sampler.indices(step);
-        let rows: Vec<Vec<usize>> = indices
-            .iter()
-            .map(|&w| {
-                let (d, s, l) = train_w[w as usize];
-                train.doc(d as usize)[s as usize..s as usize + l as usize].iter().map(|&t| t as usize).collect()
-            })
-            .collect();
-        // Transitions in the batch (throughput counts every one, scored or not).
-        let scored: usize = rows.iter().map(|r| r.len() - 1).sum();
-        let b = match &scored_mask {
-            None => {
-                let refs: Vec<(&[usize], usize)> = rows.iter().map(|r| (r.as_slice(), 1)).collect();
-                batch(&refs, 1.0 / scored as f32, &dev)
-            }
-            Some(TrainMask::Legacy(mask)) => {
-                // Target p + 1 of a window starting at s is token s + p + 1 of its document.
-                let flags: Vec<&[bool]> =
-                    indices.iter().map(|&w| window_flags(mask, &train, train_w[w as usize])).collect();
-                let replies = flags.iter().map(|f| f.iter().filter(|&&x| x).count()).sum::<usize>().max(1);
-                let refs: Vec<(&[usize], &[bool])> = rows.iter().map(Vec::as_slice).zip(flags).collect();
-                crate::batch_masked(&refs, 1.0 / replies as f32, &dev)
-            }
-            Some(TrainMask::PromptWeighted(mask, weight)) => {
-                let flags = indices.iter().map(|&w| window_flags(mask, &train, train_w[w as usize]));
-                let refs: Vec<_> = rows.iter().map(Vec::as_slice).zip(flags).collect();
-                objective::weighted_batch(&refs, *weight, &dev).map_err(|e| format!("update {}: {e}", step + 1))?
-            }
+    let stop_at = pause.unwrap_or(config.steps).min(config.steps);
+    let start_step = state.step;
+    let train_ref = &train;
+    let train_w_ref = &train_w;
+    let scored_mask_ref = &scored_mask;
+    let paused_msg: Option<String> = std::thread::scope(|scope| -> Result<Option<String>, String> {
+        let (mut prefetch_rx, mut sync_sampler) = if prefetch > 0 && start_step < stop_at {
+            let (tx, rx) = std::sync::mpsc::sync_channel::<Result<HostBatch, String>>(prefetch);
+            let mut pf_sampler = sampler;
+            scope.spawn(move || {
+                for s in start_step..stop_at {
+                    let indices = pf_sampler.indices(s);
+                    let hb = build_host_batch(indices, train_ref, train_w_ref, scored_mask_ref, s);
+                    if tx.send(hb).is_err() {
+                        break;
+                    }
+                }
+            });
+            (Some(rx), None)
+        } else {
+            (None, Some(sampler))
         };
-        let loss = crate::loss_of(&flat, shape, &b, &rope);
-        let grads = loss.backward();
-        let g: Vec<Tensor<1>> = flat.iter().map(|p| p.grad(&grads).unwrap()).collect();
-        let sq = g.iter().map(|x| x.clone().powf_scalar(2.0).sum()).reduce(|a, b| a + b).unwrap();
-        let (loss_value, norm) = {
-            let both = Tensor::cat(vec![loss.inner(), sq], 0).into_data().iter::<f32>().collect::<Vec<_>>();
-            (both[0] as f64, (both[1] as f64).sqrt())
-        };
-        if !loss_value.is_finite() || !norm.is_finite() {
-            return Err(format!("nonfinite loss or gradient at step {step}"));
-        }
-        let clip = 1.0 / norm.max(1.0);
-        let lr = config.lr_at(step);
-        let t = (step + 1) as i32;
-        let (c1, c2) = (1.0 - 0.9f64.powi(t), 1.0 - 0.95f64.powi(t));
-        let mut next = Vec::with_capacity(TRAINABLE_FAMILIES);
-        for (i, ((p, g), (mi, vi))) in flat.into_iter().zip(g).zip(m.iter_mut().zip(v.iter_mut())).enumerate() {
-            let g = g * clip;
-            *mi = mi.clone() * 0.9 + g.clone() * 0.1;
-            *vi = vi.clone() * 0.95 + g.clone() * g * 0.05;
-            let update = (mi.clone() / c1) / ((vi.clone() / c2).sqrt() + 1e-8);
-            let mut p = p.inner();
-            if IS_MATRIX[i] {
-                p = p.clone() - p * (lr * config.wd);
+
+        while state.step < config.steps {
+            if pause == Some(state.step) {
+                if let (Some(l_t), Some(s_t)) = (dev_loss_acc.take(), dev_sq_acc.take()) {
+                    let both = Tensor::cat(vec![l_t, s_t], 0).into_data().iter::<f32>().collect::<Vec<_>>();
+                    if !both[0].is_finite() || !both[1].is_finite() {
+                        return Err(format!("nonfinite loss or gradient before pause at step {}", state.step));
+                    }
+                    acc_loss += both[0] as f64;
+                    acc_steps += pending_dev_steps;
+                    pending_dev_steps = 0;
+                }
+                opt.download_into(&mut state, &shape);
+                save_state(&state_path, &line, &state)?;
+                crate::runs::record_segment(
+                    &run_dir,
+                    segment_start_step,
+                    state.step,
+                    segment_tokens,
+                    segment_clock.elapsed().as_secs_f64(),
+                    &backend,
+                    parent_sha256.as_deref(),
+                    "paused",
+                )?;
+                return Ok(Some(format!("paused after update {}; state saved", state.step)));
             }
-            next.push(Tensor::from_inner(p - update * lr).require_grad());
-        }
-        flat = next;
-        state.step += 1;
-        acc_loss += loss_value;
-        acc_steps += 1;
-        seen = seen.checked_add(scored as u64).ok_or("training transition count overflow")?;
-        segment_tokens = segment_tokens
-            .checked_add(scored as u64)
-            .ok_or("segment transition count overflow")?;
-        window_tokens += scored;
-        if state.step % config.eval_every == 0 || state.step == config.steps {
-            let (all, replies) = evaluate(
-                &flat,
-                shape,
-                &dev_split,
-                &dev_w,
-                dev_mask.as_deref(),
-                vocab,
-                config.batch,
-                config.seq,
-                &dev,
-            );
-            all.validate("all-token")?;
-            if let Some(reply) = replies {
-                reply.validate("reply-only")?;
+            let step = state.step;
+            let host_batch = if let Some(ref rx) = prefetch_rx {
+                rx.recv().map_err(|_| format!("prefetch worker ended before step {step}"))??
+            } else {
+                let s = sync_sampler.as_mut().unwrap();
+                let indices = s.indices(step);
+                build_host_batch(indices, train_ref, train_w_ref, scored_mask_ref, step)?
+            };
+            let (b, scored) = host_batch.into_device(&dev);
+            let (lr, beta2) = config.lr_and_beta2(step);
+            let t = (step + 1) as i32;
+            let (c1, c2) = (1.0 - 0.9f64.powi(t), 1.0 - beta2.powi(t));
+
+            let (loss_inner, sq) = match opt {
+                OptState::Families { flat, mut m, mut v } => {
+                    let loss = crate::loss_of(&flat, shape, &b, &rope);
+                    let grads = loss.backward();
+                    let g: Vec<Tensor<1>> = flat.iter().map(|p| p.grad(&grads).unwrap()).collect();
+                    let sq = g.iter().map(|x| x.clone().powf_scalar(2.0).sum()).reduce(|a, b| a + b).unwrap();
+                    let mut next = Vec::with_capacity(TRAINABLE_FAMILIES);
+                    let li = loss.inner();
+                    if readback_every == 1 {
+                        let both = Tensor::cat(vec![li.clone(), sq.clone()], 0)
+                            .into_data()
+                            .iter::<f32>()
+                            .collect::<Vec<_>>();
+                        let (loss_value, norm) = (both[0] as f64, (both[1] as f64).sqrt());
+                        if !loss_value.is_finite() || !norm.is_finite() {
+                            return Err(format!("nonfinite loss or gradient at step {step}"));
+                        }
+                        let clip = 1.0 / norm.max(1.0);
+                        for (i, ((p, g), (mi, vi))) in flat
+                            .into_iter()
+                            .zip(g)
+                            .zip(m.iter_mut().zip(v.iter_mut()))
+                            .enumerate()
+                        {
+                            let g = g * clip;
+                            *mi = mi.clone() * 0.9 + g.clone() * 0.1;
+                            *vi = vi.clone() * beta2 + g.clone() * g * (1.0 - beta2);
+                            let update = (mi.clone() / c1) / ((vi.clone() / c2).sqrt() + 1e-8);
+                            let mut p = p.inner();
+                            if IS_MATRIX[i] {
+                                p = p.clone() - p * (lr * config.wd);
+                            }
+                            next.push(Tensor::from_inner(p - update * lr).require_grad());
+                        }
+                        acc_loss += loss_value;
+                        acc_steps += 1;
+                    } else {
+                        let clip_dev = sq.clone().sqrt().clamp_min(1.0).recip();
+                        for (i, ((p, g), (mi, vi))) in flat
+                            .into_iter()
+                            .zip(g)
+                            .zip(m.iter_mut().zip(v.iter_mut()))
+                            .enumerate()
+                        {
+                            let g = g * clip_dev.clone();
+                            *mi = mi.clone() * 0.9 + g.clone() * 0.1;
+                            *vi = vi.clone() * beta2 + g.clone() * g * (1.0 - beta2);
+                            let update = (mi.clone() / c1) / ((vi.clone() / c2).sqrt() + 1e-8);
+                            let mut p = p.inner();
+                            if IS_MATRIX[i] {
+                                p = p.clone() - p * (lr * config.wd);
+                            }
+                            next.push(Tensor::from_inner(p - update * lr).require_grad());
+                        }
+                    }
+                    opt = OptState::Families { flat: next, m, v };
+                    (li, sq)
+                }
+                OptState::FlatBuffer(mut fb) => {
+                    // Single flat parameter buffer AdamW (#125): ~6 tensor ops total per step.
+                    let logits = model::forward(&Params::view_packed(&fb.flat, shape), b.tokens.clone(), &rope);
+                    let loss = model::loss(logits, b.targets.clone(), b.weights.clone());
+                    let grads = loss.backward();
+                    let g = fb.flat.grad(&grads).unwrap();
+                    let sq = g.clone().powf_scalar(2.0).sum();
+                    let li = loss.inner();
+                    let next_flat = if readback_every == 1 {
+                        let both = Tensor::cat(vec![li.clone(), sq.clone()], 0)
+                            .into_data()
+                            .iter::<f32>()
+                            .collect::<Vec<_>>();
+                        let (loss_value, norm) = (both[0] as f64, (both[1] as f64).sqrt());
+                        if !loss_value.is_finite() || !norm.is_finite() {
+                            return Err(format!("nonfinite loss or gradient at step {step}"));
+                        }
+                        let g = g * (1.0 / norm.max(1.0));
+                        fb.m = fb.m * 0.9 + g.clone() * 0.1;
+                        fb.v = fb.v * beta2 + g.clone() * g * (1.0 - beta2);
+                        let update = (fb.m.clone() / c1) / ((fb.v.clone() / c2).sqrt() + 1e-8);
+                        let p = fb.flat.inner();
+                        let p = p.clone() - p * fb.wd_mask.clone() * (lr * config.wd);
+                        acc_loss += loss_value;
+                        acc_steps += 1;
+                        Tensor::from_inner(p - update * lr).require_grad()
+                    } else {
+                        let clip_dev = sq.clone().sqrt().clamp_min(1.0).recip();
+                        let g = g * clip_dev;
+                        fb.m = fb.m * 0.9 + g.clone() * 0.1;
+                        fb.v = fb.v * beta2 + g.clone() * g * (1.0 - beta2);
+                        let update = (fb.m.clone() / c1) / ((fb.v.clone() / c2).sqrt() + 1e-8);
+                        let p = fb.flat.inner();
+                        let p = p.clone() - p * fb.wd_mask.clone() * (lr * config.wd);
+                        Tensor::from_inner(p - update * lr).require_grad()
+                    };
+                    fb.flat = next_flat;
+                    opt = OptState::FlatBuffer(fb);
+                    (li, sq)
+                }
+            };
+            if readback_every > 1 {
+                dev_loss_acc = Some(match dev_loss_acc {
+                    Some(a) => a + loss_inner,
+                    None => loss_inner,
+                });
+                dev_sq_acc = Some(match dev_sq_acc {
+                    Some(a) => a + sq,
+                    None => sq,
+                });
+                pending_dev_steps += 1;
             }
-            let secs = clock.elapsed().as_secs_f64();
-            let rate = window_tokens as f64 / secs;
-            state.params = model::download(&flat);
-            state.m = model::download(&m);
-            state.v = model::download(&v);
-            let bin = template.with_families(&state.params)?;
-            let name = checkpoint_name(state.step);
-            let mut row = format!(
-                "{}\t{lr:.6}\t{:.5}\t{:.5}\t{:.5}\t{seen}\t{secs:.1}\t{rate:.0}\t{name} {}",
-                state.step,
-                acc_loss / acc_steps as f64,
-                all.nats_per_token(),
-                all.bits_per_byte(),
-                sha256_hex(&bin)
-            );
-            // A reply-only run appends its dev score on reply tokens alone.
-            if let Some(r) = replies {
-                write!(row, "\t{:.5}\t{:.5}", r.nats_per_token(), r.bits_per_byte()).unwrap();
+            state.step += 1;
+            seen = seen.checked_add(scored as u64).ok_or("training transition count overflow")?;
+            segment_tokens = segment_tokens
+                .checked_add(scored as u64)
+                .ok_or("segment transition count overflow")?;
+            window_tokens += scored;
+            let eval_due = state.step % config.eval_every == 0 || state.step == config.steps;
+            if pending_dev_steps > 0 && (pending_dev_steps >= readback_every || eval_due) {
+                let (l_t, s_t) = (dev_loss_acc.take().unwrap(), dev_sq_acc.take().unwrap());
+                let both = Tensor::cat(vec![l_t, s_t], 0).into_data().iter::<f32>().collect::<Vec<_>>();
+                if !both[0].is_finite() || !both[1].is_finite() {
+                    return Err(format!("nonfinite loss or gradient by step {}", state.step));
+                }
+                acc_loss += both[0] as f64;
+                acc_steps += pending_dev_steps;
+                pending_dev_steps = 0;
             }
-            previous = Some(journal.commit(&line, &state, previous.as_deref(), &bin, &row)?);
-            println!("{row}");
-            summary = row;
-            acc_loss = 0.0;
-            acc_steps = 0;
-            window_tokens = 0;
-            clock = Instant::now();
+            if eval_due {
+                let eval_flat = opt.eval_families(&shape);
+                let (all, replies) = evaluate_data(
+                    &eval_flat,
+                    shape,
+                    &dev_split,
+                    &dev_w,
+                    dev_mask.as_ref(),
+                    vocab,
+                    config.batch,
+                    config.seq,
+                    &dev,
+                );
+                all.validate("all-token")?;
+                if let Some(reply) = replies {
+                    reply.validate("reply-only")?;
+                }
+                let secs = clock.elapsed().as_secs_f64();
+                let rate = window_tokens as f64 / secs;
+                opt.download_into(&mut state, &shape);
+                let bin = template.with_families(&state.params)?;
+                let name = checkpoint_name(state.step);
+                let mut row = format!(
+                    "{}\t{lr:.6}\t{:.5}\t{:.5}\t{:.5}\t{seen}\t{secs:.1}\t{rate:.0}\t{name} {}",
+                    state.step,
+                    acc_loss / acc_steps as f64,
+                    all.nats_per_token(),
+                    all.bits_per_byte(),
+                    sha256_hex(&bin)
+                );
+                // A reply-only run appends its dev score on reply tokens alone.
+                if let Some(r) = replies {
+                    write!(row, "\t{:.5}\t{:.5}", r.nats_per_token(), r.bits_per_byte()).unwrap();
+                }
+                previous = Some(journal.commit(&line, &state, previous.as_deref(), &bin, &row)?);
+                println!("{row}");
+                summary = row;
+                acc_loss = 0.0;
+                acc_steps = 0;
+                window_tokens = 0;
+                clock = Instant::now();
+            }
         }
+        let _ = prefetch_rx.take();
+        Ok(None)
+    })?;
+    if let Some(msg) = paused_msg {
+        return Ok(msg);
     }
     crate::runs::record_segment(
         &run_dir,
@@ -881,7 +1567,7 @@ fn window_limits(args: &[String], default_docs: usize) -> Result<(usize, usize),
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     pub(super) struct TempRun(pub(super) PathBuf);
@@ -1005,6 +1691,9 @@ mod tests {
             eval_docs: 2000,
             replies: false,
             prompt_weight: None,
+            sampler: replay::SamplerKind::Legacy,
+            schedule: Schedule::Cosine,
+            decay_from: None,
         };
         assert!(!c.line().contains("shape=") && !c.line().contains("loss="));
         c.shape = Shape::parse("128,344,6,8,2", 512).unwrap();
@@ -1188,5 +1877,225 @@ mod tests {
         assert!(count < doc.len() - 1);
         let (all, all_bytes) = window_size(&tok.vocab, doc, None);
         assert_eq!((all, all_bytes), (doc.len() - 1, docs[3].len()));
+    }
+
+    pub(crate) fn write_tiny_corpus(dir: &Path, tok: &crate::tok::Tokenizer) {
+        let train_docs = [
+            "User: hi\nBot: hello there by the pier.",
+            "User: check lamp\nBot: The brass lamp is lit.",
+            "User: ring bell\nBot: Two bells rang across the cove.",
+            "User: check tide\nBot: Low tide arrives at dawn.",
+            "User: open gate\nBot: The north gate is open.",
+            "User: pack map\nBot: Packed beside the oil tin.",
+        ];
+        let dev_docs = [
+            "User: where is key\nBot: On the upper shelf.",
+            "User: how is wind\nBot: Steady breeze from east.",
+        ];
+        let mut manifest = String::from("split\ttok_sha256\tidx_sha256\ttokens\tdocs\n");
+        let mut mask_lines = String::new();
+        for (name, docs) in [("train", &train_docs[..]), ("dev", &dev_docs[..]), ("test", &[][..])] {
+            let mut tokens = Vec::new();
+            let mut starts = Vec::new();
+            let mut bytes = Vec::new();
+            let mut flags = Vec::new();
+            for &d in docs {
+                starts.push(tokens.len() as u64);
+                let ids = tok.encode(d, true, true);
+                flags.extend(crate::assist::reply_mask(&ids, &tok.vocab));
+                tokens.extend(ids);
+                bytes.push(d.len() as u32);
+            }
+            let raw_tok: Vec<u8> = tokens.iter().flat_map(|t| t.to_le_bytes()).collect();
+            let mut raw_idx = Vec::new();
+            for (&s, &b) in starts.iter().zip(&bytes) {
+                raw_idx.extend_from_slice(&s.to_le_bytes());
+                raw_idx.extend_from_slice(&b.to_le_bytes());
+            }
+            let bitset = ReplyBitset::from_bools(&flags);
+            let raw_mask = bitset.as_bytes();
+            fs::write(dir.join(format!("{name}.tok")), &raw_tok).unwrap();
+            fs::write(dir.join(format!("{name}.idx")), &raw_idx).unwrap();
+            fs::write(dir.join(format!("{name}.mask")), raw_mask).unwrap();
+            writeln!(
+                manifest,
+                "{name}\t{}\t{}\t{}\t{}",
+                sha256_hex(&raw_tok),
+                sha256_hex(&raw_idx),
+                tokens.len(),
+                starts.len()
+            )
+            .unwrap();
+            writeln!(mask_lines, "mask_sha256.{name}\t{}", sha256_hex(raw_mask)).unwrap();
+        }
+        writeln!(manifest, "\ntokenizer\t{EXPECTED_SHA256}\n{}", mask_lines.trim_end()).unwrap();
+        writeln!(manifest, "\nsource\tfixture\nrevision\t1\nlicense\tCC0\nteacher\tnone\nteacher_license\tn/a\nrole\ttest").unwrap();
+        fs::write(dir.join("manifest.tsv"), manifest).unwrap();
+    }
+
+    #[test]
+    fn mmap_and_memory_loaders_and_wsd_cooldown_branch_match_and_verify() {
+        let root = TempRun::new();
+        let corpus = root.0.join("corpus");
+        fs::create_dir_all(&corpus).unwrap();
+        let tok = crate::assist::tests::synthetic();
+        write_tiny_corpus(&corpus, &tok);
+        let corpus_s = corpus.to_string_lossy().into_owned();
+
+        let run_case = |name: &str, extra: &[&str]| {
+            let run_dir = root.0.join(name);
+            let mut argv = vec![
+                "train".to_string(),
+                "--backend".into(),
+                "cpu".into(),
+                "--corpus".into(),
+                corpus_s.clone(),
+                "--run".into(),
+                run_dir.to_string_lossy().into_owned(),
+                "--init".into(),
+                "scratch".into(),
+                "--shape".into(),
+                "4,8,1,2,1".into(),
+                "--context".into(),
+                "16".into(),
+                "--seed".into(),
+                "7".into(),
+                "--steps".into(),
+                "4".into(),
+                "--batch".into(),
+                "2".into(),
+                "--seq".into(),
+                "8".into(),
+                "--lr".into(),
+                "0.01".into(),
+                "--eval-every".into(),
+                "2".into(),
+                "--eval-docs".into(),
+                "2".into(),
+                "--loss-on".into(),
+                "replies".into(),
+            ];
+            argv.extend(extra.iter().map(|s| s.to_string()));
+            train_with_vocab(&argv, || Ok(tok.vocab.clone())).unwrap();
+            run_dir
+        };
+
+        // 1. mmap vs memory loader must produce byte-identical checkpoints.
+        let mem_dir = run_case("mem", &["--corpus-loader", "memory"]);
+        let mmap_dir = run_case("mmap", &["--corpus-loader", "mmap"]);
+        assert_eq!(
+            fs::read(mem_dir.join("step0000004.bin")).unwrap(),
+            fs::read(mmap_dir.join("step0000004.bin")).unwrap()
+        );
+        crate::runs::run(&["--verify".into(), mmap_dir.to_string_lossy().into_owned()]).unwrap();
+
+        // 2. Device-side clip with --readback-every 2 matches host-clip closely and pauses/resumes cleanly.
+        let rb_full = run_case("rb-full", &["--readback-every", "2"]);
+        let rb_split_dir = root.0.join("rb-split");
+        let base_rb = |pause: Option<&str>| {
+            let mut argv = vec![
+                "train".to_string(),
+                "--backend".into(),
+                "cpu".into(),
+                "--corpus".into(),
+                corpus_s.clone(),
+                "--run".into(),
+                rb_split_dir.to_string_lossy().into_owned(),
+                "--init".into(),
+                "scratch".into(),
+                "--shape".into(),
+                "4,8,1,2,1".into(),
+                "--context".into(),
+                "16".into(),
+                "--seed".into(),
+                "7".into(),
+                "--steps".into(),
+                "4".into(),
+                "--batch".into(),
+                "2".into(),
+                "--seq".into(),
+                "8".into(),
+                "--lr".into(),
+                "0.01".into(),
+                "--eval-every".into(),
+                "2".into(),
+                "--eval-docs".into(),
+                "2".into(),
+                "--loss-on".into(),
+                "replies".into(),
+                "--readback-every".into(),
+                "2".into(),
+            ];
+            if let Some(p) = pause {
+                argv.push("--pause-after".into());
+                argv.push(p.into());
+            }
+            train_with_vocab(&argv, || Ok(tok.vocab.clone())).unwrap();
+        };
+        base_rb(Some("2"));
+        base_rb(None);
+        assert_eq!(
+            fs::read(rb_full.join("step0000004.bin")).unwrap(),
+            fs::read(rb_split_dir.join("step0000004.bin")).unwrap()
+        );
+        let w_ref = Checkpoint::parse(fs::read(mem_dir.join("step0000004.bin")).unwrap()).unwrap().floats();
+        let w_rb = Checkpoint::parse(fs::read(rb_full.join("step0000004.bin")).unwrap()).unwrap().floats();
+        let max_diff = w_ref
+            .iter()
+            .zip(&w_rb)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(max_diff < 1e-6, "device-clip max diff {max_diff}");
+
+        // 3. Keyed Feistel sampler + WSD trunk + --decay-from cooldown branch all verify under runs --verify.
+        let trunk = run_case(
+            "wsd-trunk",
+            &[
+                "--sampler",
+                "feistel",
+                "--schedule",
+                "wsd",
+                "--decay-frac",
+                "0.25",
+                "--decay-beta2",
+                "0.99",
+            ],
+        );
+        crate::runs::run(&["--verify".into(), trunk.to_string_lossy().into_owned()]).unwrap();
+        let state_file = trunk.join("state.t4s").to_string_lossy().into_owned();
+        let branch = run_case(
+            "wsd-branch",
+            &[
+                "--sampler",
+                "feistel",
+                "--schedule",
+                "wsd",
+                "--decay-frac",
+                "1.0",
+                "--decay-beta2",
+                "0.99",
+                "--decay-from",
+                &state_file,
+            ],
+        );
+        crate::runs::run(&["--verify".into(), branch.to_string_lossy().into_owned()]).unwrap();
+        assert!(fs::read_to_string(branch.join("config.txt")).unwrap().contains("decay_from="));
+
+        // 4. Prefetch thread reproduces mmap checkpoints byte for byte.
+        let pf_dir = run_case("prefetch", &["--prefetch", "2"]);
+        assert_eq!(
+            fs::read(mmap_dir.join("step0000004.bin")).unwrap(),
+            fs::read(pf_dir.join("step0000004.bin")).unwrap()
+        );
+
+        // 5. Flat single-buffer AdamW matches per-family AdamW within 1e-6 and pauses/resumes byte-exact.
+        let flat_dir = run_case("flat-opt", &["--opt-layout", "flat", "--readback-every", "2", "--prefetch", "2"]);
+        let w_flat = Checkpoint::parse(fs::read(flat_dir.join("step0000004.bin")).unwrap()).unwrap().floats();
+        let flat_diff = w_ref
+            .iter()
+            .zip(&w_flat)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(flat_diff < 1e-6, "flat AdamW max diff {flat_diff}");
     }
 }

@@ -61,6 +61,39 @@ pub fn download(flat: &[Flat]) -> Vec<Vec<f32>> {
     flat.iter().map(|t| t.clone().into_data().try_to_vec::<f32>().unwrap()).collect()
 }
 
+/// Packs all eleven parameter families into one contiguous `Vec<f32>`.
+pub fn pack_families(families: &[Vec<f32>]) -> Vec<f32> {
+    let total: usize = families.iter().map(Vec::len).sum();
+    let mut out = Vec::with_capacity(total);
+    for f in families {
+        out.extend_from_slice(f);
+    }
+    out
+}
+
+/// Splits one contiguous parameter buffer back into the eleven families for `shape`.
+pub fn unpack_families(buf: &[f32], shape: &Shape) -> Vec<Vec<f32>> {
+    let mut out = Vec::with_capacity(11);
+    let mut at = 0;
+    for &(_, len) in &shape.families()[..11] {
+        out.push(buf[at..at + len].to_vec());
+        at += len;
+    }
+    out
+}
+
+/// Elementwise weight-decay mask for the contiguous flat buffer: `1.0` for
+/// matrices and `0.0` for norm gains.
+pub fn wd_mask_for(shape: &Shape, device: &Device) -> Tensor<1> {
+    let total = shape.trainable();
+    let mut mask = Vec::with_capacity(total);
+    for (i, &(_, len)) in shape.families()[..11].iter().enumerate() {
+        let val = if IS_MATRIX[i] { 1.0f32 } else { 0.0f32 };
+        mask.resize(mask.len() + len, val);
+    }
+    Tensor::from_data(TensorData::new(mask, [total]), device)
+}
+
 impl Params {
     pub fn view(flat: &[Flat], shape: Shape) -> Self {
         let s = |i: usize| flat[i].clone();
@@ -78,6 +111,33 @@ impl Params {
             w2: s(8).reshape([l, d, h]),
             w3: s(9).reshape([l, h, d]),
             rms_final: s(10),
+        }
+    }
+
+    /// Slices all eleven families from one contiguous flat parameter buffer (#125).
+    pub fn view_packed(buf: &Flat, shape: Shape) -> Self {
+        let fams = shape.families();
+        let mut at = 0usize;
+        let mut next = |idx: usize| {
+            let len = fams[idx].1;
+            let s = buf.clone().slice(at..at + len);
+            at += len;
+            s
+        };
+        let (v, d, h, l, kv) = (shape.vocab, shape.dim, shape.hidden, shape.layers, shape.kv());
+        Self {
+            shape,
+            emb: next(0).reshape([v, d]),
+            rms_att: next(1).reshape([l, d]),
+            wq: next(2).reshape([l, d, d]),
+            wk: next(3).reshape([l, kv, d]),
+            wv: next(4).reshape([l, kv, d]),
+            wo: next(5).reshape([l, d, d]),
+            rms_ffn: next(6).reshape([l, d]),
+            w1: next(7).reshape([l, h, d]),
+            w2: next(8).reshape([l, d, h]),
+            w3: next(9).reshape([l, h, d]),
+            rms_final: next(10),
         }
     }
 }
@@ -122,6 +182,11 @@ impl Rope {
             cos: Tensor::from_data(TensorData::new(c, [t, half]), device),
             sin: Tensor::from_data(TensorData::new(s, [t, half]), device),
         }
+    }
+
+    /// Rotate [b, t, width] where width is dim (queries) or kv (keys).
+    pub(crate) fn apply_batched(&self, x: Tensor<3>) -> Tensor<3> {
+        self.apply(x)
     }
 
     /// Rotate [b, t, width] where width is dim (queries) or kv (keys).

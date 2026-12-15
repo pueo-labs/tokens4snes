@@ -12,15 +12,21 @@ mod assistant_tools;
 mod bpe;
 mod ckpt;
 mod corpus;
+mod corpus_mmap;
+mod curve;
 mod decide;
 mod fallback;
+mod fit;
 mod g2p;
 mod judge;
+mod judge_eval;
 mod model;
+mod packed;
 mod planner;
 mod queue;
 mod runs;
 mod sealed;
+mod sweep;
 mod teach;
 mod tok;
 mod train;
@@ -120,6 +126,8 @@ pub(crate) fn masked_rows(rows: &[(&[usize], &[bool])], norm: f32) -> (Vec<i32>,
 
 /// Like `batch`, with an explicit scored flag per target: row r position p
 /// predicts ids[p + 1] at weight `norm` when flags[p] is set, else 0.
+#[cfg(test)]
+#[allow(dead_code)]
 pub(crate) fn batch_masked(rows: &[(&[usize], &[bool])], norm: f32, device: &Device) -> Batch {
     let (tok, tgt, w, t) = masked_rows(rows, norm);
     let b = rows.len();
@@ -258,16 +266,21 @@ fn smoke(args: &[String]) -> Result<String, String> {
 }
 
 
-/// Training throughput: full 64-token windows of synthetic IDs, forward,
-/// backward and one SGD step per batch. Reports scored tokens per second.
-/// `--shape DIM,HIDDEN,LAYERS,HEADS,KV_HEADS` times seeded random weights
-/// of that shape instead of the parent.
+/// Training throughput: synthetic windows of length `--seq` (default 64),
+/// forward, backward and either synthetic SGD (default) or real AdamW
+/// (`--adamw`), with optional `--opt-layout families|flat` and
+/// `--readback-every N` (#125). Reports warmup time and steady-state host
+/// training tokens/s separately (host training rate, not console speed).
 fn bench(args: &[String]) -> Result<String, String> {
     let backend = flag(args, "--backend").unwrap_or(default_backend().into());
     let dev = device(&backend)?;
+    let t: usize = flag(args, "--seq").map_or(Ok(64), |v| v.parse()).map_err(|_| "--seq")?;
+    if t < 2 {
+        return Err("--seq must be at least 2".into());
+    }
     let (shape, families) = match flag(args, "--shape") {
         Some(text) => {
-            let shape = Shape::parse(&text, 512)?;
+            let shape = Shape::parse(&text, t.max(512))?;
             (shape, train::init_scratch(&shape, 1))
         }
         None => {
@@ -275,9 +288,23 @@ fn bench(args: &[String]) -> Result<String, String> {
             (parent.shape, parent.families())
         }
     };
+    if t > shape.context {
+        return Err(format!("--seq {t} exceeds shape context {}", shape.context));
+    }
     let rows: usize = flag(args, "--batch").map_or(Ok(256), |v| v.parse()).map_err(|_| "--batch")?;
     let steps: usize = flag(args, "--steps").map_or(Ok(20), |v| v.parse()).map_err(|_| "--steps")?;
-    let t = 64;
+    let use_adamw = args.iter().any(|a| a == "--adamw");
+    let readback_every: usize = flag(args, "--readback-every")
+        .map_or(Ok(1), |v| v.parse())
+        .map_err(|_| "--readback-every")?;
+    if readback_every == 0 {
+        return Err("--readback-every must be at least 1".into());
+    }
+    let use_flat = match flag(args, "--opt-layout").as_deref() {
+        None | Some("families") => false,
+        Some("flat") => true,
+        Some(o) => return Err(format!("--opt-layout {o}: expected families or flat")),
+    };
     let mut state = 0x2545_f491_u32;
     let ids: Vec<Vec<usize>> = (0..rows)
         .map(|_| {
@@ -294,26 +321,147 @@ fn bench(args: &[String]) -> Result<String, String> {
     let refs: Vec<(&[usize], usize)> = ids.iter().map(|r| (r.as_slice(), 1)).collect();
     let b = batch(&refs, 1.0 / (rows * (t - 1)) as f32, &dev);
     let rope = Rope::new(t - 1, &shape, &dev);
-    let mut flat = leaves(&families, &dev);
-    // One warm-up step compiles and autotunes the kernels.
-    let warm = loss_of(&flat, shape, &b, &rope);
-    flat = sgd_step(flat, warm, 0.0)?.0;
-    let start = Instant::now();
-    let mut last = 0.0;
-    for _ in 0..steps {
-        let loss = loss_of(&flat, shape, &b, &rope);
-        let (next, norm) = sgd_step(flat, loss, 0.0)?;
-        flat = next;
-        last = norm;
+
+    if !use_adamw {
+        let mut flat = leaves(&families, &dev);
+        let warm_start = Instant::now();
+        let warm = loss_of(&flat, shape, &b, &rope);
+        flat = sgd_step(flat, warm, 0.0)?.0;
+        let warm_s = warm_start.elapsed().as_secs_f64();
+
+        let start = Instant::now();
+        let mut last = 0.0;
+        for _ in 0..steps {
+            let loss = loss_of(&flat, shape, &b, &rope);
+            let (next, norm) = sgd_step(flat, loss, 0.0)?;
+            flat = next;
+            last = norm;
+        }
+        let s = start.elapsed().as_secs_f64();
+        let tokens = (steps * rows * (t - 1)) as f64;
+        return Ok(format!(
+            "backend {backend} [synthetic-sgd]: shape {}, {} trainable, batch {rows}x{t}, warmup {warm_s:.3}s, {steps} steps in {s:.3}s, {:.0} scored tokens/s (host training rate), {:.1} ms/step (grad norm {last:.4})",
+            shape.label(),
+            shape.trainable(),
+            tokens / s,
+            1000.0 * s / steps as f64
+        ));
     }
-    let s = start.elapsed().as_secs_f64();
+
+    let inner_dev = dev.clone().without_autodiff();
+    let total = shape.trainable();
+    let lr = 1e-3f64;
+    let wd = 0.01f64;
+    let layout = if use_flat { "flat" } else { "families" };
+    let mut last_norm = 0.0f64;
+    let (warm_s, steady_s) = if use_flat {
+        let mut flat = Tensor::<1>::from_data(TensorData::new(model::pack_families(&families), [total]), &dev)
+            .require_grad();
+        let mut m = Tensor::<1>::from_data(TensorData::new(vec![0.0f32; total], [total]), &inner_dev);
+        let mut v = Tensor::<1>::from_data(TensorData::new(vec![0.0f32; total], [total]), &inner_dev);
+        let wd_mask = model::wd_mask_for(&shape, &inner_dev);
+        let mut run_step = |step: usize, sync: bool| -> Result<Option<f64>, String> {
+            let logits = model::forward(&Params::view_packed(&flat, shape), b.tokens.clone(), &rope);
+            let loss = model::loss(logits, b.targets.clone(), b.weights.clone());
+            let grads = loss.backward();
+            let g = flat.grad(&grads).unwrap();
+            let sq = g.clone().powf_scalar(2.0).sum();
+            let clip = sq.clone().sqrt().clamp_min(1.0).recip();
+            let g = g * clip;
+            let k = (step + 1) as i32;
+            let (c1, c2) = (1.0 - 0.9f64.powi(k), 1.0 - 0.95f64.powi(k));
+            m = m.clone() * 0.9 + g.clone() * 0.1;
+            v = v.clone() * 0.95 + g.clone() * g * 0.05;
+            let update = (m.clone() / c1) / ((v.clone() / c2).sqrt() + 1e-8);
+            let p = flat.clone().inner();
+            let p = p.clone() - p * wd_mask.clone() * (lr * wd);
+            flat = Tensor::from_inner(p - update * lr).require_grad();
+            if sync {
+                let norm = (sq.into_scalar::<f32>() as f64).sqrt();
+                if !norm.is_finite() {
+                    return Err("nonfinite gradient".into());
+                }
+                Ok(Some(norm))
+            } else {
+                Ok(None)
+            }
+        };
+        let warm_start = Instant::now();
+        run_step(0, true)?;
+        let warm_s = warm_start.elapsed().as_secs_f64();
+        let start = Instant::now();
+        for s_idx in 0..steps {
+            let sync = (s_idx + 1) % readback_every == 0 || s_idx + 1 == steps;
+            if let Some(norm) = run_step(s_idx + 1, sync)? {
+                last_norm = norm;
+            }
+        }
+        (warm_s, start.elapsed().as_secs_f64())
+    } else {
+        let mut flat = leaves(&families, &dev);
+        let mut m: Vec<Tensor<1>> = families
+            .iter()
+            .map(|f| Tensor::from_data(TensorData::new(vec![0.0f32; f.len()], [f.len()]), &inner_dev))
+            .collect();
+        let mut v: Vec<Tensor<1>> = families
+            .iter()
+            .map(|f| Tensor::from_data(TensorData::new(vec![0.0f32; f.len()], [f.len()]), &inner_dev))
+            .collect();
+        let mut run_step = |step: usize, sync: bool| -> Result<Option<f64>, String> {
+            let loss = loss_of(&flat, shape, &b, &rope);
+            let grads = loss.backward();
+            let g: Vec<Tensor<1>> = flat.iter().map(|p| p.grad(&grads).unwrap()).collect();
+            let sq = g.iter().map(|x| x.clone().powf_scalar(2.0).sum()).reduce(|a, b| a + b).unwrap();
+            let clip = sq.clone().sqrt().clamp_min(1.0).recip();
+            let k = (step + 1) as i32;
+            let (c1, c2) = (1.0 - 0.9f64.powi(k), 1.0 - 0.95f64.powi(k));
+            let mut next = Vec::with_capacity(flat.len());
+            for (i, ((p, g), (mi, vi))) in std::mem::take(&mut flat)
+                .into_iter()
+                .zip(g)
+                .zip(m.iter_mut().zip(v.iter_mut()))
+                .enumerate()
+            {
+                let g = g * clip.clone();
+                *mi = mi.clone() * 0.9 + g.clone() * 0.1;
+                *vi = vi.clone() * 0.95 + g.clone() * g * 0.05;
+                let update = (mi.clone() / c1) / ((vi.clone() / c2).sqrt() + 1e-8);
+                let mut p = p.inner();
+                if model::IS_MATRIX[i] {
+                    p = p.clone() - p * (lr * wd);
+                }
+                next.push(Tensor::from_inner(p - update * lr).require_grad());
+            }
+            flat = next;
+            if sync {
+                let norm = (sq.into_scalar::<f32>() as f64).sqrt();
+                if !norm.is_finite() {
+                    return Err("nonfinite gradient".into());
+                }
+                Ok(Some(norm))
+            } else {
+                Ok(None)
+            }
+        };
+        let warm_start = Instant::now();
+        run_step(0, true)?;
+        let warm_s = warm_start.elapsed().as_secs_f64();
+        let start = Instant::now();
+        for s_idx in 0..steps {
+            let sync = (s_idx + 1) % readback_every == 0 || s_idx + 1 == steps;
+            if let Some(norm) = run_step(s_idx + 1, sync)? {
+                last_norm = norm;
+            }
+        }
+        (warm_s, start.elapsed().as_secs_f64())
+    };
     let tokens = (steps * rows * (t - 1)) as f64;
     Ok(format!(
-        "backend {backend}: shape {}, {} trainable, batch {rows}x{t}, {steps} steps in {s:.3}s, {:.0} scored tokens/s, {:.1} ms/step (grad norm {last:.4})",
+        "backend {backend} [adamw layout={layout} readback={readback_every}]: shape {}, {} trainable, batch {rows}x{t}, warmup {warm_s:.3}s, {steps} steps in {steady_s:.3}s, {:.0} scored tokens/s (host training rate), {:.1} ms/step (grad norm {last_norm:.4})",
         shape.label(),
         shape.trainable(),
-        tokens / s,
-        1000.0 * s / steps as f64
+        tokens / steady_s,
+        1000.0 * steady_s / steps as f64
     ))
 }
 
@@ -355,6 +503,14 @@ fn dispatch(args: &[String]) -> Result<String, String> {
         Some("corpus") => corpus::build(args),
         Some("stats") => corpus::stats(args),
         Some("train") => train::run(args),
+        Some("packed-train") => packed::run(args),
+        Some("sweep") => sweep::run(args),
+        Some("fit-curve") => curve::run(args),
+        Some("model-fit") => fit::run(args),
+        Some("model") => match args.get(1).map(String::as_str) {
+            Some("fit") => fit::run(&args[1..]),
+            _ => Err("usage: tokens4snes-train model fit [--shape D,H,L,QH,KVH | --search] [--board lorom-512k|hirom-4m|exhirom-6m] [--format int8|t3|t4|t5|q2] [--arch transformer|recurrent]".into()),
+        },
         Some("runs") => runs::run(&args[1..]),
         Some("model-card") => runs::model_card(&args[1..]),
         Some("teach") => teach::run(args),
@@ -371,12 +527,14 @@ fn dispatch(args: &[String]) -> Result<String, String> {
         Some("g2p") => g2p::run(args),
         Some("judge") => judge::run(args),
         Some("judge-report") => judge::report(args),
+        Some("judge-export") => judge_eval::export(args),
+        Some("judge-agree") => judge_eval::agree(args),
         Some("decide") => decide::run(args),
         Some("tok-train") => bpe::train(args),
         Some("tok-eval") => bpe::eval(args),
         Some("tok-fallback") => fallback::run(args),
         Some("sealed-check") => sealed::run(args),
-        _ => Err("usage: tokens4snes-train check|smoke|bench|decide|tok-train|tok-eval|sealed-check|queue [--backend cuda|cpu] [--parent models/stories260K.bin] [--out file]".into()),
+        _ => Err("usage: tokens4snes-train check|smoke|bench|train|packed-train|sweep|fit-curve|model-fit|judge-export|judge-agree|decide|tok-train|tok-eval|sealed-check|queue [--backend cuda|cpu] [--parent models/stories260K.bin] [--out file]".into()),
     }
 }
 

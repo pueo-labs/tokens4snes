@@ -5869,6 +5869,7 @@ version = "0.1.0"
 dependencies = [
  "burn",
  "bytes",
+ "memmap2",
  "parquet",
  "serde_json",
  "sha2 0.11.3",
