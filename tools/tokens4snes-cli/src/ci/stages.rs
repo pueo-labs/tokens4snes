@@ -77,6 +77,13 @@ pub(super) fn run_host(repo: &Path, args: &[String]) -> Result<String, String> {
         start.elapsed().as_secs_f64()
     ));
 
+    let start = Instant::now();
+    run_cli(&exe, repo, None, &["spc-budget".into()])?;
+    lines.push(format!(
+        "  [{:6.2}s] spc-budget (64 KiB APURAM pack report)",
+        start.elapsed().as_secs_f64()
+    ));
+
     let header = format!(
         "ci host: {} checks passed in {:.2}s",
         lines.len(),
@@ -643,6 +650,14 @@ fn build_snes9x_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec
     ));
 
     tasks.push(cli_task(
+        "woodshed-check",
+        66,
+        exe,
+        repo,
+        vec!["woodshed-check".into(), "--core".into(), core_s.clone()],
+    ));
+
+    tasks.push(cli_task(
         "picture-codebook-shape-palettes",
         50,
         exe,
@@ -884,6 +899,7 @@ fn build_mesen_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec<
         ("speech-fe-check", 62, &["speech-fe-check"]),
         ("signal-voice-check", 62, &["signal-voice-check"]),
         ("speech-ja-check", 62, &["speech-ja-check"]),
+        ("woodshed-check", 66, &["woodshed-check"]),
     ];
 
     for &(label, weight, base) in mesen_simple {
@@ -1266,10 +1282,10 @@ mod tests {
         let repo = Path::new(".");
         let core = Path::new("core.so");
         let snes9x = build_snes9x_tasks(exe, repo, core, "0123");
-        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 22 audio/picture/controls/boot/budget/playtest/board/recurrent/pkg/paired-kv/planner/critic/shape/save-slots/picture-pad/parlor/sdsp/speech-fe/signal-voice/speech-ja
-        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 22);
+        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 23 audio/picture/controls/boot/budget/playtest/board/recurrent/pkg/paired-kv/planner/critic/shape/save-slots/picture-pad/parlor/sdsp/speech-fe/signal-voice/speech-ja/woodshed
+        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 23);
         let mesen = build_mesen_tasks(exe, repo, core, "0123");
-        // mesen-s-check + stage-trial + lifecycle + 52 simple + playtest + voice-compose + self-test + maker
-        assert_eq!(mesen.len(), 59);
+        // mesen-s-check + stage-trial + lifecycle + 53 simple + playtest + voice-compose + self-test + maker
+        assert_eq!(mesen.len(), 60);
     }
 }

@@ -61,6 +61,7 @@ mod measure;
 mod afterimage;
 mod night_bus;
 mod pulse;
+mod woodshed;
 mod rune;
 mod reading_room;
 mod composer;
@@ -224,6 +225,8 @@ fn dispatch() -> Result<(), String> {
         "speech-fe-check" => finish("speech-fe-check", json, speech_fe::check(&repo, &args)),
         "signal-voice-check" => finish("signal-voice-check", json, signal_voice::check(&repo, &args)),
         "speech-ja-check" => finish("speech-ja-check", json, speech_ja::check(&repo, &args)),
+        "spc-budget" => finish("spc-budget", json, woodshed::run_spc_budget(&repo)),
+        "woodshed-check" => finish("woodshed-check", json, woodshed::check(&repo, &args)),
         cmd @ ("ferry-post" | "ferry-check") => finish(cmd, json, projection::ferry_post::run(&repo, &args, cmd == "ferry-check")),
         "screens" => finish("screens",json,screens::run(&repo,&args)),
         "save" | "saves" => finish(&args[0], json, save::run(&args)),
@@ -348,6 +351,10 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     if target == "pulse-deck" { return pulse::run(repo, args, false); }
     if target == "scene-composer" { return composer::run(repo, args, false); }
     if target == "parlor-sketch" { return parlor::run(repo, args, false); }
+    if target == "woodshed" {
+        let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/woodshed.sfc"));
+        return woodshed::build_target(repo, args, &out);
+    }
     if target == "intermission-club" { return club::run(repo, args, false); }
     if target == "good-measure" { return measure::run(repo, args, false); }
     if target == "voice-workshop" { return voice::build_text(repo, args); }
