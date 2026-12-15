@@ -74,6 +74,9 @@ mod studio;
 mod fact_cards;
 mod lantern_quiz;
 mod copy_desk;
+mod quill;
+mod overlap;
+mod harbor_almanac;
 mod rune;
 mod reading_room;
 mod composer;
@@ -252,6 +255,10 @@ fn dispatch() -> Result<(), String> {
         "fact-cards-check" => finish("fact-cards-check", json, fact_cards::check(&repo, &args)),
         "quiz-check" => finish("quiz-check", json, lantern_quiz::check(&repo, &args)),
         "copydesk-check" => finish("copydesk-check", json, copy_desk::check(&repo, &args)),
+        "typing-sim" => finish("typing-sim", json, quill::run_typing_sim_cli()),
+        "quill-check" => finish("quill-check", json, quill::check(&repo, &args)),
+        "overlap-check" | "overlap-sim" | "memo" => finish(&args[0], json, overlap::check()),
+        "almanac-check" => finish("almanac-check", json, harbor_almanac::check(&repo, &args)),
         cmd @ ("ferry-post" | "ferry-check") => finish(cmd, json, projection::ferry_post::run(&repo, &args, cmd == "ferry-check")),
         "screens" => finish("screens",json,screens::run(&repo,&args)),
         "save" | "saves" => finish(&args[0], json, save::run(&args)),
@@ -403,6 +410,10 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     if target == "copy-desk" {
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/copy-desk.sfc"));
         return copy_desk::build_target(repo, args, &out);
+    }
+    if target == "harbor-almanac" {
+        let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/harbor-almanac.sfc"));
+        return harbor_almanac::build_target(repo, args, &out);
     }
     if target == "intermission-club" { return club::run(repo, args, false); }
     if target == "good-measure" { return measure::run(repo, args, false); }

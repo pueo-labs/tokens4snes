@@ -561,8 +561,8 @@ impl Canvas {
         self.rect(138, 120, 12, 4, 6);
         // Plain rust shirt, with the same color on the picking arm.
         self.oval(131, 85, 15, 18, 14);
-        // Matt: a bald round head with a little shade on the far side, a
-        // short sandy fringe low around the ears, dark rectangular frames,
+        // Matt: warm portrait with light shading on the far side, short
+        // sandy hair around the temples, dark rectangular frames,
         // a wide smile and a full ginger beard that goes pale at the chin.
         self.rect(126, 67, 7, 6, 10);
         self.oval(129, 57, 9, 10, 11);
