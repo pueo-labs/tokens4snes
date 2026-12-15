@@ -188,16 +188,16 @@ pub(crate) const F_PROP: u8 = 4;
 pub(crate) const F_TC: u8 = 8;
 
 impl Obj {
-    fn w(&self) -> i16 {
+    pub(crate) fn w(&self) -> i16 {
         i16::from(self.w)
     }
-    fn h(&self) -> i16 {
+    pub(crate) fn h(&self) -> i16 {
         i16::from(self.h)
     }
-    fn cx(&self) -> i16 {
+    pub(crate) fn cx(&self) -> i16 {
         self.x + self.w() / 2
     }
-    fn foot(&self) -> i16 {
+    pub(crate) fn foot(&self) -> i16 {
         self.y + self.h() - 1
     }
 }
@@ -421,11 +421,11 @@ impl<'a> Composer<'a> {
 
     // ------------------------------------------------------------ objects
 
-    fn find_subject(&self, key: u8) -> Option<usize> {
+    pub(crate) fn find_subject(&self, key: u8) -> Option<usize> {
         (0..self.k.n_subjects()).find(|&i| self.k.subj[self.k.subject_off(i)] == key)
     }
 
-    fn make_obj(&self, si: usize, var: usize, alt: bool) -> Obj {
+    pub(crate) fn make_obj(&self, si: usize, var: usize, alt: bool) -> Obj {
         let at = self.k.subject_off(si);
         let r = &self.k.subj[at..at + 8];
         let voff = self.k.u16_at(at + 8 + 2 * var);
@@ -779,7 +779,7 @@ impl<'a> Composer<'a> {
         }
     }
 
-    fn mat(&self, x: i16, y: i16) -> u8 {
+    pub(crate) fn mat(&self, x: i16, y: i16) -> u8 {
         if !(0..256).contains(&x) || !(0..160).contains(&y) {
             E
         } else {
@@ -857,13 +857,13 @@ impl<'a> Composer<'a> {
         true
     }
 
-    fn top_of(&self, o: &Obj, col: i16) -> i16 {
+    pub(crate) fn top_of(&self, o: &Obj, col: i16) -> i16 {
         let v = usize::from(o.voff);
         let tops = usize::from(self.k.u16_at(v + 6));
         i16::from(self.k.subj[tops + col as usize])
     }
 
-    fn apply_rel(&mut self, a: usize, r: u8, b: usize) {
+    pub(crate) fn apply_rel(&mut self, a: usize, r: u8, b: usize) {
         let ob = self.s.objs[b];
         match r {
             R_ON => {
@@ -922,11 +922,11 @@ impl<'a> Composer<'a> {
         }
     }
 
-    fn is_dependent(&self, i: usize) -> bool {
+    pub(crate) fn is_dependent(&self, i: usize) -> bool {
         self.rels.iter().any(|r| (usize::from(r.0) == i && r.1 != R_UNDER) || (usize::from(r.2) == i && r.1 == R_UNDER))
     }
 
-    fn root_of(&self, mut i: usize) -> usize {
+    pub(crate) fn root_of(&self, mut i: usize) -> usize {
         for _ in 0..8 {
             match self.rels.iter().find(|r| usize::from(r.0) == i && r.1 != R_UNDER) {
                 Some(r) => i = usize::from(r.2),
@@ -936,7 +936,7 @@ impl<'a> Composer<'a> {
         i
     }
 
-    fn related(&self, i: usize, j: usize) -> bool {
+    pub(crate) fn related(&self, i: usize, j: usize) -> bool {
         self.rels.iter().any(|r| {
             let (a, b) = (usize::from(r.0), usize::from(r.2));
             (a == i && b == j) || (a == j && b == i)
@@ -950,14 +950,14 @@ impl<'a> Composer<'a> {
         gx.max(gy)
     }
 
-    fn overlap(&self, i: usize, j: usize) -> u16 {
+    pub(crate) fn overlap(&self, i: usize, j: usize) -> u16 {
         let (a, b) = (self.s.objs[i], self.s.objs[j]);
         let w = (a.x + a.w()).min(b.x + b.w()) - a.x.max(b.x);
         let h = (a.y + a.h()).min(b.y + b.h()) - a.y.max(b.y);
         if w > 0 && h > 0 { (w as u16) * (h as u16) } else { 0 }
     }
 
-    fn near_water(&self, i: usize) -> bool {
+    pub(crate) fn near_water(&self, i: usize) -> bool {
         let o = self.s.objs[i];
         let f = o.foot();
         let mut x = o.x - 12;
@@ -1113,7 +1113,7 @@ impl<'a> Composer<'a> {
 
     // ------------------------------------------------------------ critic
 
-    fn seams(&self) -> (u16, u16) {
+    pub(crate) fn seams(&self) -> (u16, u16) {
         let mut n = 0u16;
         let mut first = NONE;
         for l in 0..2 {
@@ -1135,7 +1135,7 @@ impl<'a> Composer<'a> {
         (n, first)
     }
 
-    fn runs(&self) -> (u16, u16) {
+    pub(crate) fn runs(&self) -> (u16, u16) {
         let mut n = 0u16;
         let mut first = NONE;
         for l in 0..2 {
@@ -1160,7 +1160,7 @@ impl<'a> Composer<'a> {
         (n, first)
     }
 
-    fn opaque(&self, voff: u16) -> u16 {
+    pub(crate) fn opaque(&self, voff: u16) -> u16 {
         self.k.u16_at(usize::from(voff) + 2)
     }
 
