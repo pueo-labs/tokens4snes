@@ -504,7 +504,7 @@ The terminal gallery ROM uses the source-only fixture to reproduce [the editor](
 | [intermission-matinee](screens/intermission-matinee.png) | Snes9x | `7e095c6ada518db3a6d98028d94a7bccf0f55b16fb957dfa2ba787200174935d` |
 | [turtle-dive](screens/turtle-dive.png) | Snes9x | `585fe8073c59fd9415c20719a393e1dabd83008768c97812df5a5fb6e7eae674` |
 | [comet-dispatch](screens/comet-dispatch.png) | Snes9x | `234b1aee86473196b59f34e3a1dbc5f1b759feb47a55c4c52b8aeaec9a107050` |
-| [measure-yard](screens/measure-yard.png) | Snes9x | `de32a45ee69d74a8e1b882d10bb4470dfe5f812f90024428f8a1c5e1dc3feb29` |
+| [measure-yard](screens/measure-yard.png) | Snes9x | `c1ad0fd11690294dc28a4e49c3e112ae6cb3a506b40e4c953b597572e4579f58` |
 | [pulse-deck](screens/pulse-deck.png) | Snes9x | `4cb7ba0a8f28bf087e574fbe0cb9390b05bbc729261c307efa27b13fc2e9bbcb` |
 | [pulse-jam](screens/pulse-jam.png) | Snes9x | `c89e71763d8d90f7811de4a86991260576232409f38db08a511183a3d71faa9a` |
 | [pulse-glass-echo](audio/pulse-glass-echo.wav) | Snes9x | `47bf2fecc6f50afb6fe946171314d8702d91fbc1ce1cca46587e5364ebd9c8f5` |
@@ -512,7 +512,7 @@ The terminal gallery ROM uses the source-only fixture to reproduce [the editor](
 | [afterimage-sessions](screens/afterimage-sessions.png) | Snes9x | `9354d56b519bb03c6e86de3bdf67254ffff1b0e8e430c1d0f8b359f14c057770` |
 | [last-waltz](screens/last-waltz.png) | Snes9x | `26e261b4d6d1ecd8c02620b1c02dc5c9b2de3aa92ee8ca0b785a41c852695a88` |
 | [ferry-chest](screens/ferry-chest.png) | Snes9x | `7748db2b12f689a8bf882766b26842c1fa6bcc7d56158f4f3f7ef6fb4b554f17` |
-| [measure-cadence](screens/measure-cadence.png) | Snes9x | `5a12fcd3b02c6b2652ec29f249e911f74a0addd79e10ddbc304bb9203959a098` |
+| [measure-cadence](screens/measure-cadence.png) | Snes9x | `9035f63d443c016f66f4f414309e18e379f6f8f3fb16184bc8c44334298ed4ea` |
 | [picture-turntable](screens/picture-turntable.png) | Snes9x | `4706943a3c19b44de2a526845e68386158a5bda3589c8d2f488976ac9c19ec9b` |
 | [wharf-lantern](screens/wharf-lantern.png) | Snes9x | `04baad3e6521d5941558cbac84d0e87989207a5f0511ae3ab2d08b540283a859` |
 | [signal-flags](screens/signal-flags.png) | Snes9x | `174544075d5a3c11f78aa201651e7f3233287d8a780643eaefc9ef4a34a924ff` |

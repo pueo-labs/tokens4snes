@@ -208,37 +208,118 @@ impl Canvas {
             self.rect(x - 12, y + 4, 25, 4, 9);
         }
     }
+    fn blit(&mut self, x0: i32, y0: i32, rows: &[&str]) {
+        for (dy, row) in rows.iter().enumerate() {
+            for (dx, ch) in row.bytes().enumerate() {
+                let c = match ch {
+                    b'.' => continue,
+                    b'0' => 0,
+                    b'1' => 1,
+                    b'2' => 2,
+                    b'3' => 3,
+                    b'4' => 4,
+                    b'5' => 5,
+                    b'6' => 6,
+                    b'7' => 7,
+                    b'8' => 8,
+                    b'9' => 9,
+                    b'a' => 10,
+                    b'b' => 11,
+                    b'c' => 12,
+                    b'd' => 13,
+                    b'r' => 14,
+                    _ => continue,
+                };
+                self.rect(x0 + dx as i32, y0 + dy as i32, 1, 1, c);
+            }
+        }
+    }
     fn guitarist(&mut self, pluck: bool) {
-        // Brown trousers, chair, plain rust shirt, dark glasses and beard.
-        self.rect(118, 110, 4, 19, 6);
-        self.rect(144, 110, 4, 19, 6);
-        self.rect(114, 107, 36, 4, 9);
-        self.oval(129, 104, 14, 6, 7);
-        self.rect(118, 106, 7, 17, 8);
-        self.rect(137, 106, 7, 16, 8);
+        // Stool legs aligned on 8px tile edges (saves unique tiles for 32K ROM!).
+        self.rect(112, 110, 4, 18, 7);
+        self.rect(146, 110, 4, 18, 7);
+        self.rect(112, 107, 38, 4, 9);
+        self.rect(112, 109, 38, 2, 7);
+        self.rect(118, 104, 26, 4, 8);
+        self.rect(118, 107, 7, 15, 8);
+        self.rect(137, 107, 7, 15, 8);
         self.rect(115, 122, 11, 4, 6);
-        self.rect(138, 120, 12, 4, 6);
-        self.oval(131, 85, 15, 18, 14);
-        self.rect(127, 68, 7, 6, 9);
-        self.oval(129, 61, 9, 11, 10);
-        self.oval(127, 57, 6, 6, 11);
-        self.rect(120, 60, 17, 3, 1);
-        self.rect(122, 61, 3, 1, 4);
-        self.rect(130, 61, 3, 1, 4);
-        self.oval(131, 66, 6, 5, 13);
-        self.rect(130, 64, 7, 2, 9);
-        self.oval(123, 96, 11, 8, 6);
-        self.oval(124, 95, 10, 7, 10);
-        self.oval(131, 91, 6, 6, 10);
-        self.line(128, 94, 154, 78, 6);
-        self.line(128, 95, 155, 78, 11);
-        self.rect(152, 76, 6, 4, 9);
-        self.rect(123, 94, 4, 2, 6);
-        self.rect(141, 81, 5, 4, 10);
-        self.line(117, 83, 122, 89, 14);
-        let hand_y = if pluck { 94 } else { 90 };
-        self.line(122, 89, 126, hand_y, 11);
-        self.rect(125, hand_y, 3, 2, 11);
+        self.rect(137, 122, 11, 4, 6);
+        // Rust sweater torso & shoulders (tile-aligned width saves unique tiles in 32K ROM).
+        self.rect(116, 76, 28, 28, 14);
+        self.rect(120, 73, 20, 4, 14);
+        self.rect(125, 72, 10, 3, 13);
+        // Portrait matching measure_art.rs (full warm hair, glasses, beard, smile).
+        const MATT_HEAD: &[&str] = &[
+            "......777777777......",
+            "....7788899988877....",
+            "...788999889998887...",
+            "..78899888889988877..",
+            "..78888998888888877..",
+            "..7888888888888877...",
+            "..7887bbbbbbba7887...",
+            "..787bbbbbbbbba787...",
+            "..787b777bb777a787...",
+            "..78abbbbbbbbba787...",
+            ".a11111111111111111a.",
+            ".ab1c44341b1c44341aa.",
+            ".ab1444341b1444341aa.",
+            ".aa1111111a1111111aa.",
+            "..aabbbbbaabbbbbaaa..",
+            "..arbbbbbaabbbbbrra..",
+            "..arrbbbbbbbbbbbrra..",
+            "..arrrrrrrrrrrrrrra..",
+            "..arrrrrrdbbbbrrrra..",
+            "...arrrrrdddddrrra...",
+            "...arrrrrrrrrrrrra...",
+            "....drrrrrrrrrrrd....",
+            ".....drrrrrrrrrd.....",
+            "......ddrrrrrdd......",
+            ".......daaaaad.......",
+            ".......aaaaaaa.......",
+            ".......aaaaaaa.......",
+        ];
+        self.blit(119, 44, MATT_HEAD);
+        // Clean full acoustic dreadnought across his lap (stays strictly inside cols 14..18).
+        const ACOUSTIC: &[&str] = &[
+            "........................................6666.",
+            ".......................................69c9c6",
+            "......................................6699996",
+            ".....................................6776666.",
+            "...................................66776.....",
+            ".................................667766......",
+            "...............................667c76........",
+            ".............................6677766.........",
+            "...........................6677766...........",
+            "...................666666.667c76.............",
+            "..........666666666bbbaaa667776..............",
+            "....666666bbbaaaaaaaaaaaa67766...............",
+            "..66bbbbaaaaaaaaaaaaaaaaaa766................",
+            ".6bbaaaaaaaaaaaaaaaaa71117aa6................",
+            ".6baaa6caaaaaaaaaaaa11111aaa6................",
+            "6baaaa6caaaaaaaaaaaa11111aaaa6...............",
+            "6aaaaa6caaaaaaaaaaaaa71117aaa6...............",
+            "6aaaaa6caaaaaaaaaaaaaa9999aaa6...............",
+            "6aaaaa6caaaaaaaaaaaaa9999aaa6................",
+            "69aaaa66aaaaaaaa99aaa999aaa6.................",
+            ".69aaaaaaaaaaaa99999999aaa6..................",
+            ".699aaaaaaaaaa999669999996...................",
+            "..699999999999966..666666....................",
+            "...666666666666..............................",
+        ];
+        self.blit(108, 80, ACOUSTIC);
+        self.line(115, 95, 146, 83, 12);
+        self.line(115, 97, 146, 85, 11);
+        // Connected fretting forearm & hand gripping mid-fretboard.
+        self.rect(140, 88, 4, 5, 14);
+        self.rect(139, 86, 5, 4, 11);
+        self.rect(139, 89, 5, 1, 10);
+        // Connected strumming arm draping over the lower bout.
+        self.rect(112, 78, 4, 12, 14);
+        self.rect(114, 88, 6, 4, 14);
+        let hy = if pluck { 94 } else { 91 };
+        self.rect(120, hy, 4, 4, 11);
+        self.rect(120, hy + 3, 4, 1, 10);
     }
 }
 pub(super) fn scene(yard: bool, pluck: bool) -> Canvas {

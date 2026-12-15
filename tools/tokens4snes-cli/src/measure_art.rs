@@ -497,183 +497,319 @@ impl Canvas {
             }
         }
     }
+    fn blit(&mut self, x0: i32, y0: i32, rows: &[&str]) {
+        for (dy, row) in rows.iter().enumerate() {
+            for (dx, ch) in row.bytes().enumerate() {
+                let c = match ch {
+                    b'.' => continue,
+                    b'0' => 0,
+                    b'1' => 1,
+                    b'2' => 2,
+                    b'3' => 3,
+                    b'4' => 4,
+                    b'5' => 5,
+                    b'6' => 6,
+                    b'7' => 7,
+                    b'8' => 8,
+                    b'9' => 9,
+                    b'a' => 10,
+                    b'b' => 11,
+                    b'c' => 12,
+                    b'd' => 13,
+                    b'r' => 14,
+                    _ => continue,
+                };
+                self.dot(x0 + dx as i32, y0 + dy as i32, c);
+            }
+        }
+    }
     fn upright(&mut self, kind: Guitar, cx: i32) {
-        // Headstock and neck, hanging from the hook.
+        // Headstock and continuous neck hanging from the hook right into the body.
         let head = if kind == Guitar::Acoustic { 9 } else { 1 };
         self.rect(cx - 2, 29, 5, 6, 6);
         self.rect(cx - 1, 30, 3, 4, head);
-        self.rect(cx, 35, 1, 19, 7);
-        self.rect(cx - 1, 35, 1, 19, 6);
-        self.rect(cx + 1, 35, 1, 19, 6);
+        self.dot(cx - 2, 30, 12);
+        self.dot(cx - 2, 32, 12);
+        self.dot(cx + 2, 30, 12);
+        self.dot(cx + 2, 32, 12);
+        // Continuous neck down to y=62 so there is zero gap above any body.
+        self.rect(cx - 1, 35, 3, 27, 6);
+        self.rect(cx, 35, 1, 27, 7);
+        for fy in [39, 44, 49, 54] {
+            self.dot(cx, fy, 11);
+        }
         match kind {
             Guitar::Acoustic => {
-                self.oval(cx, 59, 6, 6, 6);
-                self.oval(cx, 71, 8, 8, 6);
-                self.oval(cx, 59, 5, 5, 10);
-                self.oval(cx, 71, 7, 7, 10);
-                self.rect(cx - 2, 65, 5, 1, 10);
-                self.oval(cx, 63, 2, 2, 1);
-                self.rect(cx - 2, 74, 5, 1, 6);
-                self.line(cx - 5, 56, cx - 6, 72, 11);
+                // Outline-first acoustic dreadnought with smooth waist.
+                self.oval(cx, 60, 6, 5, 6);
+                self.rect(cx - 5, 61, 11, 8, 6);
+                self.oval(cx, 71, 8, 7, 6);
+                self.oval(cx, 60, 5, 4, 10);
+                self.rect(cx - 4, 61, 9, 8, 10);
+                self.oval(cx, 71, 7, 6, 10);
+                self.line(cx - 5, 58, cx - 6, 72, 11);
+                self.oval(cx, 64, 2, 2, 1);
+                self.rect(cx - 2, 73, 5, 2, 6);
+                self.rect(cx - 1, 73, 3, 1, 12);
             }
             Guitar::Clean => {
-                // Offset double cut in lake blue with a cream guard.
+                // Offset double-cut electric in lake blue with cream pickguard.
                 self.oval(cx, 70, 7, 8, 6);
-                self.rect(cx - 5, 59, 4, 6, 6);
-                self.rect(cx + 2, 61, 4, 4, 6);
+                self.rect(cx - 5, 58, 4, 9, 6);
+                self.rect(cx + 2, 60, 4, 7, 6);
+                self.rect(cx - 4, 62, 9, 6, 6);
                 self.oval(cx, 70, 6, 7, 4);
-                self.rect(cx - 4, 60, 2, 5, 4);
-                self.rect(cx + 3, 62, 2, 3, 4);
+                self.rect(cx - 4, 59, 2, 8, 4);
+                self.rect(cx + 3, 61, 2, 6, 4);
+                self.rect(cx - 3, 62, 7, 6, 4);
                 self.oval(cx + 2, 70, 3, 5, 12);
-                for y in [63, 67, 71] {
-                    self.rect(cx - 1, y, 3, 1, 1);
+                for y in [64, 68, 71] {
+                    self.rect(cx - 2, y, 5, 1, 1);
                 }
-                self.rect(cx - 1, 75, 3, 1, 6);
+                self.rect(cx - 2, 74, 5, 1, 6);
                 self.dot(cx + 3, 74, 6);
                 self.dot(cx + 2, 76, 6);
             }
             Guitar::Driven => {
-                // Single cut in oxblood with cream binding and pickups.
-                self.oval(cx, 70, 8, 8, 12);
-                self.oval(cx, 70, 7, 7, 13);
-                self.oval(cx - 1, 61, 5, 4, 12);
-                self.oval(cx - 1, 61, 4, 3, 13);
-                self.rect(cx + 2, 58, 6, 4, 8);
-                self.rect(cx + 2, 62, 1, 2, 12);
+                // Single-cut oxblood electric with cream binding and humbuckers.
+                self.oval(cx, 71, 8, 7, 6);
+                self.oval(cx - 1, 62, 6, 5, 6);
+                self.rect(cx - 6, 63, 12, 7, 6);
+                self.oval(cx, 71, 7, 6, 12);
+                self.oval(cx - 1, 62, 5, 4, 12);
+                self.oval(cx, 71, 6, 5, 13);
+                self.oval(cx - 1, 62, 4, 3, 13);
+                self.rect(cx - 4, 63, 9, 7, 13);
+                // Clean single cutaway notch on the upper right in wall brown (8).
+                self.rect(cx + 2, 58, 4, 4, 8);
+                self.rect(cx + 1, 61, 1, 2, 6);
                 for y in [64, 69] {
                     self.rect(cx - 2, y, 5, 2, 12);
+                    self.rect(cx - 1, y, 3, 1, 1);
                 }
-                self.rect(cx - 2, 74, 5, 1, 1);
-                self.dot(cx + 4, 72, 12);
-                self.dot(cx + 4, 75, 12);
+                self.rect(cx - 2, 74, 5, 1, 6);
+                self.dot(cx + 3, 72, 12);
+                self.dot(cx + 3, 75, 12);
             }
         }
     }
     fn guitarist(&mut self, pluck: bool, guitar: Guitar, sing: bool) {
-        // Brown trousers and a stool.
-        self.rect(118, 110, 4, 19, 6);
-        self.rect(144, 110, 4, 19, 6);
-        self.rect(114, 107, 36, 4, 9);
-        self.oval(129, 104, 14, 6, 7);
-        self.rect(118, 106, 7, 17, 8);
-        self.rect(137, 106, 7, 16, 8);
-        self.rect(115, 122, 11, 4, 6);
-        self.rect(138, 120, 12, 4, 6);
-        // Plain rust shirt, with the same color on the picking arm.
-        self.oval(131, 85, 15, 18, 14);
-        // Matt: warm portrait with light shading on the far side, short
-        // sandy hair around the temples, dark rectangular frames,
-        // a wide smile and a full ginger beard that goes pale at the chin.
-        self.rect(126, 67, 7, 6, 10);
-        self.oval(129, 57, 9, 10, 11);
-        self.line(137, 52, 138, 60, 10);
-        self.line(136, 49, 137, 51, 10);
-        self.rect(119, 56, 2, 6, 10);
-        self.rect(138, 56, 2, 6, 10);
-        self.rect(120, 53, 2, 4, 9);
-        self.rect(137, 53, 2, 4, 9);
-        self.dot(121, 52, 9);
-        self.dot(137, 52, 9);
-        // Beard: cheeks, jaw and chin, then the mustache over the smile.
-        self.rect(121, 59, 2, 5, 14);
-        self.rect(136, 59, 2, 5, 14);
-        self.oval(129, 65, 8, 5, 14);
-        self.oval(129, 68, 6, 5, 14);
-        self.rect(126, 61, 7, 2, 14);
-        // The mouth rests closed under the mustache and opens on sung notes.
+        // Wooden stool tucked cleanly outside the boots so legs never cross shoes.
+        self.rect(112, 110, 3, 18, 7);
+        self.rect(112, 110, 1, 18, 6);
+        self.rect(147, 110, 3, 18, 7);
+        self.rect(149, 110, 1, 18, 6);
+        self.rect(111, 107, 40, 4, 7);
+        self.rect(111, 107, 40, 1, 9);
+        self.rect(111, 110, 40, 1, 6);
+
+        // Seated trousers (keeping check_outfit pixels (121,115)=8 and (140,115)=8).
+        self.rect(117, 103, 28, 6, 7);
+        self.rect(118, 104, 26, 4, 8);
+        self.rect(117, 107, 9, 15, 7);
+        self.rect(118, 107, 7, 15, 8);
+        self.rect(136, 107, 9, 15, 7);
+        self.rect(137, 107, 7, 15, 8);
+
+        // Evenly planted dark leather boots at y=122..125 (keeping (119,124)=6).
+        self.rect(114, 122, 12, 4, 6);
+        self.rect(116, 122, 8, 1, 7);
+        self.rect(136, 122, 12, 4, 6);
+        self.rect(138, 122, 8, 1, 7);
+
+        // Rust sweater torso & shoulders (keeping (129,77)=14).
+        self.oval(130, 89, 15, 16, 13);
+        self.oval(130, 88, 14, 15, 14);
+        self.rect(115, 76, 30, 11, 14);
+        self.rect(116, 74, 28, 3, 14);
+        // Subtle sweater hem & crew collar shading.
+        self.rect(118, 102, 24, 2, 13);
+        self.rect(125, 72, 10, 3, 13);
+
+        // Matt's head & portrait (x=119..139, y=44..72): full warm sandy-brown hair,
+        // rectangular dark glasses with light blue lenses and glint, full ginger beard.
+        const MATT_HEAD: &[&str] = &[
+            "......777777777......",
+            "....7788899988877....",
+            "...788999889998887...",
+            "..78899888889988877..",
+            "..78888998888888877..",
+            "..7888888888888877...",
+            "..7887bbbbbbba7887...",
+            "..787bbbbbbbbba787...",
+            "..787b777bb777a787...",
+            "..78abbbbbbbbba787...",
+            ".a11111111111111111a.",
+            ".ab1c44341b1c44341aa.",
+            ".ab1444341b1444341aa.",
+            ".aa1111111a1111111aa.",
+            "..aabbbbbaabbbbbaaa..",
+            "..arbbbbbaabbbbbrra..",
+            "..arrbbbbbbbbbbbrra..",
+            "..arrrrrrrrrrrrrrra..",
+            "..arrrrrr...rrrrrra..",
+            "...arrrr.....rrrra...",
+            "...arrrrrrrrrrrrra...",
+            "....drrrrrrrrrrrd....",
+            ".....drrrrrrrrrd.....",
+            "......ddrrrrrdd......",
+            ".......daaaaad.......",
+            ".......aaaaaaa.......",
+            ".......aaaaaaa.......",
+        ];
+        self.blit(119, 44, MATT_HEAD);
+        // Mouth under the mustache: closed smile at rest, open on sung notes.
         if sing {
-            self.rect(127, 63, 5, 3, 1);
-            self.rect(128, 63, 3, 1, 12);
+            self.rect(127, 62, 5, 3, 1);
+            self.rect(128, 62, 3, 1, 12);
         } else {
-            self.rect(127, 64, 5, 1, 13);
-            self.dot(126, 63, 13);
-            self.dot(132, 63, 13);
+            self.rect(127, 62, 5, 2, 11);
+            self.rect(127, 63, 5, 1, 13);
+            self.dot(126, 62, 13);
+            self.dot(132, 62, 13);
         }
-        self.rect(126, 70, 7, 2, 9);
-        self.rect(127, 72, 5, 1, 12);
-        self.dot(124, 68, 13);
-        self.dot(134, 68, 13);
-        self.dot(122, 60, 10);
-        self.dot(136, 60, 10);
-        // Nose and glasses: two wide frames joined at the bridge, light
-        // blue eyes behind the glass.
-        self.rect(128, 58, 2, 3, 10);
-        for x in [122, 130] {
-            self.rect(x, 54, 7, 4, 1);
-            self.rect(x + 1, 55, 5, 2, 4);
-            self.dot(x + 3, 56, 3);
-            self.dot(x + 1, 55, 5);
-        }
-        self.rect(119, 55, 3, 1, 1);
-        self.rect(137, 55, 3, 1, 1);
+
+        // Back half of fretting arm (right side, going down toward elbow behind neck).
+        self.rect(143, 77, 5, 14, 14);
+        self.rect(147, 78, 1, 13, 13);
+        self.rect(142, 79, 1, 10, 13);
+
+        // Held guitar across his lap (body low-left, clean 2:1 neck up-right).
         self.held(guitar);
-        // The fretting hand and the picking arm.
-        self.rect(141, 81, 5, 4, 11);
-        self.rect(142, 81, 1, 4, 10);
-        self.line(117, 83, 122, 89, 14);
-        self.line(118, 83, 123, 89, 14);
-        let hand_y = if pluck { 94 } else { 90 };
-        self.line(122, 89, 126, hand_y, 11);
-        self.rect(125, hand_y, 3, 2, 11);
+
+        // Connected fretting forearm & hand wrapping cleanly underneath mid-fretboard!
+        self.rect(143, 89, 5, 5, 14);
+        self.rect(144, 93, 4, 1, 13);
+        self.rect(141, 90, 3, 4, 13);
+        // Fingers curling around the bottom/front of the fretboard at x=140..145, y=86..90.
+        self.rect(140, 87, 5, 4, 11);
+        self.rect(140, 90, 5, 1, 10);
+        self.dot(141, 86, 11);
+        self.dot(143, 86, 11);
+        self.dot(141, 89, 10);
+        self.dot(143, 89, 10);
+
+        // Connected strumming arm (left side) draping naturally OVER the lower bout!
+        self.rect(112, 77, 5, 11, 14);
+        self.rect(111, 79, 1, 9, 13);
+        self.rect(116, 80, 1, 7, 13);
+        // Forearm angling across the upper-left edge of the guitar to the wrist.
+        self.rect(112, 86, 6, 4, 14);
+        self.rect(115, 88, 6, 4, 14);
+        self.rect(112, 90, 8, 1, 13);
+        self.rect(118, 89, 3, 3, 13); // cuff shadow
+        // Strumming hand poised cleanly over the strings by the soundhole (dips on pluck).
+        let hy = if pluck { 94 } else { 91 };
+        self.rect(120, hy, 4, 4, 11);
+        self.rect(120, hy + 3, 4, 1, 10);
+        self.dot(121, hy + 4, 6);
+        self.dot(122, hy + 4, 6);
+        self.dot(123, hy + 4, 6);
     }
-    /// The guitar across his lap: body low on the left, neck up to the right.
+    /// Clean, hand-pixelled guitar across Matt's lap (x=108..158, y=79..106).
+    /// Full cohesive body on the left, straight 2:1 fretboard extending cleanly
+    /// past the fretting hand into an angled headstock with tuning pegs.
     fn held(&mut self, guitar: Guitar) {
         match guitar {
             Guitar::Acoustic => {
-                self.oval(119, 97, 10, 8, 6);
-                self.oval(132, 92, 7, 7, 6);
-                self.oval(119, 97, 9, 7, 10);
-                self.oval(132, 92, 6, 6, 10);
-                self.line(112, 93, 117, 91, 11);
-                self.line(127, 89, 130, 87, 11);
-                self.oval(127, 94, 3, 3, 6);
-                self.oval(127, 94, 2, 2, 1);
-                self.rect(114, 98, 5, 2, 6);
-                self.line(122, 99, 125, 98, 9);
+                // Full spruce dreadnought silhouette with continuous dark outline,
+                // centered soundhole, bright saddle bridge, and long straight neck.
+                const ACOUSTIC: &[&str] = &[
+                    "............................................66666.",
+                    "...........................................69c9c96",
+                    "..........................................66999996",
+                    ".........................................67766666.",
+                    ".......................................66776......",
+                    ".....................................667766.......",
+                    "...................................667c76.........",
+                    ".................................6677766..........",
+                    "...............................6677766............",
+                    ".............................667c766..............",
+                    "...................666666..6677766................",
+                    "..........666666666bbbaaa6677766..................",
+                    "....666666bbbaaaaaaaaaaaa67766....................",
+                    "..66bbbbaaaaaaaaaaaaaaaaaa766.....................",
+                    ".6bbaaaaaaaaaaaaaaaaa71117aa6.....................",
+                    ".6baaa6caaaaaaaaaaaa11111aaa6.....................",
+                    "6baaaa6caaaaaaaaaaaa11111aaaa6....................",
+                    "6aaaaa6caaaaaaaaaaaaa71117aaa6....................",
+                    "6aaaaa6caaaaaaaaaaaaaa9999aaa6....................",
+                    "6aaaaa6caaaaaaaaaaaaa9999aaa6.....................",
+                    "69aaaa66aaaaaaaa99aaa999aaa6......................",
+                    ".69aaaaaaaaaaaa99999999aaa6.......................",
+                    ".699aaaaaaaaaa999669999996........................",
+                    "..699999999999966..666666.........................",
+                    "...666666666666...................................",
+                ];
+                self.blit(108, 79, ACOUSTIC);
+                // Continuous bright steel strings from bridge across soundhole up fretboard!
+                self.line(115, 94, 149, 82, 12);
+                self.line(115, 96, 149, 84, 11);
             }
             Guitar::Clean => {
-                // Body low on the left, the long upper horn reaching for the neck.
-                self.oval(118, 98, 9, 7, 6);
-                self.oval(126, 95, 5, 5, 6);
-                self.line(127, 91, 135, 87, 6);
-                self.line(127, 92, 135, 88, 6);
-                self.line(128, 100, 133, 99, 6);
-                self.oval(118, 98, 8, 6, 4);
-                self.oval(126, 95, 4, 4, 4);
-                self.line(127, 92, 134, 88, 4);
-                self.line(127, 99, 132, 99, 4);
-                self.oval(117, 99, 5, 3, 12);
-                self.rect(113, 98, 4, 3, 12);
-                for x in [119, 123, 127] {
-                    self.rect(x, 94, 1, 4, 1);
-                }
-                self.rect(112, 97, 1, 4, 6);
-                self.dot(114, 102, 6);
-                self.dot(117, 103, 6);
+                // Lake-blue offset double-cut electric with cream pickguard and pickups.
+                const CLEAN: &[&str] = &[
+                    "............................................66666.",
+                    "...........................................61c1c16",
+                    "..........................................66111116",
+                    ".........................................67766666.",
+                    ".......................................66776......",
+                    ".....................................667766.......",
+                    "...................................667c76.........",
+                    ".................................6677766..........",
+                    "...............................6677766............",
+                    ".............................667c766..............",
+                    "......................6666.6677766................",
+                    ".....................64444677766..................",
+                    "....66666666.........644467766....................",
+                    "..66444444446666666666444666......................",
+                    ".6444444444444444444444446........................",
+                    ".64446c444cc1cc1cc1cc44446........................",
+                    "644446c44ccc1cc1cc1ccc44446.......................",
+                    "644446c44ccc1cc1cc1ccc44446.......................",
+                    "644446c444ccccccccccc44446........................",
+                    "644446644444ccccccc444446.........................",
+                    ".64444444444444444444466..........................",
+                    "..64444444444444444666............................",
+                    "...6666666666666666...............................",
+                ];
+                self.blit(108, 79, CLEAN);
+                self.line(114, 94, 149, 82, 12);
+                self.line(114, 96, 149, 84, 11);
             }
             Guitar::Driven => {
-                // Single cut: a round lower bout, one horn and a flat cutaway.
-                self.oval(119, 98, 10, 8, 12);
-                self.oval(119, 98, 9, 7, 13);
-                self.oval(128, 93, 5, 5, 12);
-                self.oval(128, 93, 4, 4, 13);
-                self.rect(129, 95, 6, 6, 15);
-                self.rect(129, 95, 1, 5, 12);
-                for x in [118, 124] {
-                    self.rect(x, 93, 3, 5, 12);
-                    self.rect(x + 1, 94, 1, 3, 9);
-                }
-                self.rect(112, 96, 2, 5, 1);
-                self.dot(113, 103, 12);
-                self.dot(116, 104, 12);
+                // Oxblood single-cut electric with cream binding and twin humbuckers.
+                const DRIVEN: &[&str] = &[
+                    "............................................66666.",
+                    "...........................................61c1c16",
+                    "..........................................66111116",
+                    ".........................................67766666.",
+                    ".......................................66776......",
+                    ".....................................667766.......",
+                    "...................................667c76.........",
+                    ".................................6677766..........",
+                    "...............................6677766............",
+                    ".............................667c766..............",
+                    "...................666666..6677766................",
+                    "..........666666666cccddd6677766..................",
+                    "....666666cccdddddddddddd67766....................",
+                    "..66cccdddddddddddddddddd666......................",
+                    ".6ccddddddddddddddddddddc6........................",
+                    ".6cddd11dddc1c1ddc1c1dddc6........................",
+                    "6cdddd11dddc1c1ddc1c1ddddc6.......................",
+                    "6cdddd11dddc1c1ddc1c1ddddc6.......................",
+                    "6cdddd11dddddddddddddddddc6.......................",
+                    "6cddddddddddddddddddddddcc6.......................",
+                    ".6cddddddddddddddddddddcc6........................",
+                    "..6ccddddddddddddddcccc66.........................",
+                    "...66cccccccccccccc6666...........................",
+                    ".....66666666666666...............................",
+                ];
+                self.blit(108, 79, DRIVEN);
+                self.line(115, 94, 149, 82, 12);
+                self.line(115, 96, 149, 84, 11);
             }
         }
-        let head = if guitar == Guitar::Acoustic { 9 } else { 1 };
-        self.line(130, 93, 154, 78, 6);
-        self.line(130, 94, 155, 78, 7);
-        self.line(131, 94, 155, 79, 11);
-        self.rect(152, 75, 7, 4, 6);
-        self.rect(153, 76, 5, 2, head);
     }
 }
 
