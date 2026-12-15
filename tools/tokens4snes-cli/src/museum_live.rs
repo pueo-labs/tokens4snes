@@ -28,6 +28,20 @@ fn linked_game(
     dispatch: &[usize; 5],
     cut: bool,
 ) -> Result<Vec<u8>, String> {
+    linked_with_flags(repo, dir, words, pack, dispatch, cut, KERNEL_FLAGS, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn linked_with_flags(
+    repo: &Path,
+    dir: &Path,
+    words: &Words,
+    pack: &layout::Packed,
+    dispatch: &[usize; 5],
+    cut: bool,
+    kernel_flags: &'static [&'static str],
+    run_preflight: bool,
+) -> Result<Vec<u8>, String> {
     let mut defines = vec!["MUSEUM_GAME=1"];
     if cut {
         defines.push("LIVE_FILE_TRACE=1");
@@ -55,7 +69,7 @@ fn linked_game(
         ForwardMode::CacheReplay {
             positions: 16,
             prompt: &[1],
-            flags: KERNEL_FLAGS,
+            flags: kernel_flags,
         },
     )?;
     let scene = rom
@@ -70,8 +84,10 @@ fn linked_game(
     rom[0x7f90..0x7fac].copy_from_slice(&game[0x7f90..0x7fac]);
     rom[0x7fdb] = 1;
     sfc::fix_lorom_checksum(&mut rom)?;
-    sfc::preflight(&rom)?;
-    sfc::BoardProfile::Museum.verify(&rom)?;
+    if run_preflight {
+        sfc::preflight(&rom)?;
+        sfc::BoardProfile::Museum.verify(&rom)?;
+    }
     pack.verify_cartridge(&rom, true)?;
     Ok(rom)
 }

@@ -181,6 +181,18 @@
     sta f:$7e3204
 .endif
 @return:
+.if .defined(MUSEUM_LIVE) .and .defined(MUSEUM_PLANT_M7_OVERLAP)
+    ; Diagnostic negative control only: plant a Mode 7 / PPU multiplier write
+    ; during live inference NMI to prove static preflight and dynamic parity catch it.
+    sep #$20
+    .a8
+    lda #$11
+    sta f:$00211b
+    lda #0
+    sta f:$00211b
+    lda #$03
+    sta f:$00211c
+.endif
     rep #$20
     .a16
     pla

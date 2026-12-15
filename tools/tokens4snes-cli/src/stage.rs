@@ -343,7 +343,7 @@ pub(crate) fn image(repo: &Path, volunteer: Volunteer) -> Result<Vec<u8>, String
     image_with_flags(repo, volunteer, &[])
 }
 
-fn image_with_flags(repo: &Path, volunteer: Volunteer, flags: &[&str]) -> Result<Vec<u8>, String> {
+pub(crate) fn image_with_flags(repo: &Path, volunteer: Volunteer, flags: &[&str]) -> Result<Vec<u8>, String> {
     let save_flags: &[&str] = match volunteer {
         Volunteer::Learned => &[],
         Volunteer::Attentive => &["SAVE_START=16"],

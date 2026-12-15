@@ -36,6 +36,11 @@ CAN_UNDO = $8a
 CUE_VISUAL = $8c
 APPLAUSE = $8e
 AUDIO_SENT = $90
+.ifdef STAGE_OVERLOAD_QUEUE
+COSMETIC_DEFERRED = $92
+COSMETIC_RUNS = $94
+COSMETIC_EPOCH = $96
+.endif
 SAVE = $700000
 SAVE_STRIDE = 8
 SAVE_COMPLEMENT = 4
@@ -64,6 +69,11 @@ MAP = $0800
     stz a:PAINT_EDGE
     stz a:$0010
     stz a:ACTIVE_PEAK
+.ifdef STAGE_OVERLOAD_QUEUE
+    stz a:COSMETIC_DEFERRED
+    stz a:COSMETIC_RUNS
+    stz a:COSMETIC_EPOCH
+.endif
     jsr fresh
     jsr load_best
     sep #$20
@@ -834,6 +844,42 @@ MAP = $0800
     ldx #HV_END-HV_START
     jsr sample_hv
     jsr draw_sprites
+.ifdef STAGE_OVERLOAD_QUEUE
+    rep #$20
+    .a16
+    lda a:$0010
+    beq @cosmetic_done
+    lda a:MAP_BYTES
+    cmp #1024
+    bcc @cosmetic_fit
+    ; Planted oversized 5,632-byte cosmetic queue exceeds VBlank alongside heavy
+    ; scene DMA: defer before a missed pad edge, torn scene or VBlank overrun.
+    inc a:COSMETIC_DEFERRED
+    bra @cosmetic_done
+@cosmetic_fit:
+    ; Next scene light update has VBlank margin: run a bounded 256-byte cosmetic
+    ; transfer to offscreen row 28 and re-latch HV_END.
+    lda #$0380
+    sta VMADD
+    lda #MAP
+    sta a:$4302
+    lda #256
+    sta a:$4305
+    sep #$20
+    .a8
+    lda #1
+    sta a:$420b
+    ldx #HV_END-HV_START
+    jsr sample_hv
+    rep #$20
+    .a16
+    inc a:COSMETIC_RUNS
+    lda a:ACT
+    sta a:COSMETIC_EPOCH
+@cosmetic_done:
+    sep #$20
+    .a8
+.endif
     lda #$0f
     sta INIDISP
     rep #$20

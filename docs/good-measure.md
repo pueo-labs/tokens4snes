@@ -246,17 +246,16 @@ The bench plays the real cartridge in the core. It checks:
   then hold READY FOR THE CONCERT? for 700 fields without going outside,
   and A must take him to the yard holding the song's guitar.
 
-| Route | Song | Feel | Length | Pages | Melody heard | Peak |
+| Route | Song | Feel | Length | Pages | Melody heard (Snes9x / Mesen-S) | Peak (Snes9x / Mesen-S) |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
-| His idea | PORCH LIGHT ON | Steel string | 169.4 s (2:49) | 10 | 84% of 43 | 24430 |
-| Word STARS | BIG DIPPER BLUES | Driven electric | 143.4 s (2:23) | 9 | 97% of 101 | 28801 |
-| Hummed lick | PUDDLE LIGHT | Clean electric | 149.4 s (2:29) | 9 | 91% of 47 | 25438 |
+| His idea | PORCH LIGHT ON | Steel string | 169.4 s (2:49) | 10 | 84% / 84% of 43 | 24430 / 24690 |
+| Word STARS | BIG DIPPER BLUES | Driven electric | 143.4 s (2:23) | 9 | 97% / 97% of 101 | 28801 / 30819 |
+| Hummed lick | PUDDLE LIGHT | Clean electric | 149.4 s (2:29) | 9 | 91% / 91% of 47 | 25438 / 25459 |
 
-The studio tape of PORCH LIGHT ON had a 2.050 s lead-in and a peak of 24101 on Snes9x. The listener found 86% of 43 passing notes. Both playback routes used score SHA-256 `233d6f06fd6b13c612d29ec901fbc1ea137d2f660ed5d2951460c5ad8419df12`.
+The studio tape of PORCH LIGHT ON had a 2.050 s lead-in (peak 24101, melody 86% of 43) on Snes9x and a 2.049 s lead-in (peak 24150, melody 84% of 43) on Mesen-S. Both playback routes used score SHA-256 `233d6f06fd6b13c612d29ec901fbc1ea137d2f660ed5d2951460c5ad8419df12`.
 
-The semitone-sharp control was heard on 7% of 43 of the same notes.
-The table reports Snes9x 1.63 results. The pictures and the
-recording come from Snes9x. The checks show that the notes, words and pages
+The semitone-sharp control was heard on 7% of 43 of the same notes on both cores.
+The pictures and the recording come from Snes9x 1.63. Both Snes9x and Mesen-S also verify the memory and VBlank budgets (`scene-budget-check` and `playtest-routes`): VRAM uses 28,800 of 65,536 bytes (zero overlap), OAM uses at most 12 sprites and 24 eight-pixel slivers per scanline (12 lit neighbors, 1,580 lit pixels), ARAM uses 43,464 bytes for the driver and 11 BRR samples plus 578 bytes for the compiled score and 2,048 bytes for echo (19,446 bytes free), SRAM is 0 bytes, and all 3,328 volatile WRAM session bytes (`$0000..$0cff`) boot identically under `zero`, `random:1` and `random:2`. Across 2,153 VBlanks through the studio-to-yard transition (yard field 2,247), the busiest frame (1,216 B room map + 32 B palette + 576 B panel + 544 B OAM + patches) spanned `225,50..244,63` (25,968 master clocks, 24,300 margin) on Snes9x and `225,53..244,68` (25,976 master clocks, 24,280 margin) on Mesen-S with zero overruns. The checks show that the notes, words and pages
 are the ones the rules wrote. Whether the songs are good is for a listener
 to decide; no listening study has been run yet (#41).
 

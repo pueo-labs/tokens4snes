@@ -396,8 +396,12 @@ pub(super) fn data(repo: &Path) -> Result<String, String> {
 pub(super) const TEXT_INKS: [[u16; 3]; 3] = [[28, 26, 20], [31, 24, 8], [18, 17, 23]];
 
 pub(super) fn image(repo: &Path) -> Result<Vec<u8>, String> {
+    image_with_defines(repo, &[])
+}
+
+pub(crate) fn image_with_defines(repo: &Path, defines: &[&str]) -> Result<Vec<u8>, String> {
     let include = data(repo)?;
-    let rom = rombuild::diagnostic_layout(repo, SOURCE, &[], MARKER, Some(("measure_data.inc", &include)), CONFIG)?;
+    let rom = rombuild::diagnostic_layout(repo, SOURCE, defines, MARKER, Some(("measure_data.inc", &include)), CONFIG)?;
     if rom.len() != 0x40000 {
         return Err(format!("A Good Measure links to {} bytes, not 256 KiB", rom.len()));
     }

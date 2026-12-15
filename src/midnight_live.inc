@@ -291,8 +291,14 @@ live_tiles: .word $200c,$2009,$2016,$2005
     sta VMADD
     sep #$20
     .a8
+.ifdef CAPE_HV_TRACE
+    jsr cape_dma_start
+.endif
     lda #2
     sta a:$420b
+.ifdef CAPE_HV_TRACE
+    jsr cape_dma_end
+.endif
     rep #$20
     .a16
     lda f:VOICE_LEN
@@ -301,6 +307,72 @@ live_tiles: .word $200c,$2009,$2016,$2005
     plb
     rts
 .endproc
+
+.ifdef CAPE_HV_TRACE
+.proc cape_dma_start
+    .a8
+    lda f:$00213f
+    lda f:$002137
+    lda f:$00213c
+    sta f:$7e3828
+    lda f:$00213c
+    and #1
+    sta f:$7e3829
+    lda f:$00213d
+    sta f:$7e382a
+    lda f:$00213d
+    and #1
+    sta f:$7e382b
+    rts
+.endproc
+
+.proc cape_dma_end
+    .a8
+    lda f:$002137
+    lda f:$00213c
+    sta f:$7e382c
+    lda f:$00213c
+    and #1
+    sta f:$7e382d
+    lda f:$00213d
+    sta f:$7e382e
+    lda f:$00213d
+    and #1
+    sta f:$7e382f
+    rep #$20
+    .a16
+    lda f:$7e3810
+    inc a
+    sta f:$7e3810
+    lda f:$7e382e
+    cmp #225
+    bcs @in_vb
+    lda f:$7e381e
+    inc a
+    sta f:$7e381e
+    bra @done
+@in_vb:
+    cmp f:$7e3816
+    bcc @done
+    bne @store
+    lda f:$7e382c
+    cmp f:$7e3818
+    bcc @done
+@store:
+    lda f:$7e382a
+    sta f:$7e3812
+    lda f:$7e3828
+    sta f:$7e3814
+    lda f:$7e382e
+    sta f:$7e3816
+    lda f:$7e382c
+    sta f:$7e3818
+@done:
+    sep #$20
+    .a8
+    rts
+.endproc
+.endif
 
 .proc return_voice
     rep #$30
