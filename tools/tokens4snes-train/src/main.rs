@@ -22,6 +22,9 @@ mod g2p;
 mod judge;
 mod judge_eval;
 mod model;
+#[path = "../../model_pkg.rs"]
+#[allow(dead_code)]
+mod model_pkg;
 mod packed;
 mod planner;
 mod qat;

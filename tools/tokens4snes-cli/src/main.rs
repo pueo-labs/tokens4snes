@@ -5,6 +5,9 @@
 mod ablation;
 mod agent;
 mod boards;
+#[path = "../../model_pkg.rs"]
+mod model_pkg;
+mod pkg_cart;
 mod recurrent_bench;
 mod stats;
 mod ci;
@@ -217,6 +220,9 @@ fn dispatch() -> Result<(), String> {
         "action-desk-check" => finish("action-desk-check",json,projection::action_desk(&repo,&args,true)),
         "controls-check" => finish("controls-check", json, projection::cancel_controls::run(&repo, &args)),
         "board-check" => finish("board-check", json, boards::check(&repo, &args)),
+        "model" => finish("model", json, pkg_cart::run_model(&args)),
+        "pack" => finish("pack", json, pkg_cart::run_pack(&repo, &args)),
+        "pkg-check" => finish("pkg-check", json, pkg_cart::check(&repo, &args)),
         "recurrent-bench" => finish("recurrent-bench", json, recurrent_bench::check(&repo, &args)),
         "boot-check" => finish("boot-check", json, projection::boot_check::run(&repo, &args)),
         "scene-budget-check" => finish("scene-budget-check", json, projection::scene_budget::run(&repo, &args)),
