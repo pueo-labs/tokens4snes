@@ -320,19 +320,19 @@ Run in this order and stop at the first stage that does not beat its control (po
 
 ### Stage 7. Quantization
 
-- **Today.** Float training, then post-hoc int8 through the converter, for the stock shape only. `tokens4snes-cli eval` reports the float and integer scores side by side.
-- **Planned contract (rank 2; quant 1.2).** The training forward pass is the integer graph:
-  1. One integer graph, two executors: the Rust integer reference and the trainer's fake-quant forward.
-  2. Bound the absolute sum of integer products in each FP32 reduction by 2^24, including every possible partial sum. Prove the narrower cartridge accumulator separately. Check the actual GPU implementation against integer traces, including rounding ties and clamps.
-  3. Round half up on the magnitude, as the cartridge does. Ties-to-even only where the offline converter uses it.
-  4. Static power-of-two activation scales, learned on the log2 scale and frozen for the last 10% to 20% of steps.
-  5. Sigmoid, SiLU and exp as the same tables the ROM holds.
-  6. Export the codes the trainer used in its last forward pass, never re-quantize.
-- **Ternary and 2-bit recipe (quant 2.2, 7.5).** Float warm start, then QAT for about the final 45% of tokens, Adam state kept, the stage-2 peak learning rate swept from 1x to 30x the float peak, cooldown inside the QAT phase. Absmean per-tensor ternary; the recurrent gate projection and the output head at 2-bit as the first ablation (same kernel cost, largest measured penalty). Watch the zero ratio per tensor. Sources disagree on the QAT share: spec 4.1.2 and the 1B result give 80% to 90%, the fitted law extrapolates to 40% to 50% at our tokens per parameter byte. This page starts at 45% because the law accounts for run length; QA-E3 tests 20% and 45% against ternary from step 0.
+- **Today.** Both post-hoc stock conversion (`tokens4snes-cli eval`, `eval-ablation`) and bit-exact quantization-aware training (`tokens4snes-train train --qat-mode ...` and `qat-check`, #122, #123) are implemented on the CPU and GPU backends.
+- **Active contract (#122, #123; quant 1.2).** The training forward pass executes the integer graph (`tools/tokens4snes-train/src/qat.rs`):
+  1. One integer graph, two executors: `IntGraph` executes the canonical integer forward pass and Burn's `forward_ste` reproduces its Q9/512 logits bit-for-bit (0 mismatches at every position and vocab entry) while passing straight-through gradients back to master weights.
+  2. Every quantized matrix checks its static L1 partial-sum bound `127 * sum(|q|)` against signed 32-bit capacity and flags whether it fits native signed 24-bit (`<= 8,388,607`, flagging wide int8 layers like width 688 while verifying ternary layers fit).
+  3. Rounding rule version 1 (`SingleTiesAwayV1`) uses single-rounding activation quantization (#94) with ties away from zero, tested on exact positive and negative halfway ties.
+  4. Optional static power-of-two activation scales (`--qat-mode int8-static`) are tracked on the log2 shift scale and frozen for the final `--qat-freeze-frac` of QAT steps (default `0.15`), persisted cleanly across pause/resume.
+  5. RMSNorm `rsqrt`, softmax `exp`, SwiGLU `sigmoid`, RoPE Q14 `cos/sin`, and `scale_m128` use the exact ROM lookup tables.
+  6. Every QAT evaluation checkpoint exports its exact last-forward codes directly into `qat-stepNNNNNNN.t4sq` (`T4SQAT1` with SHA-256 verification), never re-quantizing after training.
+- **Ternary and 2-bit recipe (#123; quant 2.2, 7.5).** Float warm start (`--qat-from STEP`) preserves AdamW state when switching into low-bit QAT, scales the stage-2 learning rate with `--qat-lr-mult` (for 1x, 3x, 10x sweeps), and supports all E2 precision arms plus Q2 activations: `--qat-mode int8 | int8-static | ternary | ternary-q2-gate | ternary-q2-gate-head | q2 | ternary-act-q2`.
 - **Storage format.** Four ternary weights per byte is the proposed default and an open decision (#133; #87 measures the kernel, and three per byte is the fallback): it is the densest code a byte can index directly and the fastest unconstrained one (estimate, no parity tier; [capacity-math.md](capacity-math.md) section 1). Five per byte is an experiment on expert matrices only (P1 and P2 in section 6, #133). Train to the format that will ship: the integer reference asserts each format's accumulator and activation bounds.
-- **Holds.** No QAT export before #94. No ternary shape lock-in before #87. Int4 weights are not used (about 58 clocks per weight, estimate, no parity tier; quant 1.2).
-- **Check.** QA-E1: 0 logit mismatches between trainer forward and integer reference on a fixed set, a count and not a tolerance; exported codes equal last-forward codes byte for byte; clamp counters as in the stock T3 gate.
-- **Record.** Scales, switch point, stage-2 learning rate, zero ratios, mismatch count.
+- **Holds.** Single-rounding (#94) is now live on the cartridge and integer reference. No ternary shape lock-in before #87. Int4 weights are not used (about 58 clocks per weight, estimate, no parity tier; quant 1.2).
+- **Check.** Run `tokens4snes-train qat-check --backend cpu` (and repeat on `--backend cuda` on the training machine): verifies 0 logit mismatches across all seven QAT modes, byte-for-byte direct export parity (`T4SQAT1`), tie rounding, signed 24-bit L1 bounds, and clamp counts.
+- **Record.** Scales, switch point (`--qat-from`), stage-2 learning rate multiplier (`--qat-lr-mult`), zero ratios, clamp counts, `T4SQAT1` SHA-256, and mismatch count (must be 0).
 
 ### Stage 8. Integer evaluation
 

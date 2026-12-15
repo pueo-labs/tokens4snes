@@ -131,6 +131,12 @@ pub(crate) fn format_config_line(
         kd_alpha: None,
         kd_temp: None,
         kd_entropy_gate: None,
+        qat: crate::qat::QatConfig {
+            mode: crate::qat::QatMode::None,
+            from_step: 0,
+            lr_mult: 1.0,
+            freeze_frac: 0.15,
+        },
     };
     cfg.line()
 }
@@ -232,6 +238,7 @@ struct Config {
     kd_alpha: Option<f64>,
     kd_temp: Option<f64>,
     kd_entropy_gate: Option<f64>,
+    qat: crate::qat::QatConfig,
 }
 
 impl Config {
@@ -284,6 +291,17 @@ impl Config {
             if let Some(g) = self.kd_entropy_gate {
                 write!(line, " kd_entropy_gate={g}").unwrap();
             }
+        }
+        if self.qat.mode != crate::qat::QatMode::None {
+            write!(
+                line,
+                " qat_mode={} qat_from={} qat_lr_mult={} qat_freeze_frac={}",
+                self.qat.mode.label(),
+                self.qat.from_step,
+                self.qat.lr_mult,
+                self.qat.freeze_frac
+            )
+            .unwrap();
         }
         line
     }
@@ -1350,6 +1368,43 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
             }
             (None, None, None, None)
         };
+    let qat_mode = match flag(args, "--qat-mode").as_deref() {
+        None | Some("none") => crate::qat::QatMode::None,
+        Some(s) => crate::qat::QatMode::parse(s)?,
+    };
+    let qat_from_opt = numeric_option::<usize>(args, "--qat-from")?;
+    let qat_lr_mult_opt = numeric_option::<f64>(args, "--qat-lr-mult")?;
+    let qat_freeze_opt = numeric_option::<f64>(args, "--qat-freeze-frac")?;
+    let qat_cfg = if qat_mode == crate::qat::QatMode::None {
+        if qat_from_opt.is_some() || qat_lr_mult_opt.is_some() || qat_freeze_opt.is_some() {
+            return Err("--qat-from, --qat-lr-mult, and --qat-freeze-frac require --qat-mode".into());
+        }
+        crate::qat::QatConfig {
+            mode: crate::qat::QatMode::None,
+            from_step: 0,
+            lr_mult: 1.0,
+            freeze_frac: 0.15,
+        }
+    } else {
+        let from_step = qat_from_opt.unwrap_or(0);
+        if from_step > numbers.steps {
+            return Err("--qat-from cannot exceed --steps".into());
+        }
+        let lr_mult = qat_lr_mult_opt.unwrap_or(1.0);
+        if !lr_mult.is_finite() || lr_mult <= 0.0 {
+            return Err("--qat-lr-mult must be finite and positive".into());
+        }
+        let freeze_frac = qat_freeze_opt.unwrap_or(0.15);
+        if !freeze_frac.is_finite() || !(0.0..=1.0).contains(&freeze_frac) {
+            return Err("--qat-freeze-frac must be in [0.0, 1.0]".into());
+        }
+        crate::qat::QatConfig {
+            mode: qat_mode,
+            from_step,
+            lr_mult,
+            freeze_frac,
+        }
+    };
     let config = Config {
         corpus_sha: sha256_hex(&manifest),
         corpus,
@@ -1375,6 +1430,7 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
         kd_alpha,
         kd_temp,
         kd_entropy_gate,
+        qat: qat_cfg,
     };
     if !(2..=shape.context).contains(&config.seq) {
         return Err(format!("--seq must be 2 to {} (the model context)", shape.context));
@@ -1551,6 +1607,27 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
     let inner_dev = dev.clone().without_autodiff();
     let mut opt = OptState::new(use_flat_opt, &state, &shape, &dev, &inner_dev);
     let rope = Rope::new(config.seq, &shape, &dev);
+    let qat_luts = (config.qat.mode != crate::qat::QatMode::None).then(|| crate::qat::RomLuts::build(&shape));
+    let scales_path = run_dir.join("qat-scales.bin");
+    let mut qat_scales = if config.qat.mode == crate::qat::QatMode::Int8Static {
+        if scales_path.try_exists().map_err(|e| e.to_string())? {
+            let raw = fs::read(&scales_path).map_err(|e| format!("read qat-scales.bin: {e}"))?;
+            if raw.len() != shape.layers * 7 + 2 {
+                return Err("corrupt qat-scales.bin length".into());
+            }
+            Some(crate::qat::StaticActScales {
+                initialized: raw[0] != 0,
+                shifts: raw[1..].iter().map(|&b| b as i8).collect(),
+            })
+        } else {
+            Some(crate::qat::StaticActScales::new(shape.layers))
+        }
+    } else {
+        None
+    };
+    let mut last_qat_model: Option<crate::qat::QuantizedModel> = None;
+    let mut qat_clamps = crate::qat::ClampCounts::default();
+    let mut qat_steps_run = 0usize;
     let (mut acc_loss, mut acc_steps, mut seen) = (0.0, 0usize, 0u64);
     if replay_rows != 0 {
         seen = sampler.transitions_before(state.step, &train_w)?;
@@ -1616,6 +1693,12 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
                 }
                 opt.download_into(&mut state, &shape);
                 save_state(&state_path, &line, &state)?;
+                if let Some(ref sc) = qat_scales {
+                    let mut raw = Vec::with_capacity(sc.shifts.len() + 1);
+                    raw.push(u8::from(sc.initialized));
+                    raw.extend(sc.shifts.iter().map(|&s| s as u8));
+                    fs::write(&scales_path, &raw).map_err(|e| format!("write qat-scales.bin: {e}"))?;
+                }
                 crate::runs::record_segment(
                     &run_dir,
                     segment_start_step,
@@ -1648,14 +1731,43 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
                     step,
                 )?
             };
+            let qat_active = config.qat.is_active(step);
+            let host_tokens = qat_active.then(|| host_batch.tokens.clone());
             let (b, scored, seq_t, window_spans) = host_batch.into_device(&dev);
-            let (lr, beta2) = config.lr_and_beta2(step);
+            let (base_lr, beta2) = config.lr_and_beta2(step);
+            let lr = if qat_active { base_lr * config.qat.lr_mult } else { base_lr };
             let t = (step + 1) as i32;
             let (c1, c2) = (1.0 - 0.9f64.powi(t), 1.0 - beta2.powi(t));
+            let eval_next = (step + 1) % config.eval_every == 0 || step + 1 == config.steps;
 
             let (loss_inner, sq) = match opt {
                 OptState::Families { flat, mut m, mut v } => {
-                    let logits = model::forward(&Params::view(&flat, shape), b.tokens.clone(), &rope);
+                    let logits = if qat_active {
+                        let (ste, qm, int_out) = crate::qat::forward_ste(
+                            &flat,
+                            shape,
+                            b.tokens.clone(),
+                            host_tokens.as_deref().unwrap(),
+                            &rope,
+                            qat_luts.as_ref().unwrap(),
+                            config.qat.mode,
+                            qat_scales.as_mut(),
+                            config.qat.is_scale_frozen(step, config.steps),
+                            &dev,
+                        )?;
+                        if step == config.qat.from_step || eval_next {
+                            let mm = crate::qat::count_q9_mismatches(&ste, &int_out.logits_q9)?;
+                            if mm != 0 {
+                                return Err(format!("QAT zero-mismatch violation at step {step}: {mm} mismatches"));
+                            }
+                        }
+                        qat_clamps.add(int_out.clamps);
+                        qat_steps_run += 1;
+                        last_qat_model = Some(qm);
+                        ste
+                    } else {
+                        model::forward(&Params::view(&flat, shape), b.tokens.clone(), &rope)
+                    };
                     let loss = compute_step_loss(logits, &b, &kd_mode, &window_spans, seq_t, &dev);
                     let grads = loss.backward();
                     let g: Vec<Tensor<1>> = flat.iter().map(|p| p.grad(&grads).unwrap()).collect();
@@ -1714,7 +1826,41 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
                 }
                 OptState::FlatBuffer(mut fb) => {
                     // Single flat parameter buffer AdamW (#125): ~6 tensor ops total per step.
-                    let logits = model::forward(&Params::view_packed(&fb.flat, shape), b.tokens.clone(), &rope);
+                    let logits = if qat_active {
+                        let mut at = 0usize;
+                        let views: Vec<Flat> = shape.families()[..TRAINABLE_FAMILIES]
+                            .iter()
+                            .map(|&(_, len)| {
+                                let s = fb.flat.clone().slice(at..at + len);
+                                at += len;
+                                s
+                            })
+                            .collect();
+                        let (ste, qm, int_out) = crate::qat::forward_ste(
+                            &views,
+                            shape,
+                            b.tokens.clone(),
+                            host_tokens.as_deref().unwrap(),
+                            &rope,
+                            qat_luts.as_ref().unwrap(),
+                            config.qat.mode,
+                            qat_scales.as_mut(),
+                            config.qat.is_scale_frozen(step, config.steps),
+                            &dev,
+                        )?;
+                        if step == config.qat.from_step || eval_next {
+                            let mm = crate::qat::count_q9_mismatches(&ste, &int_out.logits_q9)?;
+                            if mm != 0 {
+                                return Err(format!("QAT zero-mismatch violation at step {step}: {mm} mismatches"));
+                            }
+                        }
+                        qat_clamps.add(int_out.clamps);
+                        qat_steps_run += 1;
+                        last_qat_model = Some(qm);
+                        ste
+                    } else {
+                        model::forward(&Params::view_packed(&fb.flat, shape), b.tokens.clone(), &rope)
+                    };
                     let loss = compute_step_loss(logits, &b, &kd_mode, &window_spans, seq_t, &dev);
                     let grads = loss.backward();
                     let g = fb.flat.grad(&grads).unwrap();
@@ -1816,6 +1962,21 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
                     write!(row, "\t{:.5}\t{:.5}", r.nats_per_token(), r.bits_per_byte()).unwrap();
                 }
                 previous = Some(journal.commit(&line, &state, previous.as_deref(), &bin, &row)?);
+                if let Some(ref sc) = qat_scales {
+                    let mut raw = Vec::with_capacity(sc.shifts.len() + 1);
+                    raw.push(u8::from(sc.initialized));
+                    raw.extend(sc.shifts.iter().map(|&s| s as u8));
+                    fs::write(&scales_path, &raw).map_err(|e| format!("write qat-scales.bin: {e}"))?;
+                }
+                if let Some(ref qm) = last_qat_model {
+                    let exported = qm.export_t4sq();
+                    let verified = crate::qat::QuantizedModel::import_t4sq(&exported)?;
+                    if verified != *qm {
+                        return Err("QAT direct export differed from last forward codes".into());
+                    }
+                    let qat_path = run_dir.join(format!("qat-step{:07}.t4sq", state.step));
+                    publish_checkpoint(&qat_path, &exported)?;
+                }
                 println!("{row}");
                 summary = row;
                 acc_loss = 0.0;
@@ -1843,6 +2004,18 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
     crate::runs::finish(&run_dir, &backend, &manifest, parent_sha256.as_deref())?;
     let mut out = format!("{line}\n{} train windows, {} dev windows\n", train_w.len(), dev_w.len());
     writeln!(out, "last: {summary}").unwrap();
+    if qat_steps_run > 0 {
+        let acc24 = last_qat_model.as_ref().is_some_and(crate::qat::QuantizedModel::fits_acc24);
+        writeln!(
+            out,
+            "qat: mode={} steps={qat_steps_run} mismatches=0 acc24={acc24} clamps=[res={},norm={},other={}]",
+            config.qat.mode.label(),
+            qat_clamps.residual,
+            qat_clamps.norm,
+            qat_clamps.other
+        )
+        .unwrap();
+    }
     Ok(out)
 }
 
@@ -2057,6 +2230,12 @@ pub(crate) mod tests {
             kd_alpha: None,
             kd_temp: None,
             kd_entropy_gate: None,
+            qat: crate::qat::QatConfig {
+                mode: crate::qat::QatMode::None,
+                from_step: 0,
+                lr_mult: 1.0,
+                freeze_frac: 0.15,
+            },
         };
         assert!(!c.line().contains("shape=") && !c.line().contains("loss="));
         c.shape = Shape::parse("128,344,6,8,2", 512).unwrap();
@@ -2597,5 +2776,111 @@ pub(crate) mod tests {
             fs::read(kdc_split.join("step0000004.bin")).unwrap()
         );
         crate::runs::run(&["--verify".into(), kdc_full.to_string_lossy().into_owned()]).unwrap();
+    }
+
+    #[test]
+    fn qat_warm_start_int8_and_ternary_resume_byte_exact_and_export_codes() {
+        let root = TempRun::new();
+        let corpus_dir = root.0.join("corpus");
+        fs::create_dir_all(&corpus_dir).unwrap();
+        let tok = crate::assist::tests::synthetic();
+        write_tiny_corpus(&corpus_dir, &tok);
+        let corpus_s = corpus_dir.to_string_lossy().into_owned();
+
+        let run_qat = |dir: &Path, extra: &[&str]| -> String {
+            let mut args = vec![
+                "train".into(),
+                "--corpus".into(),
+                corpus_s.clone(),
+                "--run".into(),
+                dir.to_string_lossy().into_owned(),
+                "--init".into(),
+                "scratch".into(),
+                "--shape".into(),
+                "8,16,1,2,1".into(),
+                "--context".into(),
+                "16".into(),
+                "--steps".into(),
+                "4".into(),
+                "--batch".into(),
+                "2".into(),
+                "--seq".into(),
+                "8".into(),
+                "--eval-every".into(),
+                "4".into(),
+                "--eval-docs".into(),
+                "2".into(),
+                "--seed".into(),
+                "7".into(),
+                "--backend".into(),
+                "cpu".into(),
+            ];
+            for e in extra {
+                args.push((*e).into());
+            }
+            train_with_vocab(&args, || Ok(tok.vocab.clone())).unwrap()
+        };
+
+        // 1. int8 QAT with float warm start (steps 0..2 float, 2..4 int8 QAT):
+        //    byte-exact across pause/resume at step 2 AND exports valid T4SQAT1 codes.
+        let i8_full = root.0.join("i8-full");
+        let i8_split = root.0.join("i8-split");
+        let i8_flags = ["--qat-mode", "int8", "--qat-from", "2"];
+        let out_i8 = run_qat(&i8_full, &i8_flags);
+        assert!(out_i8.contains("qat: mode=int8 steps=2 mismatches=0 acc24=true"), "{out_i8}");
+        run_qat(&i8_split, &["--qat-mode", "int8", "--qat-from", "2", "--pause-after", "2"]);
+        run_qat(&i8_split, &i8_flags);
+        assert_eq!(
+            fs::read(i8_full.join("step0000004.bin")).unwrap(),
+            fs::read(i8_split.join("step0000004.bin")).unwrap()
+        );
+        let t4sq_full = fs::read(i8_full.join("qat-step0000004.t4sq")).unwrap();
+        let t4sq_split = fs::read(i8_split.join("qat-step0000004.t4sq")).unwrap();
+        assert_eq!(t4sq_full, t4sq_split);
+        let parsed = crate::qat::QuantizedModel::import_t4sq(&t4sq_full).unwrap();
+        assert_eq!(parsed.mode, crate::qat::QatMode::Int8);
+        assert!(parsed.fits_acc24());
+        crate::runs::run(&["--verify".into(), i8_full.to_string_lossy().into_owned()]).unwrap();
+
+        // 2. ternary-q2-gate-head warm start with stage-2 LR multiplier 3.0 + flat AdamW layout.
+        let t_dir = root.0.join("ternary-e2");
+        let out_t = run_qat(
+            &t_dir,
+            &[
+                "--qat-mode",
+                "ternary-q2-gate-head",
+                "--qat-from",
+                "1",
+                "--qat-lr-mult",
+                "3.0",
+                "--opt-layout",
+                "flat",
+            ],
+        );
+        assert!(
+            out_t.contains("qat: mode=ternary-q2-gate-head steps=3 mismatches=0 acc24=true"),
+            "{out_t}"
+        );
+        let t_raw = fs::read(t_dir.join("qat-step0000004.t4sq")).unwrap();
+        let t_parsed = crate::qat::QuantizedModel::import_t4sq(&t_raw).unwrap();
+        assert_eq!(t_parsed.mode, crate::qat::QatMode::TernaryQ2GateHead);
+        assert_eq!(t_parsed.emb.mode, crate::qat::WeightMode::Int2);
+        assert_eq!(t_parsed.layers[0].w1.mode, crate::qat::WeightMode::Int2);
+        assert_eq!(t_parsed.layers[0].wq.mode, crate::qat::WeightMode::Ternary);
+
+        // 3. int8-static learned power-of-two activation scales freeze in tail and resume byte-exact.
+        let st_full = root.0.join("static-full");
+        let st_split = root.0.join("static-split");
+        let st_flags = ["--qat-mode", "int8-static", "--qat-from", "0", "--qat-freeze-frac", "0.25"];
+        run_qat(&st_full, &st_flags);
+        run_qat(
+            &st_split,
+            &["--qat-mode", "int8-static", "--qat-from", "0", "--qat-freeze-frac", "0.25", "--pause-after", "2"],
+        );
+        run_qat(&st_split, &st_flags);
+        assert_eq!(
+            fs::read(st_full.join("qat-step0000004.t4sq")).unwrap(),
+            fs::read(st_split.join("qat-step0000004.t4sq")).unwrap()
+        );
     }
 }

@@ -229,6 +229,7 @@ fn approved(args: &[String]) -> bool {
                 | "tok-eval"
                 | "tok-fallback"
                 | "tok-v2"
+                | "qat-check"
                 | "sealed-check"
         )
     )

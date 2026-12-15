@@ -116,6 +116,17 @@ The shared R follows the residual through this token's remaining layers. Subsequ
 
 See the [assistant calibration](models/assistant.md#integer-calibration) for measured development examples. The legacy control on the stock checkpoint checks each logit and each new KV byte against the stock Rust reference for eight steps. The stock T3 and 300-story fixture remain separate checks.
 
+### Bit-exact int8, ternary, and 2-bit QAT formats (#122, #123)
+
+`tokens4snes-train` implements the bit-exact QAT contract in `tools/tokens4snes-train/src/qat.rs` (`qat-check` and `train --qat-mode ...`). It shares the exact ROM lookup tables (`sq256`, `rsqrt`, `exp`, `sigmoid`, Q14 RoPE, `scale_m128`) and single-rounding activation rule (`SingleTiesAwayV1`, #94) with the cartridge integer reference:
+
+- **Per-row weight formats.**
+  - `int8`: identical to `convert.rs` (`s = max|w|/127`, `m in [128, 255]`, `e in [0, 31]`, codes in `-127..=127`). L1 partial-sum bound per row is `127 * sum(|q|) <= 127^2 * n_in`.
+  - `ternary`: per-row abs-mean scale `alpha = max(mean(|w|), max|w|/127)` encoded as block-float `(m, e)`, codes in `{-1, 0, +1}`. L1 partial-sum bound per row is `127 * n_in` (so width 688 gives `87,376 <= 8,388,607`, well inside signed 24-bit).
+  - `q2` (2-bit symmetric): per-row `s = max|w|/3` encoded as block-float `(m, e)`, nonzero rows quantized to symmetric 2-bit odd codes `{-3, -1, +1, +3}` (all-zero rows store `m = 0, e = 0` and codes `0`). L1 partial-sum bound per row is `3 * 127 * n_in` (width 688 gives `262,128 <= 8,388,607`).
+- **Activation formats.** Dynamic single-rounding (#94), learned static power-of-two shift (`int8-static`, `m = 128`, frozen in the tail), or the four-level Q2 lookup codebook `{-96, -32, +32, +96}` (`ternary-act-q2`, #184).
+- **Direct export (`T4SQAT1`).** Every QAT evaluation writes the exact trained weight codes, scales, static shifts, and Q4.11 norm gains from the last forward pass with a trailing SHA-256 digest and zero re-quantization. `qat-check` verifies 0 Q9 logit mismatches between Burn's STE forward and the pure integer graph across all seven modes, exact positive and negative tie rounding, byte-for-byte export reload parity, and `stories260K` BOS continuation agreement.
+
 ### Text-only escape study
 
 The [tokenizer study](models/tokenizer-study.md#reversible-fallback-study) compares two possible interpretations of fallback IDs 3 through 258 **after** pinned BPE. Keep 0 through 2 and 259 through 511 unchanged. In the direct layout set b to the original fallback byte. In the swap layout exchange the 29 bytes 00 through 1F except 09, 0A and 0D with E0 through FC in ascending order, leaving all other bytes unchanged. This permutation is an involution.
