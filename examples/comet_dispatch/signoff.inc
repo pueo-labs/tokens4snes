@@ -57,6 +57,7 @@ RADIO_FONT_WORD = $4000
     stz HDMAEN
     lda #1
     sta BGMODE
+    sta a:VIDEO_MODE
     lda #$24
     sta BG1SC
     lda #4
@@ -123,6 +124,7 @@ RADIO_FONT_WORD = $4000
     lda #0
     jsr tone
     stz a:BEEP
+    stz a:CADENCE
     jsr waiting
     lda #0
     sta f:LIVE_FINISHED
@@ -158,7 +160,7 @@ RADIO_FONT_WORD = $4000
     sta f:LIVE_GAME,x
     inx
     inx
-    cpx #BEEP+2-PHASE
+    cpx #COMET_LAST+2-PHASE
     bne @snapshot
     tsc
     sta f:LIVE_STACK
@@ -224,7 +226,7 @@ comet_restore:
     sta a:PHASE,x
     inx
     inx
-    cpx #BEEP+2-PHASE
+    cpx #COMET_LAST+2-PHASE
     bne @restore
     lda a:$4218
     sta a:LAST_PAD
@@ -232,6 +234,7 @@ comet_restore:
     .a8
     lda #7
     sta BGMODE
+    sta a:VIDEO_MODE
     ; A word MAC can touch M7SEL as well as the signed coefficients.
     stz M7SEL
     ; Mode 1 used a nine-bit -1 vertical scroll. Mode 7 sign-extends 13 bits.
@@ -288,11 +291,14 @@ working: .asciiz "RADIO LISTENING   B CANCEL"
 card_title: .asciiz "SUPER COMET DISPATCH"
 card_watch: .asciiz "NIGHT WATCH"
 card_hold: .asciiz "STAY ON THE LINE"
-card_results: .word none_safe,one_safe,two_safe,all_safe
+card_results: .word none_safe,one_safe,two_safe,all_safe,four_safe,five_safe,six_safe
 none_safe: .asciiz "NONE OF THREE SAVED"
 one_safe: .asciiz "ONE OF THREE SAVED"
 two_safe: .asciiz "TWO OF THREE SAVED"
 all_safe: .asciiz "ALL THREE COMETS SAFE"
+four_safe: .asciiz "FOUR OF SIX SAVED"
+five_safe: .asciiz "FIVE OF SIX SAVED"
+six_safe: .asciiz "ALL SIX CONVOYS SAFE"
 cancelled: .asciiz "RADIO STOPPED   A RETRY"
 replies: .word i_saw,i_had,we_saw,we_had
 i_saw: .asciiz "RADIO   I SAW THE SIGNAL"

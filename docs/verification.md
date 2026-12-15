@@ -482,7 +482,7 @@ The terminal gallery ROM uses the source-only fixture to reproduce [the editor](
 | [vanishing-act](screens/vanishing-act.png) | Snes9x | `70decf20b21471e21c87d545a80e8c39f03cd647566f6611f73794a20bec2c4d` |
 | [intermission-matinee](screens/intermission-matinee.png) | Snes9x | `7e095c6ada518db3a6d98028d94a7bccf0f55b16fb957dfa2ba787200174935d` |
 | [turtle-dive](screens/turtle-dive.png) | Snes9x | `585fe8073c59fd9415c20719a393e1dabd83008768c97812df5a5fb6e7eae674` |
-| [comet-dispatch](screens/comet-dispatch.png) | Snes9x | `0b1ab728d3bb3e0597416d94e98a2a5010d8cf27cfaed30f1172927a97000647` |
+| [comet-dispatch](screens/comet-dispatch.png) | Snes9x | `234b1aee86473196b59f34e3a1dbc5f1b759feb47a55c4c52b8aeaec9a107050` |
 | [measure-yard](screens/measure-yard.png) | Snes9x | `de32a45ee69d74a8e1b882d10bb4470dfe5f812f90024428f8a1c5e1dc3feb29` |
 | [pulse-deck](screens/pulse-deck.png) | Snes9x | `4cb7ba0a8f28bf087e574fbe0cb9390b05bbc729261c307efa27b13fc2e9bbcb` |
 | [pulse-jam](screens/pulse-jam.png) | Snes9x | `c89e71763d8d90f7811de4a86991260576232409f38db08a511183a3d71faa9a` |
@@ -519,7 +519,7 @@ Checkpoint-bound replays stay local because weights are never committed. Each en
 | terminal-fastrom | current | `e16b8e31e13ac095feac61489db3f4231aaf852d` | `03c6ea3f535038895c3b3b92457c6ed0f841439b814ea00837ed17d9343a9328` | `src/terminal_opening.inc`, `src/terminal_layout.inc`, `src/terminal_editor.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `terminal-decode-check --core "$core"` |
 | terminal-slowrom | current | `e16b8e31e13ac095feac61489db3f4231aaf852d` | `105c628b748cb12eb9520404666b61fedfc99deeb51083a0fa5db52038957a11` | `src/terminal_opening.inc`, `src/terminal_layout.inc`, `src/terminal_editor.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `build --target terminal` |
 | turtle-live | current | `f795749a1fffd1dbc5c5347cd030defc4f77f499` | `94c54dd13e1cd485b210883094ea6265c5b06869670090d1896ed54fed963adf` | `examples/turtle/turtle.s`, `examples/turtle/step.inc`, `examples/turtle/dive.inc`, `examples/turtle/wildlife.inc`, `examples/turtle/thought.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `console-bench --suite turtle --model-on --core "$core"` |
-| comet-live | pre-attention-revision | `3c21470d2c1ad04e99660b7a28bb61191eb93dfb` | `b802e0331cc4611021fd6cd56e09ced21c5a513f3774469a298f4c3b297b1cc4` | `examples/comet_dispatch/dispatch.s`, `examples/comet_dispatch/signoff.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `console-bench --suite comet --model-on --core "$core"` |
+| comet-live | current | `af1b2714bc69c529f5c2cea62df6ebd9deb5d516` | `bba3cb7d0ae5698689447fd34b13743c3e83cbda4b50eeb40ed82427e426d5e0` | `examples/comet_dispatch/dispatch.s`, `examples/comet_dispatch/convoy.inc`, `examples/comet_dispatch/signoff.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `console-bench --suite comet --model-on --core "$core"` |
 | museum-live | pre-attention-revision | `3c21470d2c1ad04e99660b7a28bb61191eb93dfb` | `2fce1ba91a21279ae288de857eebfe21100e59a79507032ec3b2bc555d5dc6bc` | `examples/museum/museum.s`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `museum-check --model-on --core "$core"` |
 | midnight-live | pre-attention-revision | `3c21470d2c1ad04e99660b7a28bb61191eb93dfb` | `99623cdf90ce066556eb2f5feabc00c87472c458ea8884d2c98357cdfe36b375` | `src/midnight.s`, `src/midnight_live.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `midnight-check --model-on --fastrom --core "$core"` |
 
