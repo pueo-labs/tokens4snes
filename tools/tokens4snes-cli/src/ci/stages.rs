@@ -140,6 +140,20 @@ pub(super) fn run_host(repo: &Path, args: &[String]) -> Result<String, String> {
         start.elapsed().as_secs_f64()
     ));
 
+    let start = Instant::now();
+    run_cli(&exe, repo, None, &["rights-check".into()])?;
+    lines.push(format!(
+        "  [{:6.2}s] rights-check (#49 digests, sealed-manifest, homebrew notice, 6 planted controls)",
+        start.elapsed().as_secs_f64()
+    ));
+
+    let start = Instant::now();
+    run_cli(&exe, repo, None, &["publish-dryrun".into()])?;
+    lines.push(format!(
+        "  [{:6.2}s] publish-dryrun (#153 model cards, t4s-pkg-v1 repo dry run, 5 planted controls, 0 uploads)",
+        start.elapsed().as_secs_f64()
+    ));
+
     let header = format!(
         "ci host: {} checks passed in {:.2}s",
         lines.len(),
