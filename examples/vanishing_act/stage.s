@@ -32,6 +32,10 @@ SCENES = $76
 CUES = $7c
 CAUGHT_CUES = $82
 SHOW_CATCH = $88
+CAN_UNDO = $8a
+CUE_VISUAL = $8c
+APPLAUSE = $8e
+AUDIO_SENT = $90
 SAVE = $700000
 SAVE_STRIDE = 8
 SAVE_COMPLEMENT = 4
@@ -74,8 +78,12 @@ MAP = $0800
     stz TS
     lda #1
     sta BGMODE
+    lda #$11
     sta TM
+    lda #1
     sta BG12NBA
+    lda #2
+    sta a:$2101
     stz BG1SC
     stz BG1HOFS
     stz BG1HOFS
@@ -90,6 +98,15 @@ MAP = $0800
     inx
     cpx #32
     bne @palette
+    lda #128
+    sta CGADD
+    ldx #0
+@obj_palette:
+    lda palette,x
+    sta CGDATA
+    inx
+    cpx #32
+    bne @obj_palette
     lda #$80
     sta VMAIN
     ldx #$1000
@@ -105,6 +122,16 @@ MAP = $0800
     stx a:$4305
     lda #1
     sta a:$420b
+    ldx #$4000
+    stx VMADD
+    ldx #sprite_tiles
+    stx a:$4302
+    stz a:$4304
+    ldx #768
+    stx a:$4305
+    lda #1
+    sta a:$420b
+    jsr init_oam
     rep #$20
     .a16
     jsr paint
@@ -130,10 +157,23 @@ MAP = $0800
 @poll:
     jsr pad_edge
     .a16
+    ldx a:APPLAUSE
+    beq @dispatch
+    dec a:APPLAUSE
+    cmp #0
+    beq @dispatch
+    ; Any button press skips the applause reaction beat immediately.
+    stz a:APPLAUSE
 @dispatch:
     bit #$2000
     beq @playing
     jsr fresh
+    sep #$20
+    .a8
+    lda #0
+    jsr send_audio
+    rep #$20
+    .a16
     jmp @update
 @playing:
     ldx a:ACT
@@ -180,6 +220,27 @@ MAP = $0800
 @idle:
     jmp @frame
 @hand:
+    bit #$0020              ; L undoes only the immediately preceding caught swap
+    beq @chk_left
+    ldx a:CAN_UNDO
+    beq @chk_left
+    stz a:CAN_UNDO
+    stz a:CUE_VISUAL
+    dec a:MISSES
+    lda a:ACT
+    asl
+    tax
+    dec a:FALLS,x
+    lda #6
+    sta a:MESSAGE
+    sep #$20
+    .a8
+    lda #0
+    jsr send_audio
+    rep #$20
+    .a16
+    jmp @update
+@chk_left:
     bit #$0200
     beq @right
     stz a:WING
@@ -198,25 +259,21 @@ MAP = $0800
 @silk:
     bit #$0080
     beq @bell
+    stz a:CAN_UNDO
+    lda #1
+    sta a:CUE_VISUAL
     lda #0
     bra @cue
 @bell:
     bit #$4000
     beq @swap
+    stz a:CAN_UNDO
+    lda #2
+    sta a:CUE_VISUAL
     sep #$20
     .a8
-    lda a:BELL_EPOCH
-    beq @silent
-    inc a
-    bne :+
-    inc a
-:
-    sta a:BELL_EPOCH
-    lda #3
-    sta a:$2141
-    lda a:BELL_EPOCH
-    sta a:$2140
-@silent:
+    lda #1
+    jsr send_audio
     rep #$20
     .a16
     lda #1
@@ -287,10 +344,16 @@ MAP = $0800
     inc a:MISSES
     inc a:FALLS,x
 :
+    lda #1
+    sta a:CAN_UNDO
     lda #2
     sta a:MESSAGE
     jmp @update
 @reveal:
+    stz a:CAN_UNDO
+    stz a:CUE_VISUAL
+    lda #24
+    sta a:APPLAUSE
     jsr remember
     inc a:ACT
     lda a:ACT
@@ -298,6 +361,12 @@ MAP = $0800
     bne :+
     jsr file_score
 :
+    sep #$20
+    .a8
+    lda #2
+    jsr send_audio
+    rep #$20
+    .a16
     lda #3
     sta a:MESSAGE
     lda #2
@@ -305,6 +374,174 @@ MAP = $0800
 @update:
     jsr paint
     jmp @frame
+.endproc
+
+.proc send_audio
+    .a8
+    pha
+    lda a:BELL_EPOCH
+    beq @done
+    inc a
+    bne :+
+    inc a
+:
+    sta a:BELL_EPOCH
+    pla
+    sta a:$2141
+    lda a:BELL_EPOCH
+    sta a:$2140
+    inc a:AUDIO_SENT
+    rts
+@done:
+    pla
+    rts
+.endproc
+
+.proc init_oam
+    .a8
+    stz a:$2102
+    stz a:$2103
+    ldx #128
+@hide:
+    stz a:$2104
+    lda #240
+    sta a:$2104
+    stz a:$2104
+    stz a:$2104
+    dex
+    bne @hide
+    lda #$aa                ; sprites 0..3 are 16x16 onscreen
+    sta a:$2104
+    ldx #31
+@hi:
+    stz a:$2104
+    dex
+    bne @hi
+    rts
+.endproc
+
+.proc draw_sprites
+    .a8
+    stz a:$2102
+    stz a:$2103
+    ; Sprite 0: stagehand silk/bell marker over active wing (hidden at curtain/replay).
+    lda a:REPLAY
+    bne @hide0
+    lda a:ACT
+    cmp #3
+    bcs @hide0
+    lda #51
+    ldx a:WING
+    beq :+
+    lda #189
+:
+    sta a:$2104
+    lda #26
+    ldx a:CUE_VISUAL
+    cpx #1
+    bne :+
+    lda #31
+:
+    sta a:$2104
+    lda #0
+    cpx #2
+    bne :+
+    lda #2
+:
+    sta a:$2104
+    lda #$30
+    sta a:$2104
+    bra @spr1
+@hide0:
+    stz a:$2104
+    lda #240
+    sta a:$2104
+    stz a:$2104
+    stz a:$2104
+@spr1:
+    ; Sprite 1: held sightline arrow from volunteer eyes to caught table.
+    lda a:REPLAY
+    bne @hide1
+    lda a:ACT
+    cmp #3
+    bcs @hide1
+    lda a:MESSAGE
+    cmp #2
+    bne @hide1
+    lda #88
+    ldx a:GAZE
+    beq :+
+    lda #152
+:
+    sta a:$2104
+    lda #54
+    sta a:$2104
+    lda #4
+    sta a:$2104
+    lda #$30
+    cpx #0
+    beq :+
+    lda #$70                ; H-flip arrow to point right
+:
+    sta a:$2104
+    bra @spr2
+@hide1:
+    stz a:$2104
+    lda #240
+    sta a:$2104
+    stz a:$2104
+    stz a:$2104
+@spr2:
+    ; Sprite 2: visible reveal transformation burst over the transformed prop.
+    lda a:REPLAY
+    bne @hide2
+    lda a:MESSAGE
+    cmp #3
+    bne @hide2
+    lda a:ACT
+    cmp #1
+    beq @rev_left
+    cmp #2
+    beq @rev_right
+    ; Act 3 curtain call applause flourish above center stage.
+    lda #120
+    sta a:$2104
+    lda #22
+    sta a:$2104
+    bra @rev_tile
+@rev_left:
+    lda #51
+    sta a:$2104
+    lda #54
+    sta a:$2104
+    bra @rev_tile
+@rev_right:
+    lda #189
+    sta a:$2104
+    lda #54
+    sta a:$2104
+@rev_tile:
+    lda #6
+    sta a:$2104
+    lda #$30
+    sta a:$2104
+    bra @high_oam
+@hide2:
+    stz a:$2104
+    lda #240
+    sta a:$2104
+    stz a:$2104
+    stz a:$2104
+@high_oam:
+    stz a:$2102
+    lda #1
+    sta a:$2103
+    lda #$aa
+    sta a:$2104
+    stz a:$2104
+    stz a:$2102
+    stz a:$2103
+    rts
 .endproc
 .proc remember
     .a16
@@ -333,6 +570,9 @@ MAP = $0800
     .a16
     stz a:REPLAY
     stz a:SHOW_CATCH
+    stz a:CAN_UNDO
+    stz a:CUE_VISUAL
+    stz a:APPLAUSE
     stz a:FALLS
     stz a:FALLS+2
     stz a:FALLS+4
@@ -421,6 +661,11 @@ MAP = $0800
     jsr plan_upload
     lda a:MAP_BYTES
     bne :+
+    sep #$20
+    .a8
+    jsr draw_sprites
+    rep #$20
+    .a16
     rts
 :
     ; MAP persists in WRAM. A HUD-only change needs neither the room copy
@@ -588,6 +833,7 @@ MAP = $0800
     sta a:$420b
     ldx #HV_END-HV_START
     jsr sample_hv
+    jsr draw_sprites
     lda #$0f
     sta INIDISP
     rep #$20
@@ -775,7 +1021,7 @@ glove_end: .asciiz "FIVE FINGERS WAVED GOODBYE"
 chair_clean: .asciiz "NOBODY SAT IN THE CHAIR"
 chair_flub: .asciiz "WE ALL HEARD THE CHAIR CREAK"
 chair_end: .asciiz "NOBODY STOOD UP AND CLAPPED"
-messages: .word lesson,watch,caught,clear,waiting,wrong
+messages: .word lesson,watch,caught,clear,waiting,wrong,undone
 title: .asciiz "THE VANISHING ACT"
 bird: .asciiz "THE WOODEN BIRD   LEFT TABLE"
 glove: .asciiz "THE LOST GLOVE   RIGHT TABLE"
@@ -785,8 +1031,9 @@ lesson: .asciiz "CUE ONE SIDE  SWAP THE OTHER"
 watch: .asciiz "WATCH THE VOLUNTEER EYES"
 waiting: .asciiz "GIVE THE VOLUNTEER A CUE"
 wrong: .asciiz "PROP IS ON THE OTHER TABLE"
-caught: .asciiz "CAUGHT   BOW AND TRY AGAIN"
+caught: .asciiz "CAUGHT  L UNDO OR CUE AGAIN"
 clear: .asciiz "THE HAND WAS QUICKER"
+undone: .asciiz "MOVE UNDONE  TRY ANOTHER CUE"
 this_spotless: .asciiz "THIS SHOW   NO CAUGHT SWAPS"
 this_recovered: .asciiz "THIS SHOW   RECOVERED"
 spotless: .asciiz "BEST SHOW   NO CAUGHT SWAPS"
@@ -805,6 +1052,7 @@ policy: .res 32
 palette: .res 32
 scenery: .res 8192
 tiles: .res 8192
+sprite_tiles: .res 768
 .segment "SAVE_LAYOUT"
 .byte "T4SR",1,2
 .faraddr SAVE+SAVE_START

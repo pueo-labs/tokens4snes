@@ -71,6 +71,138 @@ impl Volunteer {
     }
 }
 
+const SILK_SPRITE: [&[u8; 16]; 16] = [
+    b"......BBBB......",
+    b"....BB5555BB....",
+    b"...B55BBBB55B...",
+    b"..B5BB....BB5B..",
+    b"..B5B.5555.B5B..",
+    b"...BB55BB55BB...",
+    b"....55BBBB55....",
+    b"...55B5555B55...",
+    b"...5B55..55B5...",
+    b"....B5....5B....",
+    b"....5B....B5....",
+    b".....5....5.....",
+    b"................",
+    b"................",
+    b"................",
+    b"................",
+];
+
+const BELL_SPRITE: [&[u8; 16]; 16] = [
+    b"......AAAA......",
+    b".......AA.......",
+    b".....AAAAAA.....",
+    b"....AABBBBAA....",
+    b"...AAB5555BAA...",
+    b"...AAB5555BAA...",
+    b"..AAAB5555BAAA..",
+    b"..AAABBBBBAAAA..",
+    b".AAAA555555AAAA.",
+    b".AAAAAAAAAAAAAA.",
+    b"......AAAA......",
+    b".....A.AA.A.....",
+    b"....B......B....",
+    b"................",
+    b"................",
+    b"................",
+];
+
+const SIGHTLINE_SPRITE: [&[u8; 16]; 16] = [
+    b"................",
+    b"................",
+    b"................",
+    b".....BB.........",
+    b"....B5B.........",
+    b"...B55BBBBBBBB..",
+    b"..B55555555555B.",
+    b".B5555555555555B",
+    b"..B55555555555B.",
+    b"...B55BBBBBBBB..",
+    b"....B5B.........",
+    b".....BB.........",
+    b"................",
+    b"................",
+    b"................",
+    b"................",
+];
+
+const TRANSFORM_SPRITE: [&[u8; 16]; 16] = [
+    b".......BB.......",
+    b".......55.......",
+    b"..B....55....B..",
+    b"...5...BB...5...",
+    b"....5..55..5....",
+    b".....5B55B5.....",
+    b"....BB5555BB....",
+    b".B555555555555B.",
+    b"....BB5555BB....",
+    b".....5B55B5.....",
+    b"....5..55..5....",
+    b"...5...BB...5...",
+    b"..B....55....B..",
+    b".......55.......",
+    b".......BB.......",
+    b"................",
+];
+
+fn pack_stage_sprites() -> [u8; 768] {
+    let mut out = [0u8; 768];
+    for (first, shape) in [
+        (0usize, SILK_SPRITE),
+        (2, BELL_SPRITE),
+        (4, SIGHTLINE_SPRITE),
+        (6, TRANSFORM_SPRITE),
+    ] {
+        for (y, row) in shape.iter().enumerate() {
+            for (x, &ch) in row.iter().enumerate() {
+                if ch == b'.' {
+                    continue;
+                }
+                let ink = (ch as char).to_digit(16).unwrap() as u8;
+                let tile = (first + (y / 8) * 16 + (x / 8)) * 32;
+                for plane in 0..4 {
+                    if (ink >> plane) & 1 != 0 {
+                        out[tile + (plane / 2) * 16 + (y % 8) * 2 + (plane % 2)] |=
+                            1 << (7 - (x % 8));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn sprite_color_ok(rgb: [u8; 3], ink: usize) -> bool {
+    let c = COLORS[ink];
+    (0..3).all(|p| {
+        let exp = (((c >> (p * 5)) & 31) * 255 / 31) as u8;
+        exp.abs_diff(rgb[p]) <= 8
+    })
+}
+
+fn stage_sprite_visible(
+    picture: &emu::RgbImage,
+    shape: [&[u8; 16]; 16],
+    x: usize,
+    y: usize,
+    flip_x: bool,
+) -> bool {
+    (y.saturating_sub(1)..=y + 2).any(|sy| {
+        shape.iter().enumerate().all(|(dy, row)| {
+            row.iter().enumerate().all(|(dx, &ch)| {
+                if ch == b'.' {
+                    return true;
+                }
+                let ink = (ch as char).to_digit(16).unwrap() as usize;
+                let px = if flip_x { 15 - dx } else { dx };
+                sprite_color_ok(picture.rgb[(sy + dy) * 256 + x + px], ink)
+            })
+        })
+    })
+}
+
 fn pixel(x: usize, y: usize, act: usize, gaze: usize) -> u8 {
     // Footlights, two draped tables, velvet curtains and carved proscenium.
     if y >= 111 {
@@ -157,20 +289,44 @@ fn pixel(x: usize, y: usize, act: usize, gaze: usize) -> u8 {
             return 4;
         }
     }
-    let dx = x.abs_diff(128);
+    // Volunteer portrait: mirror around x=127.5 between gaze=0 (left) and gaze=1 (right)
+    // so head turn, angled brow, shoulders and wide pupils are unmistakable while reusing
+    // every portrait tile via hardware H-flip.
+    let mx = if gaze == 0 { x } else { 255 - x };
+    let hx: i32 = 124;
+    let dx = (mx as i32 - hx).unsigned_abs() as usize;
     let dy = y.abs_diff(61);
-    if (78..110).contains(&y) && dx < (y - 77).min(24) {
-        return if dx < 4 { 5 } else { 9 };
+    let bdx = (mx as i32 - 126).unsigned_abs() as usize;
+    if (78..110).contains(&y) && bdx < (y - 77).min(24) {
+        return if bdx < 4 { 5 } else { 9 };
     }
     if dx * dx * 3 + dy * dy * 2 < 950 {
         if y < 51 {
             return 2;
         }
-        if (57..65).contains(&y) && ((115..125).contains(&x) || (131..141).contains(&x)) {
-            if x.abs_diff(117 + gaze * 5) < 2 || x.abs_diff(133 + gaze * 5) < 2 {
+        let brow_y = if (mx as i32) < hx { 54 } else { 55 };
+        if y == brow_y
+            && ((hx - 14..hx - 3).contains(&(mx as i32)) || (hx + 4..hx + 15).contains(&(mx as i32)))
+        {
+            return 2;
+        }
+        let le_l = hx - 13;
+        let le_r = hx - 3;
+        let re_l = hx + 3;
+        let re_r = hx + 13;
+        if (56..65).contains(&y)
+            && ((le_l..le_r).contains(&(mx as i32)) || (re_l..re_r).contains(&(mx as i32)))
+        {
+            if (58..63).contains(&y)
+                && ((le_l + 1..le_l + 5).contains(&(mx as i32))
+                    || (re_l + 1..re_l + 5).contains(&(mx as i32)))
+            {
                 return 1;
             }
             return 11;
+        }
+        if (67..70).contains(&y) && mx as i32 == hx - 2 {
+            return 8;
         }
         if (71..73).contains(&y) && dx < 5 {
             return 2;
@@ -259,7 +415,9 @@ fn image_with_flags(repo: &Path, volunteer: Volunteer, flags: &[&str]) -> Result
         return Err(format!("stage needs {} tile bytes", tiles.len()));
     }
     rom[at + 64 + 8192..at + 64 + 8192 + tiles.len()].copy_from_slice(&tiles);
-    crate::sound::install(repo, &mut rom)?;
+    let sprites = pack_stage_sprites();
+    rom[at + 64 + 8192 + 8192..at + 64 + 8192 + 8192 + 768].copy_from_slice(&sprites);
+    crate::sound::install_stage(repo, &mut rom)?;
     sfc::fix_lorom_checksum(&mut rom)?;
     sfc::preflight(&rom)?;
     if matches!(volunteer, Volunteer::Challenger(_)) {
@@ -357,7 +515,7 @@ pub(crate) fn compare_volunteers(
                 }
             }
             std::fs::write(dir.join("responses.tsv"), sheet).map_err(|e| e.to_string())?;
-            std::fs::write(dir.join("play.txt"), "Play the three cartridges in the order for your player number on responses.tsv. Start each with fresh save memory. Leave the reveal file closed until everyone has played.\n\nFor each show try one left silk and a swap. Select starts a new rehearsal. Try two left silks with a release between presses, then swap. Before each swap, say where the volunteer is looking. Now try to finish the show your own way. Record what gave the gaze away, how you recovered from a catch, and whether you want an encore.\n").map_err(|e| e.to_string())
+            std::fs::write(dir.join("play.txt"), "Play the three cartridges in the order for your player number on responses.tsv. Start each with fresh save memory. Leave the reveal file closed until everyone has played.\n\nWatch the volunteer's head and eyes turn toward a cue. For each show try a silent silk cue (A) on one side and swap (B) on the other, then try two left silks with a release between presses. If caught, note the sightline and press L to undo that move or cue again. Select starts a new rehearsal. Record what gave the gaze away, how you recovered from a catch, and whether you want an encore.\n").map_err(|e| e.to_string())
         })?;
         writeln!(
             report,
@@ -438,7 +596,9 @@ fn visible_rehearsal(core: &Path, rom: &[u8]) -> Result<String, String> {
         }
         delays.push(delay);
     }
-    let bell = crate::sound::verify_windows(&trace, &[(8, 20, 0), (53, 72, 500), (175, 195, 0)])?;
+    // Brief decaying bell (750 Hz -> fast decay -> silence by frame 44), then
+    // reveal musical answer (500 Hz -> 750 Hz -> silence), silenced immediately on Select at 60!
+    let bell = crate::sound::verify_windows(&trace, &[(8, 20, 0), (27, 31, 750), (40, 46, 0), (50, 54, 500), (65, 90, 0)])?;
     Ok(format!("right/bell/left/reveal/encore input to complete captions {delays:?} fields, stereo {bell}"))
 }
 
@@ -527,7 +687,7 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
         (162, 3, 3, 1, 0, 1728, 1728),
     ] {
         let run = emu::drive_pad(&core, &rom, None, frame, play)?;
-        let wram = run.wram_prefix(0x6c)?;
+        let wram = run.wram_prefix(0x92)?;
         if wram[0x40] != act || wram[0x4a] != msg || wram[0x4c] != misses {
             return Err(format!(
                 "stage frame {frame}: act {}, message {}, misses {}",
@@ -570,9 +730,46 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
         if (picture.width, picture.height) != (256, 224) {
             return Err("bad stage framebuffer size".into());
         }
+        let wing = usize::from(wram[0x42]);
+        let gaze = usize::from(wram[0x44]);
+        let cue_vis = wram.get(0x8c).copied().unwrap_or(0);
+        // Active OAM sprite boxes (stagehand, sightline, reveal burst).
+        let mut boxes: Vec<(usize, usize)> = Vec::new();
+        if act < 3 {
+            let sx = if wing == 0 { 51 } else { 189 };
+            let sy = if cue_vis == 1 { 31 } else { 26 };
+            boxes.push((sx, sy));
+            let shape = if cue_vis == 2 { BELL_SPRITE } else { SILK_SPRITE };
+            if !stage_sprite_visible(&picture, shape, sx, sy, false) {
+                return Err(format!("stagehand sprite missing at ({sx},{sy}) on frame {frame}"));
+            }
+            if msg == 2 {
+                let ax = if gaze == 0 { 88 } else { 152 };
+                boxes.push((ax, 54));
+                if !stage_sprite_visible(&picture, SIGHTLINE_SPRITE, ax, 54, gaze != 0) {
+                    return Err(format!("caught sightline sprite missing at ({ax},54) on frame {frame}"));
+                }
+            }
+        }
+        if msg == 3 {
+            let (tx, ty) = match act {
+                1 => (51usize, 54usize),
+                2 => (189, 54),
+                _ => (120, 22),
+            };
+            boxes.push((tx, ty));
+            if !stage_sprite_visible(&picture, TRANSFORM_SPRITE, tx, ty, false) {
+                return Err(format!("reveal transform sprite missing at ({tx},{ty}) on frame {frame}"));
+            }
+        }
         for y in 0..128 {
             for x in 0..256 {
-                let ink = COLORS[pixel(x, y, act as usize, wram[0x44] as usize) as usize];
+                if boxes.iter().any(|&(bx, by)| {
+                    (bx..bx + 16).contains(&x) && (by.saturating_sub(1)..by + 19).contains(&y)
+                }) {
+                    continue;
+                }
+                let ink = COLORS[pixel(x, y, act as usize, gaze) as usize];
                 for (plane, channel) in picture.rgb[y * 256 + x].into_iter().enumerate() {
                     let expected = (((ink >> (plane * 5)) & 31) * 255 / 31) as u8;
                     if expected.abs_diff(channel) > 8 {
@@ -607,7 +804,7 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
         _ => 0,
     };
     for (end, omit, act, msg, misses, caption) in [
-        (16, 0, 0, 2, 1, "CAUGHT   BOW AND TRY AGAIN"),
+        (16, 0, 0, 2, 1, "CAUGHT  L UNDO OR CUE AGAIN"),
         (16, 12, 0, 4, 0, "GIVE THE VOLUNTEER A CUE"),
         (18, 0, 0, 4, 0, "GIVE THE VOLUNTEER A CUE"),
         (23, 0, 1, 3, 0, "THE HAND WAS QUICKER"),
@@ -815,19 +1012,143 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
             return Err(format!("repeated silk or encore differs at frame {frame}"));
         }
     }
-    let (_, sound) = emu::drive_audio(&core, &rom, 240, |frame| {
-        if (60..=65).contains(&frame) {
+    // Verify brief decaying bell envelope (no 2-second drone), plus zero stuck playback
+    // when holding Y or resetting with Select mid-bell.
+    let (_, sound) = emu::drive_audio(&core, &rom, 120, |frame| {
+        if (20..=30).contains(&frame) {
             1 << 1
         } else {
             0
         }
     })?;
-    let bell = crate::sound::verify_windows(&sound, &[(30, 45, 0), (90, 110, 500), (210, 235, 0)])?;
+    let bell = crate::sound::verify_windows(&sound, &[(8, 16, 0), (23, 27, 750), (45, 115, 0)])?;
+    let (_, reset_sound) = emu::drive_audio(&core, &rom, 60, |frame| match frame {
+        24 => (1 << 1) | (1 << 2), // Select reset while Y is still held
+        20..=28 => 1 << 1,
+        _ => 0,
+    })?;
+    crate::sound::verify_windows(&reset_sound, &[(8, 16, 0), (30, 55, 0)])?;
+    // Silent playable first reveal + caught sightline + L single-move undo + Act 2 cue change.
+    let extra = verify_silent_undo_and_act2(&core, &rom)?;
     let visible = visible_rehearsal(&core, &rom)?;
     Ok(format!(
-        "{}: cue required, caught swap, recovery, three reveals, curtain replay, repeated silk, encore, cold best score and eight save-write boundaries matched; stereo bell {bell}; active DMA frame=bytes V,H {}, same wing 0B; {visible}; ROM {}",
+        "{}: cue required, caught swap, recovery, three reveals, curtain replay, repeated silk, encore, cold best score and eight save-write boundaries matched; stereo bell {bell}; {extra}; active DMA frame=bytes V,H {}, same wing 0B; {visible}; ROM {}",
         core.display(),
         dma.join(" / "),
         sfc::sha256_hex(&rom)
     ))
+}
+
+/// Verify #55 player-facing fixes:
+/// 1) Silent first reveal works with zero audio before the swap, then plays the musical reveal answer.
+/// 2) Caught swap holds the visual sightline arrow; L undoes ONLY that single caught move once.
+/// 3) Experienced Act 2 volunteer rejects a repeated cue, forcing a cue change.
+fn verify_silent_undo_and_act2(core: &Path, rom: &[u8]) -> Result<String, String> {
+    const L_BTN: u16 = 1 << 10;
+    const R_DIR: u16 = 1 << 7;
+    const L_DIR: u16 = 1 << 6;
+    const A_BTN: u16 = 1 << 8;
+    const B_BTN: u16 = 1;
+
+    // 1. Silent playable first reveal: R -> A (silk only, zero sound!) -> L -> B (reveal + chime).
+    let silent_pad = |f: u32| match f {
+        12 => R_DIR,
+        20 => A_BTN,
+        32 => L_DIR,
+        40 => B_BTN,
+        _ => 0,
+    };
+    let (srun, saudio) = emu::drive_audio_views(core, rom, 90, silent_pad, &[26, 46])?;
+    let sw = srun.wram_prefix(0x92)?;
+    if sw[0x40] != 1 || sw[0x4c] != 0 {
+        return Err(format!("silent first reveal failed: act={} misses={}", sw[0x40], sw[0x4c]));
+    }
+    // Zero audio across the entire cue setup before the swap at f=40, then rising musical reveal answer, then silence.
+    crate::sound::verify_windows(&saudio, &[(8, 36, 0), (42, 46, 500), (52, 56, 750), (72, 88, 0)])?;
+    let before_swap = emu::crop_black(&saudio.views[0].1);
+    if !stage_sprite_visible(&before_swap, SILK_SPRITE, 189, 31, false) {
+        return Err("silent silk cue sprite missing over right wing".into());
+    }
+    let after_swap = emu::crop_black(&saudio.views[1].1);
+    if !stage_sprite_visible(&after_swap, TRANSFORM_SPRITE, 51, 54, false) {
+        return Err("reveal transformation sprite missing after silent first reveal".into());
+    }
+
+    // 2. Caught swap -> held sightline -> L single-move undo (works once, not twice) -> spotless reveal.
+    let undo_pad = |f: u32| match f {
+        12 => A_BTN,         // left silk -> gaze stays left (0)
+        20 => B_BTN,         // caught on left! misses=1, sightline holds
+        32 => L_BTN,         // undo single caught move -> misses=0
+        40 => L_BTN,         // second L must be ignored (no double undo)
+        48 => R_DIR | A_BTN, // right silk -> gaze turns right (1)
+        56 => L_DIR | B_BTN, // spotless reveal -> act 1, misses=0
+        _ => 0,
+    };
+    emu::drive_pad_checkpoints(core, rom, undo_pad, &[26, 36, 44, 62], 0x92, |view| {
+        let p = emu::crop_black(view.frame.as_ref().ok_or("missing undo frame")?);
+        let w = view.wram_prefix(0x92)?;
+        match view.frames {
+            26 => {
+                if w[0x4c] != 1 || w[0x4a] != 2 || w[0x8a] != 1 {
+                    return Err(format!("caught state before undo wrong: {:02x?}", &w[0x40..0x90]));
+                }
+                scene_tiles::verify_caption(&p, 20, "CAUGHT  L UNDO OR CUE AGAIN")?;
+                if !stage_sprite_visible(&p, SIGHTLINE_SPRITE, 88, 54, false) {
+                    return Err("held sightline arrow missing on caught swap".into());
+                }
+            }
+            36 | 44 => {
+                if w[0x4c] != 0 || w[0x70] != 0 || w[0x4a] != 6 || w[0x8a] != 0 {
+                    return Err(format!("L single-move undo state wrong at {}: {:02x?}", view.frames, &w[0x40..0x90]));
+                }
+                scene_tiles::verify_caption(&p, 20, "MOVE UNDONE  TRY ANOTHER CUE")?;
+            }
+            62 => {
+                if w[0x40] != 1 || w[0x4c] != 0 {
+                    return Err("spotless recovery after L undo failed".into());
+                }
+            }
+            _ => unreachable!(),
+        }
+        Ok(())
+    })?;
+
+    // 3. Experienced Act 2 volunteer rejects a repeated right cue, forcing a cue change.
+    let act2_diff = |f: u32| match f {
+        12 => R_DIR | A_BTN, // Act 0: gaze=1
+        20 => L_DIR | B_BTN, // Act 1: gaze=1
+        28 => L_DIR | A_BTN, // Act 1: gaze=0
+        36 => R_DIR | B_BTN, // Act 2: gaze=0
+        44 => R_DIR | A_BTN, // Act 2 first R silk: gaze=1
+        52 => R_DIR | A_BTN, // Act 2 repeated R silk: experienced volunteer flips back to gaze=0 (LEFT)!
+        60 => L_DIR | B_BTN, // Caught on Act 2!
+        68 => L_BTN,         // Undo catch
+        76 => L_DIR | A_BTN, // Bluff left silk (1)
+        84 => L_DIR | A_BTN, // Repeated left silk -> volunteer looks away to RIGHT (1)!
+        92 => B_BTN,         // Clean Act 2 reveal -> Curtain call (ACT=3, MISSES=0)!
+        _ => 0,
+    };
+    emu::drive_pad_checkpoints(core, rom, act2_diff, &[56, 64, 98], 0x92, |view| {
+        let w = view.wram_prefix(0x92)?;
+        match view.frames {
+            56 => {
+                if w[0x40] != 2 || w[0x44] != 0 {
+                    return Err(format!("Act 2 repeated right silk did not turn gaze left: act={} gaze={}", w[0x40], w[0x44]));
+                }
+            }
+            64 => {
+                if w[0x40] != 2 || w[0x4a] != 2 || w[0x4c] != 1 {
+                    return Err("Act 2 caught swap failed".into());
+                }
+            }
+            98 => {
+                if w[0x40] != 3 || w[0x4c] != 0 {
+                    return Err(format!("Act 2 cue-change finish failed: act={} misses={}", w[0x40], w[0x4c]));
+                }
+            }
+            _ => unreachable!(),
+        }
+        Ok(())
+    })?;
+    Ok("silent first reveal, held sightline + L undo, Act 2 cue switch and zero-stuck-bell passed".into())
 }

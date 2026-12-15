@@ -291,11 +291,11 @@ For each of the eight prompts, Snes9x and Mesen-S checked all 192 predicted cell
 "$cli" console-bench --suite stage --core "$core"
 ```
 
-The opening line states the rule: cue one side, swap the other. Choose a wing with Left or Right. A raises a silk on that side. Y rings a handbell. Watch the volunteer's pupils, then press B at the named prop's table while they look elsewhere. A caught swap lets you bow and try again. Complete the wooden bird, the borrowed glove and the empty chair to reach curtain call. Select starts another rehearsal. The visual tell works with the sound muted. The curtain card shows whether this show was clean or needed recovery, and below it the same for the best saved show. The cartridge keeps the lowest exact catch count in its 8 KiB battery SRAM, separately for each volunteer. Select starts a new show with that record intact.
+The opening line states the rule: cue one side, swap the other. Choose a wing with Left or Right. A raises a silk on that side (silent, playable with audio muted). Y rings a brief decaying handbell with a matching visual bell marker. Watch the volunteer's head, brow and pupils turn clearly toward the cued side, then press B at the named prop's table while they look elsewhere. On a caught swap, an OAM sightline arrow holds from the volunteer's eyes to the caught table so you can see what happened; press L to undo only that caught move (once per catch) or cue again. On a successful swap, a visible transformation burst appears over the table alongside a short rising 500 Hz to 750 Hz musical reveal answer and a skippable applause beat. Complete the wooden bird, the borrowed glove and the empty chair to reach curtain call. Select starts another rehearsal and silences any active tone immediately. The curtain card shows whether this show was clean or needed recovery, and below it the same for the best saved show. The cartridge keeps the lowest exact catch count in its 8 KiB battery SRAM, separately for each volunteer. Select starts a new show with that record intact.
 
-The SNES policy consumes five visible state bits: selected wing, previous gaze, silk or bell, whether the performer repeated a side, and whether the final volunteer is watching. The host fits a nearest-example classifier from 14 manually labeled rehearsal states in coordinates relative to the cued side. Each possible input becomes a single gaze byte in a 32-byte ROM table. The model receives the cue before a swap can be attempted. Only the authored state machine advances an act. A repeated silk draws a different response on the same wing, so blindly following the latest prop is observably different in play.
+The SNES policy consumes five visible state bits: selected wing, previous gaze, silk or bell, whether the performer repeated a side, and whether the final volunteer is watching. The host fits a nearest-example classifier from 14 manually labeled rehearsal states in coordinates relative to the cued side. Each possible input becomes a single gaze byte in a 32-byte ROM table. The model receives the cue before a swap can be attempted. Only the authored state machine advances an act. A repeated silk draws a different response on the same wing, and the experienced Act 2 volunteer rejects repeated cues that worked earlier, forcing a different choice.
 
-The native replay asks for a swap too early, gets caught, recovers, completes three acts and starts an encore. It checks the stage framebuffer against the original art including pupils, props and their final reveal. A cold replay boots from every byte boundary of an interrupted improvement, checks all 8192 save bytes around the two versioned records and verifies a later worse show preserves the clean one. That worse show's curtain call reports its own recovery above the clean best. The SPC700 plays a timed bell with a visual equivalent. Full production still includes distinct volunteer personalities, more trick choreography, replayable encore seeds and blind player comparison. [Production issue and additional concepts](https://github.com/pueo-labs/tokens4snes/issues/55)
+The native replay checks a silent first reveal (zero PCM before the swap, rising musical reveal answer afterwards), caught-swap sightline holding and single-move L undo (confirming a second L is ignored), experienced Act 2 cue switching, a brief decaying handbell with zero stuck playback after holding Y or pressing Select mid-bell (`src/audio/stage.spcasm`), all OAM overlay sprites and BG1 portrait pixels, active DMA bounds (`0B` same wing, `10B` hand, `64B` message, `1,344B` gaze, `1,728B` act change), cold SRAM recovery at all eight byte boundaries and worse-show preservation. [Production issue and additional concepts](https://github.com/pueo-labs/tokens4snes/issues/55)
 
 ### A fourth volunteer for rehearsal
 
@@ -317,7 +317,7 @@ The command accepts the pinned search result. It releases the cartridge only aft
 | Challenger alone `AYBRYBLYB` | Clears it in nine presses, the same length as the learned volunteer's own best route. |
 | Silk lesson `RALBLARBRALB` | Clears the three challenger acts. Using the bell for the first trick gets caught. |
 
-L and R here mean D-pad left and right. Each letter is a separate press and release. The [search bounds](math.md#searching-for-a-stage-volunteer) exclude simultaneous buttons. The ordinary game still accepts them. The cartridge SHA-256 is `93e7268cc61f2134c951501097765337ee8f535234cba3a1e2b8f07ce788cdef`.
+L and R here mean D-pad left and right. Each letter is a separate press and release. The [search bounds](math.md#searching-for-a-stage-volunteer) exclude simultaneous buttons. The ordinary game still accepts them. The cartridge SHA-256 is `4482fa63e285a13e5a60377c6fe7ab05e3604b609a4bba0283e9999d350ae8a8`.
 
 The CLI repeats its search allowing movement and an action together. With these combined inputs, the shortest shared route grows from six to eleven controller edges, and the challenger alone needs six. The emulator check sends the combined buttons together and verifies state after every edge. This comparison uses the candidate selected on the separate-button task.
 
@@ -355,8 +355,8 @@ The host fits native patterns to the eight stage views and holds out the entire 
 | Atlas | Correct held-out pixels of 32768 | Exact tiles of 512 |
 | --- | ---: | ---: |
 | 16 patterns, 512 bytes | 22057 | 66 |
-| 32 patterns, 1024 bytes | 22174 | 66 |
-| 64 patterns, 2048 bytes | 22659 | 66 |
+| 32 patterns, 1024 bytes | 22168 | 66 |
+| 64 patterns, 2048 bytes | 22643 | 66 |
 
 The 64-pattern dictionary gained 602 correct pixels over solid inks and recovered no additional complete tile. Both independent emulators reproduced every pixel of the resulting approximation. The two scenes assign colors to different palette indices. This motivated a second experiment with palette banks.
 
