@@ -3,7 +3,8 @@ use crate::ref_model::{AttentionWindow, FloatTransformer, IntTransformer, Tokeni
 use std::{fmt::Write, path::Path};
 
 pub(crate) const SOURCE: &str = "94e431816c4cce81ff71e4408ff8d3bda9a42e8d2663986697c3954288cb38b4";
-const FIXTURE: &str = "8be04e94de0435810c751e86ab8fe9e1566144da600446a3383316bfb57796ab";
+pub(crate) const FIXTURE_SHA256: &str = "8be04e94de0435810c751e86ab8fe9e1566144da600446a3383316bfb57796ab";
+const FIXTURE: &str = FIXTURE_SHA256;
 const TOKENS4NES_EVAL1: &str = "9153df6219061d114ed7be2c5263ede76b63465a58bfac44897de7993054db68";
 
 pub(crate) fn stories(bytes: &[u8]) -> Result<Vec<&str>, String> {
@@ -349,12 +350,18 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     let mut f = FloatTransformer::load(&snapshot)?;
     let mut i = IntTransformer::for_validation(tables.path(), window)?;
     let mut metrics = Metrics::default();
+    let mut story_units = Vec::with_capacity(records.len());
     let mut by_position = [(0usize, 0.0, 0.0); 8];
     let mut sat = 0;
     let mut byte_count = 0;
     let mut included = 0;
     let stories_total = records.len();
-    for record in records {
+    let split_name = if lineage {
+        "regression-eval1"
+    } else {
+        "val-tinystories300"
+    };
+    for (story_idx, record) in records.into_iter().enumerate() {
         let ids = tokenizer.encode(record, true, false);
         if stock_context && ids.len() > 257 {
             continue;
@@ -366,18 +373,35 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         if !(2..=513).contains(&ids.len()) {
             return Err("unexpected evaluation token length".into());
         }
+        let mut story = Metrics::default();
         for (pos, pair) in ids.windows(2).enumerate() {
-            let old = (metrics.float_bits, metrics.integer_bits);
-            metrics.score(
+            let old = (story.float_bits, story.integer_bits);
+            story.score(
                 pair[1],
                 &f.forward_window(pair[0], pos, window),
                 &i.forward(pair[0], pos),
             );
             let bucket = &mut by_position[pos / 64];
             bucket.0 += 1;
-            bucket.1 += metrics.float_bits - old.0;
-            bucket.2 += metrics.integer_bits - old.1;
+            bucket.1 += story.float_bits - old.0;
+            bucket.2 += story.integer_bits - old.1;
         }
+        metrics.positions += story.positions;
+        metrics.float_bits += story.float_bits;
+        metrics.integer_bits += story.integer_bits;
+        metrics.top1 += story.top1;
+        metrics.top5 += story.top5;
+        metrics.kl += story.kl;
+        story_units.push(crate::stats::PairedUnit {
+            split: split_name.into(),
+            family: format!("story-{story_idx:03}"),
+            a_num: story.float_bits,
+            b_num: story.integer_bits,
+            denominator: record.len() as f64,
+            positions: story.positions,
+            matches: story.top1,
+            kl: story.kl,
+        });
         sat += i.residual_sat;
     }
     let geometry = if lineage {
@@ -397,6 +421,13 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     } else {
         recent.to_string()
     };
+    let top1_ci = crate::stats::wilson_95(metrics.top1, metrics.positions).unwrap();
+    let top5_ci = crate::stats::wilson_95(metrics.top5, metrics.positions).unwrap();
+    let boot = crate::stats::bootstrap_paired_95(
+        &story_units,
+        crate::stats::BOOTSTRAP_SEED,
+        crate::stats::BOOTSTRAP_DRAWS,
+    )?;
     let mut result = format!(
         "{identity}\nhost validation, {included}/{stories_total} stories, {byte_count} bytes, {} positions, recent {w}, sinks {sinks}\nfloat BPB {:.6}, int BPB {:.6}, token PPL {:.6}/{:.6}, top1 {:.4}%, top5 {:.4}%, KL {:.6} nats, residual saturations {sat}",
         metrics.positions,
@@ -408,6 +439,28 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         100.0 * metrics.top5 as f64 / n,
         metrics.kl / n
     );
+    if let (Some(fa), Some(ib), Some(db), Some(kc)) = (boot.a_ratio, boot.b_ratio, boot.delta_ratio, boot.kl_ratio) {
+        write!(
+            result,
+            "\n95% intervals ({} excerpts, {} draws, seed {}): float BPB [{:.6}, {:.6}], int BPB [{:.6}, {:.6}], delta [{:+.6}, {:+.6}], top1 Wilson [{:.4}%, {:.4}%], top5 Wilson [{:.4}%, {:.4}%], KL [{:.6}, {:.6}] nats",
+            boot.families,
+            crate::stats::BOOTSTRAP_DRAWS,
+            crate::stats::BOOTSTRAP_SEED,
+            fa.lo,
+            fa.hi,
+            ib.lo,
+            ib.hi,
+            db.lo,
+            db.hi,
+            top1_ci.lo * 100.0,
+            top1_ci.hi * 100.0,
+            top5_ci.lo * 100.0,
+            top5_ci.hi * 100.0,
+            kc.lo,
+            kc.hi
+        )
+        .unwrap();
+    }
     for (bucket, (n, f, i)) in by_position.into_iter().enumerate().filter(|(_, b)| b.0 > 0) {
         write!(
             result,
@@ -442,7 +495,8 @@ mod tests {
             report.contains("8/8 stories, 814 bytes, 394 positions"),
             "{report}"
         );
-        // Tokens4NES's recorded float and integer perplexities, to four decimals.
+        // Float PPL matches Tokens4NES (5.7208); single-rounding (#94) moves
+        // integer PPL from legacy 5.7066 (KL 0.008199) to 5.7366 (KL 0.005709).
         let pair = report
             .split_once("token PPL ")
             .unwrap()
@@ -456,8 +510,9 @@ mod tests {
             "{report}"
         );
         assert!(
-            (integer.parse::<f64>().unwrap() - 5.7066).abs() < 0.00005,
+            (integer.parse::<f64>().unwrap() - 5.7366).abs() < 0.00005,
             "{report}"
         );
+        assert!(report.contains("KL 0.005709 nats"), "{report}");
     }
 }

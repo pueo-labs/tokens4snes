@@ -770,15 +770,15 @@ mod tests {
         let receipt = measure(&model_path, &tok_path).expect("tools receipt");
         assert_eq!(receipt.points, POINT_COUNT);
         assert_eq!(receipt.dispatch, [394, 336, 381, 337, 391]);
-        assert_eq!(receipt.first_agree, 47);
-        assert_eq!(receipt.half_agree, 100);
-        assert_eq!(receipt.half_fallbacks, 66);
-        assert_eq!(receipt.gap_q9, 1129);
+        assert_eq!(receipt.first_agree, 34);
+        assert_eq!(receipt.half_agree, 94);
+        assert_eq!(receipt.half_fallbacks, 68);
+        assert_eq!(receipt.gap_q9, 1187);
         assert_eq!(receipt.hybrid_agree, 190);
-        assert_eq!(receipt.fallbacks, 189);
-        assert_eq!(receipt.safe_gap_q9, 2388);
-        assert_eq!(receipt.cue_hits, 34);
-        assert_eq!(receipt.phrase_winners, [0, 59, 111, 0, 30]);
+        assert_eq!(receipt.fallbacks, 190);
+        assert_eq!(receipt.safe_gap_q9, 2492);
+        assert_eq!(receipt.cue_hits, 32);
+        assert_eq!(receipt.phrase_winners, [0, 84, 89, 0, 27]);
         assert!(receipt.hybrid_agree * 20 >= receipt.points * 19);
     }
 }

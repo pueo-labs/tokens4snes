@@ -294,7 +294,9 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
             times[0]
         ));
     }
-    let target = [if fixture { 2 } else { 4 }, 4, 0];
+    // Single-rounding (#94) moves the random synthetic fixture's chance recall
+    // from 2/4 to 1/4 while the pinned stories260K checkpoint stays 4/4.
+    let target = [if fixture { 1 } else { 4 }, 4, 0];
     if accuracy != target {
         return Err(format!(
             "callback recall changed: {accuracy:?}, expected {target:?}"

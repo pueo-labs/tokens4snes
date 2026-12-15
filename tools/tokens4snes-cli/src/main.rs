@@ -2,7 +2,9 @@
 //! rom-check, mac-check, layout, tokenize, index-read, attention-replay, sequence, first-token, projection, convert, t3, t0, fixup, prefill, context, tools,
 //! prefix, stress, agent, emu, and all.
 
+mod ablation;
 mod agent;
+mod stats;
 mod ci;
 mod agentbench;
 mod padbench;
@@ -180,6 +182,7 @@ fn dispatch() -> Result<(), String> {
         }
         "lifecycle" => finish("lifecycle", json, lifecycle::check_with_capture(&repo,flag_path(&args,"--core").as_deref(),flag_path(&args,"--capture").as_deref())),
         "eval" => finish("eval", json, corpus_eval::run(&repo, &args)),
+        "eval-ablation" => finish("eval-ablation", json, ablation::run(&repo, &args)),
         "eval-int" => finish("eval-int", json, int_eval::run(&repo, &args)),
         "probe-cart" => finish("probe-cart", json, int_replies::cart::run(&repo, &args)),
         "quick-study" => finish("quick-study", json, int_replies::quick_study::run(&repo, &args)),
@@ -462,11 +465,19 @@ fn cmd_t3(repo: &Path, args: &[String], json: bool) -> Result<(), String> {
     let (model, tok) = convert::snapshot_pinned(&model, &tok, inputs.path())?;
     let report = ref_model::run_t3_fidelity_suite(&model, &tok, &tables, steps)?;
     let pct = (report.top1_matches as f64) * 100.0 / (report.positions as f64);
+    let top1_ci = report
+        .top1_ci
+        .map(|r| format!(" Wilson 95% [{:.2}%, {:.2}%]", r.lo * 100.0, r.hi * 100.0))
+        .unwrap_or_default();
+    let kl_ci = report
+        .kl_mean_ci
+        .map(|r| format!(" [{:.6}, {:.6}] ({} prompts)", r.lo, r.hi, report.prompts))
+        .unwrap_or_default();
     finish(
         "t3",
         json,
         Ok(format!(
-            "T3 passed: top-1 {}/{} ({pct:.2}%) KL mean {:.6} max {:.6} logit diff {:.4} residual sat {} other sat {} (all prompts); RMSNorm output clamps {} (named row, docs/math.md)",
+            "T3 passed: top-1 {}/{} ({pct:.2}%){top1_ci} KL mean {:.6}{kl_ci} max {:.6} logit diff {:.4} residual sat {} other sat {} (all prompts); RMSNorm output clamps {} (named row, docs/math.md)",
             report.top1_matches,
             report.positions,
             report.kl_mean,
@@ -876,7 +887,7 @@ VERBS:
             --residual-stats reports overflow by layer. --residual-guard also rescales on overflow down to Q5.
   probe-cart --model <path> --model-sha256 <hex> [--probes <tsv>] [--index 0] [--tokens 4]
   quick-study --out <dialogs.txt> | --native-prompts <examples.tsv> | --model <path> --model-sha256 <hex> [--show]
-            Stock shape, legacy int8, at most 16 prompt IDs. Requires Snes9x and Mesen-S.
+            Stock shape, single-round int8, at most 16 prompt IDs. Requires Snes9x and Mesen-S.
   tool-rules --probes <typed.tsv> [--show]  Score closed grammar without a model.
   tool-slots --probes <typed.tsv> [--show]  Compare explicit slot binding with the rules control.
   tool-intent fit --corpus <traces> --seed N --out <router> [--ranged] [--varied]
@@ -890,6 +901,8 @@ VERBS:
             --offset N and --tokenizer <tok512>. Use --case-tsv without --json.
   eval --corpus <path> [--model <path> --model-sha256 <hex>] [--stock-context] [--candidate-float <path> --candidate-sha256 <hex> | --tiny1m <pinned-model.bin> [--raw-stories] | --samplers] [--window full|64|112|144|256] [--sinks 0|4] [--json]
             Score the 300 frozen validation excerpts with float and integer arithmetic.
+  eval-ablation --corpus <path> [--model <path> --model-sha256 <hex>] [--tokenizer <path>] [--stock-context] [--sealed-manifest <tsv>] [--json]
+            Step float -> int8 weights -> legacy int8 acts -> single-round int8 acts -> full cartridge rule with matched denominators and 95% intervals.
   mass-study [--prompt <text> | --corpus <validation-file> | --facts] [--model <path>] [--tokenizer <path>] [--json]
             Measure attention mass and compare two host arithmetic controls on pinned inputs.
   qwen-tokenizer --input <directory> [--text <text>] [--corpus <validation-file> [--weight-only | --packed-kv] | --long-context <validation-file>] [--json]

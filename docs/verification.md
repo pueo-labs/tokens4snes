@@ -13,6 +13,27 @@ Rebuild before comparing timing. Keep token, KV, residual and logit checks
 enabled. The [tool-call replay](https://github.com/pueo-labs/tokens4snes/issues/121)
 exercises a trained checkpoint that exposed the difference.
 
+**Single-rounding activation quantization (#94).** `src/rms64.inc` and
+`src/bench_math.s` now perform one `round(v / t)` with ties away from zero via
+the 5A22 hardware divider (`$00:4204-$00:4206`), matching the updated integer
+reference in `tools/tokens4snes-cli/src/ref_model.rs`. `luts.bin` is unchanged.
+Earlier checkpoint ROM digests below precede this revision. Rebuilt T0, T1 and
+T2 checks on pinned `stories260K` matched on both Snes9x and Mesen-S in both
+stock LoROM mappings:
+
+| Check (#94 single round) | Mapping | Parity tier | Frames (Snes9x / Mesen-S) | Cartridge SHA256 |
+| --- | --- | --- | ---: | --- |
+| `first-token --emu` (BOS, 5 layers, 512 logits, ID 403) | SlowROM | T1 | 489 / 489 | `6a19f1e56aa8151d34c46177ebdeffa6c92b29efcff0c79aa83fd7ad8c98fa44` |
+| `first-token --emu` (BOS, 5 layers, 512 logits, ID 403) | FastROM | T1 | 408 / 408 | `acec845f9c15c6f1a8778d5f204e6f8845c7512a86847cb761fb1dc2cb3f4e22` |
+| `sequence --emu --count 8` (8 IDs, 2,720 KV B, CRC `9D4C`) | SlowROM | T1/T2 | 4,808 / 4,808 | `eda320d038d0351f3ffc178d73368e9e7899eaad349ae47e3f850a2f243302a4` |
+| `sequence --emu --count 8` (8 IDs, 2,720 KV B, CRC `9D4C`) | FastROM | T1/T2 | 4,000 / 4,000 | `b2b22de1222e30e4707e0687bb07a06dc546b1892850c0d87195b54b561bec6d` |
+| `probe-cart --tokens 4` (14 pos, 4,760 KV B, CRC `5B86`) | SlowROM | T1/T2 | 8,992 / 8,992 | `2bf238fdc08f4dd0c203b3700652b745e3440253701074e2f6fbb785e08a6d44` |
+| `probe-cart --tokens 4` (14 pos, 4,760 KV B, CRC `5B86`) | FastROM | T1/T2 | 7,474 / 7,474 | `60756129709175e23200762aabf4b82645accba5a0e5627308393e2510269623` |
+| `terminal-decode-check` (4 modes + B-cancel retry) | SlowROM | T1/T2 | 6,797 / 6,797 | `e3ea1a320d6440789c4726836452a3111965b3e6d66dea03a9f5280e89dcb544` |
+| `terminal-decode-check --fastrom` (4 modes + B-cancel retry) | FastROM | T1/T2 | 5,671 / 5,671 | `f6af9f0c4b1a239df815aace5bc8087b3294dfe4b221c9057ee97d06dd8d22cd` |
+
+See [docs/math.md](math.md#float-to-cartridge-stage-ablation-and-single-rounding-receipt-94-96) for the matching T3 and 300-excerpt stage ablation with 95% confidence intervals.
+
 ```sh
 cargo test --manifest-path tools/tokens4snes-cli/Cargo.toml
 cargo clippy --manifest-path tools/tokens4snes-cli/Cargo.toml --all-targets -- -D warnings
@@ -474,7 +495,7 @@ The terminal gallery ROM uses the source-only fixture to reproduce [the editor](
 | [chat-cast](screens/chat-cast.png) | Snes9x (local checkpoint) | `caee3fd7c8e91faf2e27db9e5b4e63bdbe7191b892aad3854ee14c06f20f7eff` |
 | [chat-quick](screens/chat-quick.png) | Snes9x (local checkpoint) | `2c36bdc0467cbaafeebdaf8670ae311456486c4dd607bf295028e48d0d44e3ad` |
 | [chat-v1](screens/chat-v1.png) | Snes9x (local checkpoint) | `fcaabc0390a3409349d02638d243d5ebd166b6fd83eb1965256afdd46fdfa6cc` |
-| [terminal-decoding](screens/terminal-decoding.png) | Snes9x | `614184a89fc8f6f68ccd2e36b37294ace81c62a89a08f921ad5942116998b4ee` |
+| [terminal-decoding](screens/terminal-decoding.png) | Snes9x | `c37791f938a5e6654efed98b4a9564df57c323193756850b7f0a223642d1ce3e` |
 | [rune-chat](screens/rune-chat.png) | Snes9x | `1d6ac2d85f4fe006f780982ceb3b55d43b1d29c66bc9520ac567572a017da52d` |
 | [voice-workshop](screens/voice-workshop.png) | Snes9x | `f7675787956e9c4f0865eaba1655ec38c3f4e07ea5ff17c2e1146c29917f2de7` |
 | [postcard-harbor](screens/postcard-harbor.png) | Snes9x | `06737087023a992be8d8c059e18f29c6e158b140ae079e2153d7a8d62fa9dbb9` |

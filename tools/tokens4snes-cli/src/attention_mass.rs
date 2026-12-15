@@ -516,7 +516,7 @@ mod tests {
         }
         let report = run(&repo, &[]).unwrap();
         assert!(
-            report.contains("942f758038d01f9dd16c4dac3afe9a008a161fe74e25b3e110657327be7a7d27")
+            report.contains("46d897349b76698c4169445e09184f1bd62bd0a5c4349c6f4d4b92a23a591942")
         );
     }
 
