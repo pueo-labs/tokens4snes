@@ -90,6 +90,9 @@ mod wait_companion;
 mod signal_watch;
 mod bell_below;
 mod catalog_wave19;
+mod route_finder;
+mod idea_machine;
+mod bindery;
 mod rune;
 mod reading_room;
 mod composer;
@@ -285,6 +288,10 @@ fn dispatch() -> Result<(), String> {
         "maker-wave19-check" => finish("maker-wave19-check", json, signal_watch::check(&repo, &args)),
         "bell-below-check" => finish("bell-below-check", json, bell_below::check(&repo, &args)),
         "catalog-wave19-check" => finish("catalog-wave19-check", json, catalog_wave19::check(&repo, &args)),
+        "route-finder" => finish("route-finder", json, route_finder::run(&args)),
+        "route-finder-check" => finish("route-finder-check", json, route_finder::check(&repo, &flag_path(&args, "--core").ok_or("route-finder-check needs --core")?)),
+        "idea-machine-check" => finish("idea-machine-check", json, idea_machine::run_check(&args)),
+        "bindery-check" => finish("bindery-check", json, bindery::run_check(&args)),
         cmd @ ("ferry-post" | "ferry-check") => finish(cmd, json, projection::ferry_post::run(&repo, &args, cmd == "ferry-check")),
         "screens" => finish("screens",json,screens::run(&repo,&args)),
         "save" | "saves" => finish(&args[0], json, save::run(&args)),
@@ -472,6 +479,16 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     if target == "bell-below" {
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/bell-below.sfc"));
         return bell_below::build_target(repo, &out);
+    }
+    if target == "idea-machine" {
+        let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/idea-machine.sfc"));
+        return idea_machine::build_target(repo, &out);
+    }
+    if target == "bindery" {
+        let exhirom = args.iter().any(|a| a == "--exhirom");
+        let default_name = if exhirom { "build/bindery-6m.sfc" } else { "build/bindery-4m.sfc" };
+        let out = flag_path(args, "--out").unwrap_or_else(|| repo.join(default_name));
+        return bindery::build_target(repo, &out, exhirom);
     }
     if target == "intermission-club" { return club::run(repo, args, false); }
     if target == "good-measure" { return measure::run(repo, args, false); }

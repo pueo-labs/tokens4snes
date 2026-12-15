@@ -883,6 +883,30 @@ fn build_snes9x_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec
     ));
 
     tasks.push(cli_task(
+        "route-finder-check",
+        68,
+        exe,
+        repo,
+        vec!["route-finder-check".into(), "--core".into(), core_s.clone()],
+    ));
+
+    tasks.push(cli_task(
+        "idea-machine-check",
+        66,
+        exe,
+        repo,
+        vec!["idea-machine-check".into(), "--core".into(), core_s.clone()],
+    ));
+
+    tasks.push(cli_task(
+        "bindery-check",
+        68,
+        exe,
+        repo,
+        vec!["bindery-check".into(), "--core".into(), core_s.clone()],
+    ));
+
+    tasks.push(cli_task(
         "picture-codebook-shape-palettes",
         50,
         exe,
@@ -1147,6 +1171,9 @@ fn build_mesen_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec<
         ("maker-wave19-check", 66, &["maker-wave19-check"]),
         ("bell-below-check", 66, &["bell-below-check"]),
         ("catalog-wave19-check", 68, &["catalog-wave19-check"]),
+        ("route-finder-check", 68, &["route-finder-check"]),
+        ("idea-machine-check", 66, &["idea-machine-check"]),
+        ("bindery-check", 68, &["bindery-check"]),
     ];
 
     for &(label, weight, base) in mesen_simple {
@@ -1529,10 +1556,10 @@ mod tests {
         let repo = Path::new(".");
         let core = Path::new("core.so");
         let snes9x = build_snes9x_tasks(exe, repo, core, "0123");
-        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 45 tail checks
-        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 45);
+        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 48 tail checks
+        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 48);
         let mesen = build_mesen_tasks(exe, repo, core, "0123");
-        // mesen-s-check + stage-trial + lifecycle + 75 simple + playtest + voice-compose + self-test + maker
-        assert_eq!(mesen.len(), 82);
+        // mesen-s-check + stage-trial + lifecycle + 78 simple + playtest + voice-compose + self-test + maker
+        assert_eq!(mesen.len(), 85);
     }
 }

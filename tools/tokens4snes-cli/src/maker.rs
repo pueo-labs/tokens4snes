@@ -97,6 +97,10 @@ pub(crate) fn publish_receipt(out: &Path, write_contents: impl FnOnce(&Path) -> 
         .map_err(|e| format!("publish fresh receipt directory {}: {e}", out.display()))
 }
 
+pub(crate) fn scaffold_genre(project: &Path, with_pin: bool, genre: &str) -> Result<String, String> {
+    scaffold(project, with_pin, genre)
+}
+
 fn scaffold(project: &Path, with_pin: bool, genre: &str) -> Result<String, String> {
     new_directory(project)?;
     let files: &[(&str, &[u8])] = match genre {
@@ -267,6 +271,15 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
         Some("scaffold") => {
             let genre = crate::flag_value(args, "--genre").unwrap_or_else(|| "notice-board".to_owned());
             scaffold(&project, args.iter().any(|arg| arg == "--with-pin"), &genre)
+        }
+        Some("new") => {
+            if let Some(code) = crate::flag_value(args, "--from-idea") {
+                crate::idea_machine::scaffold_from_idea(&code, &project)
+            } else if let Some(srm) = flag_path(args, "--from-save") {
+                crate::bindery::scaffold_from_save(&srm, &project)
+            } else {
+                Err("game-maker new requires --from-idea <IP1-...> or --from-save <novel.srm>".into())
+            }
         }
         Some("verify") => {
             let out = flag_path(args, "--out").ok_or("expected --out <new receipt directory>")?;
