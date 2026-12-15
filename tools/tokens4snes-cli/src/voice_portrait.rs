@@ -2,7 +2,7 @@
 use crate::{emu, scene_tiles};
 use std::collections::BTreeMap;
 
-pub(super) const MARKER: &[u8] = b"VOICE-ART\0";
+pub(crate) const MARKER: &[u8] = b"VOICE-ART\0";
 const W: usize = 256;
 const H: usize = 224;
 pub(super) const KANA: [[u8; 8]; 3] = [
@@ -84,7 +84,7 @@ pub(super) fn art() -> (Vec<u8>, usize) {
     art_for(false)
 }
 
-pub(super) fn art_for(workshop: bool) -> (Vec<u8>, usize) {
+pub(crate) fn art_for(workshop: bool) -> (Vec<u8>, usize) {
     art_mode(workshop, false)
 }
 
