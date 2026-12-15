@@ -24,6 +24,7 @@ mod judge_eval;
 mod model;
 mod packed;
 mod planner;
+mod qat;
 mod quality;
 mod queue;
 mod runs;
@@ -541,8 +542,9 @@ fn dispatch(args: &[String]) -> Result<String, String> {
         Some("tok-eval") => bpe::eval(args),
         Some("tok-fallback") => fallback::run(args),
         Some("tok-v2") => tok_v2::run(args),
+        Some("qat-check") => qat::run_check(args),
         Some("sealed-check") => sealed::run(args),
-        _ => Err("usage: tokens4snes-train check|smoke|bench|train|packed-train|sweep|fit-curve|model-fit|quality-fit|quality-score|diff-score|logit-cache|judge-export|judge-agree|tok-v2|decide|tok-train|tok-eval|sealed-check|queue [--backend cuda|cpu] [--parent models/stories260K.bin] [--out file]".into()),
+        _ => Err("usage: tokens4snes-train check|smoke|bench|train|packed-train|sweep|fit-curve|model-fit|quality-fit|quality-score|diff-score|logit-cache|judge-export|judge-agree|tok-v2|qat-check|decide|tok-train|tok-eval|sealed-check|queue [--backend cuda|cpu] [--parent models/stories260K.bin] [--out file]".into()),
     }
 }
 
