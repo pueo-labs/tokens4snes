@@ -68,6 +68,9 @@ mod learners;
 mod jackdaw;
 mod riposte;
 mod decisions;
+mod tool_wire;
+mod turn_machine;
+mod studio;
 mod rune;
 mod reading_room;
 mod composer;
@@ -240,6 +243,8 @@ fn dispatch() -> Result<(), String> {
         "learners-check" => finish("learners-check", json, learners::check(&repo, &args)),
         "jackdaw-check" => finish("jackdaw-check", json, jackdaw::check(&repo, &args)),
         "riposte-check" => finish("riposte-check", json, riposte::check(&repo, &args)),
+        "turn-machine-check" => finish("turn-machine-check", json, turn_machine::check(&repo)),
+        "studio-check" => finish("studio-check", json, studio::check(&repo, &args)),
         cmd @ ("ferry-post" | "ferry-check") => finish(cmd, json, projection::ferry_post::run(&repo, &args, cmd == "ferry-check")),
         "screens" => finish("screens",json,screens::run(&repo,&args)),
         "save" | "saves" => finish(&args[0], json, save::run(&args)),
@@ -379,6 +384,10 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     if target == "riposte" {
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/riposte.sfc"));
         return riposte::build_target(repo, args, &out);
+    }
+    if target == "agent-studio" {
+        let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/agent-studio.sfc"));
+        return studio::build_target(repo, &out);
     }
     if target == "intermission-club" { return club::run(repo, args, false); }
     if target == "good-measure" { return measure::run(repo, args, false); }
