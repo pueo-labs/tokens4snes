@@ -59,7 +59,7 @@ tokens4snes-train teach --out runs/gen-s2 --seed 2 --count 450000 --parallel 16 
 ```
 
 - The run is resumable: rerun the same command and it skips finished indices. It refuses to resume under different settings.
-- The filter (`t4s-filter-2`) rejects non-ASCII and markdown, wrong formats, captions without their stated count, item text without the item name, and dialogue whose line count or line width does not fit a text box. Rejects are kept in `rejects.tsv` with the reason.
+- The filter (`t4s-filter-3`) rejects non-ASCII and markdown, wrong formats, captions without their stated count, paired-fact rows whose closing `Q:` or `A:` disagrees with the brief, item text whose exact first line is not the item title, and English dialogue or townsfolk lines that exceed the 30x4 `CHAT_REPLY_BOX` wrap or `chat_font` glyph set. Rejects are kept in `rejects.tsv` with the reason, and reason counts are recorded in `manifest.tsv`. Older `t4s-filter-2` runs require `--revalidate` on `teach-export`.
 - To make data for your own game, add word lists and a kind in `tools/tokens4snes-train/src/teach.rs` and bump `GRAMMAR`. A new grammar version keeps old runs reproducible.
 - Synthetic data is not stored or published (D21). The manifest's digests identify exactly what a model saw.
 
@@ -76,9 +76,9 @@ The judge scores each document against its own brief from 1 to 5 on coherence, a
 ## 4. Build the corpus
 
 ```sh
-tokens4snes-train teach-export --out corpora/qwen4.txt --runs runs/gen-s2
+tokens4snes-train teach-export --out corpora/qwen4.txt --runs runs/gen-s2 [--revalidate]
 tokens4snes-train corpus --input corpora/qwen4.txt --out corpora/qwen4 \
-  --source "teach gen-s2" --revision "t4s-scenes-5 t4s-filter-2 seed 2" \
+  --source "teach gen-s2" --revision "t4s-scenes-5 t4s-filter-3 seed 2" \
   --license "project-made (teacher Apache-2.0)" --teacher Qwen/Qwen4-35B-A3B \
   --teacher-license Apache-2.0 --role train [--exclude sealed-texts.txt]
 ```

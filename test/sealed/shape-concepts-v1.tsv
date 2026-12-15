@@ -1,0 +1,241 @@
+id	stratum	family	concept	category	wikidata_ref
+sc-0001	out_of_library	shape-architecture-01	windmill	architecture	project-owned
+sc-0002	out_of_library	shape-architecture-01	greenhouse	architecture	project-owned
+sc-0003	out_of_library	shape-architecture-02	observatory	architecture	project-owned
+sc-0004	out_of_library	shape-architecture-02	belltower	architecture	project-owned
+sc-0005	out_of_library	shape-architecture-03	dovecote	architecture	project-owned
+sc-0006	out_of_library	shape-architecture-03	bandstand	architecture	project-owned
+sc-0007	out_of_library	shape-architecture-04	boathouse	architecture	project-owned
+sc-0008	out_of_library	shape-architecture-04	footbridge	architecture	project-owned
+sc-0009	out_of_library	shape-architecture-05	drawbridge	architecture	project-owned
+sc-0010	out_of_library	shape-architecture-05	stonearch	architecture	project-owned
+sc-0011	out_of_library	shape-architecture-06	watchtower	architecture	project-owned
+sc-0012	out_of_library	shape-architecture-06	gatehouse	architecture	project-owned
+sc-0013	out_of_library	shape-architecture-07	granary	architecture	project-owned
+sc-0014	out_of_library	shape-architecture-07	smokehouse	architecture	project-owned
+sc-0015	out_of_library	shape-architecture-08	clocktower	architecture	project-owned
+sc-0016	out_of_library	shape-architecture-08	pavilion	architecture	project-owned
+sc-0017	out_of_library	shape-architecture-09	pergola	architecture	project-owned
+sc-0018	out_of_library	shape-architecture-09	aqueduct	architecture	project-owned
+sc-0019	out_of_library	shape-architecture-10	cistern	architecture	project-owned
+sc-0020	out_of_library	shape-architecture-10	courtyard	architecture	project-owned
+sc-0021	out_of_library	shape-maritime-01	anchor	maritime	project-owned
+sc-0022	out_of_library	shape-maritime-01	buoy	maritime	project-owned
+sc-0023	out_of_library	shape-maritime-02	oar	maritime	project-owned
+sc-0024	out_of_library	shape-maritime-02	rudder	maritime	project-owned
+sc-0025	out_of_library	shape-maritime-03	capstan	maritime	project-owned
+sc-0026	out_of_library	shape-maritime-03	lifeboat	maritime	project-owned
+sc-0027	out_of_library	shape-maritime-04	sextant	maritime	project-owned
+sc-0028	out_of_library	shape-maritime-04	gangplank	maritime	project-owned
+sc-0029	out_of_library	shape-maritime-05	bollard	maritime	project-owned
+sc-0030	out_of_library	shape-maritime-05	winch	maritime	project-owned
+sc-0031	out_of_library	shape-maritime-06	mainsail	maritime	project-owned
+sc-0032	out_of_library	shape-maritime-06	trawler	maritime	project-owned
+sc-0033	out_of_library	shape-maritime-07	dinghy	maritime	project-owned
+sc-0034	out_of_library	shape-maritime-07	rowboat	maritime	project-owned
+sc-0035	out_of_library	shape-maritime-08	kayak	maritime	project-owned
+sc-0036	out_of_library	shape-maritime-08	catamaran	maritime	project-owned
+sc-0037	out_of_library	shape-maritime-09	barge	maritime	project-owned
+sc-0038	out_of_library	shape-maritime-09	tugboat	maritime	project-owned
+sc-0039	out_of_library	shape-maritime-10	porthole	maritime	project-owned
+sc-0040	out_of_library	shape-maritime-10	compass	maritime	project-owned
+sc-0041	out_of_library	shape-furniture-01	rockingchair	furniture	project-owned
+sc-0042	out_of_library	shape-furniture-01	bookcase	furniture	project-owned
+sc-0043	out_of_library	shape-furniture-02	footstool	furniture	project-owned
+sc-0044	out_of_library	shape-furniture-02	cupboard	furniture	project-owned
+sc-0045	out_of_library	shape-furniture-03	sideboard	furniture	project-owned
+sc-0046	out_of_library	shape-furniture-03	bench	furniture	project-owned
+sc-0047	out_of_library	shape-furniture-04	cradle	furniture	project-owned
+sc-0048	out_of_library	shape-furniture-04	wardrobe	furniture	project-owned
+sc-0049	out_of_library	shape-furniture-05	lectern	furniture	project-owned
+sc-0050	out_of_library	shape-furniture-05	draftingdesk	furniture	project-owned
+sc-0051	out_of_library	shape-furniture-06	hatstand	furniture	project-owned
+sc-0052	out_of_library	shape-furniture-06	chest	furniture	project-owned
+sc-0053	out_of_library	shape-furniture-07	easel	furniture	project-owned
+sc-0054	out_of_library	shape-furniture-07	worktable	furniture	project-owned
+sc-0055	out_of_library	shape-furniture-08	stool	furniture	project-owned
+sc-0056	out_of_library	shape-furniture-08	settee	furniture	project-owned
+sc-0057	out_of_library	shape-furniture-09	trunk	furniture	project-owned
+sc-0058	out_of_library	shape-furniture-09	shelf	furniture	project-owned
+sc-0059	out_of_library	shape-furniture-10	cabinet	furniture	project-owned
+sc-0060	out_of_library	shape-furniture-10	counter	furniture	project-owned
+sc-0061	out_of_library	shape-tools-01	anvil	tools	project-owned
+sc-0062	out_of_library	shape-tools-01	bellows	tools	project-owned
+sc-0063	out_of_library	shape-tools-02	chisel	tools	project-owned
+sc-0064	out_of_library	shape-tools-02	mallet	tools	project-owned
+sc-0065	out_of_library	shape-tools-03	handsaw	tools	project-owned
+sc-0066	out_of_library	shape-tools-03	trowel	tools	project-owned
+sc-0067	out_of_library	shape-tools-04	pitchfork	tools	project-owned
+sc-0068	out_of_library	shape-tools-04	scythe	tools	project-owned
+sc-0069	out_of_library	shape-tools-05	pulley	tools	project-owned
+sc-0070	out_of_library	shape-tools-05	wheelbarrow	tools	project-owned
+sc-0071	out_of_library	shape-tools-06	plumbbob	tools	project-owned
+sc-0072	out_of_library	shape-tools-06	caliper	tools	project-owned
+sc-0073	out_of_library	shape-tools-07	vise	tools	project-owned
+sc-0074	out_of_library	shape-tools-07	plane	tools	project-owned
+sc-0075	out_of_library	shape-tools-08	auger	tools	project-owned
+sc-0076	out_of_library	shape-tools-08	crowbar	tools	project-owned
+sc-0077	out_of_library	shape-tools-09	spade	tools	project-owned
+sc-0078	out_of_library	shape-tools-09	rake	tools	project-owned
+sc-0079	out_of_library	shape-tools-10	pickaxe	tools	project-owned
+sc-0080	out_of_library	shape-tools-10	wrench	tools	project-owned
+sc-0081	out_of_library	shape-nature-01	oak	nature	project-owned
+sc-0082	out_of_library	shape-nature-01	birch	nature	project-owned
+sc-0083	out_of_library	shape-nature-02	maple	nature	project-owned
+sc-0084	out_of_library	shape-nature-02	cypress	nature	project-owned
+sc-0085	out_of_library	shape-nature-03	cactus	nature	project-owned
+sc-0086	out_of_library	shape-nature-03	fern	nature	project-owned
+sc-0087	out_of_library	shape-nature-04	sunflower	nature	project-owned
+sc-0088	out_of_library	shape-nature-04	tulip	nature	project-owned
+sc-0089	out_of_library	shape-nature-05	acorn	nature	project-owned
+sc-0090	out_of_library	shape-nature-05	pinecone	nature	project-owned
+sc-0091	out_of_library	shape-nature-06	mushroom	nature	project-owned
+sc-0092	out_of_library	shape-nature-06	reed	nature	project-owned
+sc-0093	out_of_library	shape-nature-07	boulder	nature	project-owned
+sc-0094	out_of_library	shape-nature-07	waterfall	nature	project-owned
+sc-0095	out_of_library	shape-nature-08	geyser	nature	project-owned
+sc-0096	out_of_library	shape-nature-08	glacier	nature	project-owned
+sc-0097	out_of_library	shape-nature-09	dune	nature	project-owned
+sc-0098	out_of_library	shape-nature-09	cliff	nature	project-owned
+sc-0099	out_of_library	shape-nature-10	volcano	nature	project-owned
+sc-0100	out_of_library	shape-nature-10	meadow	nature	project-owned
+sc-0101	out_of_library	shape-instruments-01	accordion	instruments	project-owned
+sc-0102	out_of_library	shape-instruments-01	banjo	instruments	project-owned
+sc-0103	out_of_library	shape-instruments-02	cello	instruments	project-owned
+sc-0104	out_of_library	shape-instruments-02	clarinet	instruments	project-owned
+sc-0105	out_of_library	shape-instruments-03	cymbal	instruments	project-owned
+sc-0106	out_of_library	shape-instruments-03	fiddle	instruments	project-owned
+sc-0107	out_of_library	shape-instruments-04	flute	instruments	project-owned
+sc-0108	out_of_library	shape-instruments-04	gong	instruments	project-owned
+sc-0109	out_of_library	shape-instruments-05	harp	instruments	project-owned
+sc-0110	out_of_library	shape-instruments-05	lute	instruments	project-owned
+sc-0111	out_of_library	shape-instruments-06	mandolin	instruments	project-owned
+sc-0112	out_of_library	shape-instruments-06	oboe	instruments	project-owned
+sc-0113	out_of_library	shape-instruments-07	ocarina	instruments	project-owned
+sc-0114	out_of_library	shape-instruments-07	organ	instruments	project-owned
+sc-0115	out_of_library	shape-instruments-08	snaredrum	instruments	project-owned
+sc-0116	out_of_library	shape-instruments-08	tambourine	instruments	project-owned
+sc-0117	out_of_library	shape-instruments-09	trombone	instruments	project-owned
+sc-0118	out_of_library	shape-instruments-09	trumpet	instruments	project-owned
+sc-0119	out_of_library	shape-instruments-10	tuba	instruments	project-owned
+sc-0120	out_of_library	shape-instruments-10	xylophone	instruments	project-owned
+sc-0121	out_of_library	shape-kitchenware-01	teapot	kitchenware	project-owned
+sc-0122	out_of_library	shape-kitchenware-01	pitcher	kitchenware	project-owned
+sc-0123	out_of_library	shape-kitchenware-02	colander	kitchenware	project-owned
+sc-0124	out_of_library	shape-kitchenware-02	skillet	kitchenware	project-owned
+sc-0125	out_of_library	shape-kitchenware-03	ladle	kitchenware	project-owned
+sc-0126	out_of_library	shape-kitchenware-03	rollingpin	kitchenware	project-owned
+sc-0127	out_of_library	shape-kitchenware-04	mortar	kitchenware	project-owned
+sc-0128	out_of_library	shape-kitchenware-04	pestle	kitchenware	project-owned
+sc-0129	out_of_library	shape-kitchenware-05	cauldron	kitchenware	project-owned
+sc-0130	out_of_library	shape-kitchenware-05	grater	kitchenware	project-owned
+sc-0131	out_of_library	shape-kitchenware-06	whisk	kitchenware	project-owned
+sc-0132	out_of_library	shape-kitchenware-06	funnel	kitchenware	project-owned
+sc-0133	out_of_library	shape-kitchenware-07	carafe	kitchenware	project-owned
+sc-0134	out_of_library	shape-kitchenware-07	goblet	kitchenware	project-owned
+sc-0135	out_of_library	shape-kitchenware-08	saucer	kitchenware	project-owned
+sc-0136	out_of_library	shape-kitchenware-08	tureen	kitchenware	project-owned
+sc-0137	out_of_library	shape-kitchenware-09	toaster	kitchenware	project-owned
+sc-0138	out_of_library	shape-kitchenware-09	grinder	kitchenware	project-owned
+sc-0139	out_of_library	shape-kitchenware-10	breadbox	kitchenware	project-owned
+sc-0140	out_of_library	shape-kitchenware-10	cleaver	kitchenware	project-owned
+sc-0141	out_of_library	shape-apparel-01	umbrella	apparel	project-owned
+sc-0142	out_of_library	shape-apparel-01	raincoat	apparel	project-owned
+sc-0143	out_of_library	shape-apparel-02	apron	apparel	project-owned
+sc-0144	out_of_library	shape-apparel-02	satchel	apparel	project-owned
+sc-0145	out_of_library	shape-apparel-03	knapsack	apparel	project-owned
+sc-0146	out_of_library	shape-apparel-03	strawhat	apparel	project-owned
+sc-0147	out_of_library	shape-apparel-04	beret	apparel	project-owned
+sc-0148	out_of_library	shape-apparel-04	bonnet	apparel	project-owned
+sc-0149	out_of_library	shape-apparel-05	mitten	apparel	project-owned
+sc-0150	out_of_library	shape-apparel-05	scarf	apparel	project-owned
+sc-0151	out_of_library	shape-apparel-06	cloak	apparel	project-owned
+sc-0152	out_of_library	shape-apparel-06	buckle	apparel	project-owned
+sc-0153	out_of_library	shape-apparel-07	boot	apparel	project-owned
+sc-0154	out_of_library	shape-apparel-07	clog	apparel	project-owned
+sc-0155	out_of_library	shape-apparel-08	sandal	apparel	project-owned
+sc-0156	out_of_library	shape-apparel-08	goggles	apparel	project-owned
+sc-0157	out_of_library	shape-apparel-09	spectacles	apparel	project-owned
+sc-0158	out_of_library	shape-apparel-09	parasol	apparel	project-owned
+sc-0159	out_of_library	shape-apparel-10	cape	apparel	project-owned
+sc-0160	out_of_library	shape-apparel-10	vest	apparel	project-owned
+sc-0161	out_of_library	shape-vehicles-01	locomotive	vehicles	project-owned
+sc-0162	out_of_library	shape-vehicles-01	caboose	vehicles	project-owned
+sc-0163	out_of_library	shape-vehicles-02	streetcar	vehicles	project-owned
+sc-0164	out_of_library	shape-vehicles-02	stagecoach	vehicles	project-owned
+sc-0165	out_of_library	shape-vehicles-03	wagon	vehicles	project-owned
+sc-0166	out_of_library	shape-vehicles-03	sled	vehicles	project-owned
+sc-0167	out_of_library	shape-vehicles-04	toboggan	vehicles	project-owned
+sc-0168	out_of_library	shape-vehicles-04	bicycle	vehicles	project-owned
+sc-0169	out_of_library	shape-vehicles-05	tricycle	vehicles	project-owned
+sc-0170	out_of_library	shape-vehicles-05	tractor	vehicles	project-owned
+sc-0171	out_of_library	shape-vehicles-06	biplane	vehicles	project-owned
+sc-0172	out_of_library	shape-vehicles-06	airship	vehicles	project-owned
+sc-0173	out_of_library	shape-vehicles-07	glider	vehicles	project-owned
+sc-0174	out_of_library	shape-vehicles-07	balloon	vehicles	project-owned
+sc-0175	out_of_library	shape-vehicles-08	gondola	vehicles	project-owned
+sc-0176	out_of_library	shape-vehicles-08	rickshaw	vehicles	project-owned
+sc-0177	out_of_library	shape-vehicles-09	handcart	vehicles	project-owned
+sc-0178	out_of_library	shape-vehicles-09	flatbed	vehicles	project-owned
+sc-0179	out_of_library	shape-vehicles-10	steamroller	vehicles	project-owned
+sc-0180	out_of_library	shape-vehicles-10	fireengine	vehicles	project-owned
+sc-0181	out_of_library	shape-animals-01	badger	animals	project-owned
+sc-0182	out_of_library	shape-animals-01	beaver	animals	project-owned
+sc-0183	out_of_library	shape-animals-02	camel	animals	project-owned
+sc-0184	out_of_library	shape-animals-02	crab	animals	project-owned
+sc-0185	out_of_library	shape-animals-03	deer	animals	project-owned
+sc-0186	out_of_library	shape-animals-03	dolphin	animals	project-owned
+sc-0187	out_of_library	shape-animals-04	duck	animals	project-owned
+sc-0188	out_of_library	shape-animals-04	elephant	animals	project-owned
+sc-0189	out_of_library	shape-animals-05	frog	animals	project-owned
+sc-0190	out_of_library	shape-animals-05	giraffe	animals	project-owned
+sc-0191	out_of_library	shape-animals-06	goat	animals	project-owned
+sc-0192	out_of_library	shape-animals-06	hedgehog	animals	project-owned
+sc-0193	out_of_library	shape-animals-07	heron	animals	project-owned
+sc-0194	out_of_library	shape-animals-07	horse	animals	project-owned
+sc-0195	out_of_library	shape-animals-08	octopus	animals	project-owned
+sc-0196	out_of_library	shape-animals-08	otter	animals	project-owned
+sc-0197	out_of_library	shape-animals-09	owl	animals	project-owned
+sc-0198	out_of_library	shape-animals-09	penguin	animals	project-owned
+sc-0199	out_of_library	shape-animals-10	rabbit	animals	project-owned
+sc-0200	out_of_library	shape-animals-10	seal	animals	project-owned
+sc-0201	recent_wikidata_cc0	shape-recent-01	delivery quadcopter	robotics	Q484000
+sc-0202	recent_wikidata_cc0	shape-recent-01	electric kick scooter	mobility	Q193709
+sc-0203	recent_wikidata_cc0	shape-recent-02	solar panel	energy	Q217413
+sc-0204	recent_wikidata_cc0	shape-recent-02	3d printer	fabrication	Q229367
+sc-0205	recent_wikidata_cc0	shape-recent-03	smartwatch	wearable	Q79782
+sc-0206	recent_wikidata_cc0	shape-recent-03	e-reader	computing	Q6501349
+sc-0207	recent_wikidata_cc0	shape-recent-04	wind turbine	energy	Q124794
+sc-0208	recent_wikidata_cc0	shape-recent-04	robot vacuum	robotics	Q2849206
+sc-0209	recent_wikidata_cc0	shape-recent-05	induction cooktop	appliance	Q189259
+sc-0210	recent_wikidata_cc0	shape-recent-05	wireless earbuds	audio	Q8027907
+sc-0211	recent_wikidata_cc0	shape-recent-06	electric bicycle	mobility	Q134556
+sc-0212	recent_wikidata_cc0	shape-recent-06	action camera	imaging	Q181623
+sc-0213	recent_wikidata_cc0	shape-recent-07	smart speaker	audio	Q28406436
+sc-0214	recent_wikidata_cc0	shape-recent-07	parcel locker	logistics	Q1059985
+sc-0215	recent_wikidata_cc0	shape-recent-08	qr code sign	signage	Q12203
+sc-0216	recent_wikidata_cc0	shape-recent-08	folding smartphone	computing	Q61795645
+sc-0217	recent_wikidata_cc0	shape-recent-09	ev charging post	energy	Q2140665
+sc-0218	recent_wikidata_cc0	shape-recent-09	lidar sensor tower	sensing	Q504027
+sc-0219	recent_wikidata_cc0	shape-recent-10	mesh wifi router	networking	Q5318
+sc-0220	recent_wikidata_cc0	shape-recent-10	portable power bank	energy	Q18393821
+sc-0221	recent_wikidata_cc0	shape-recent-11	air fryer	appliance	Q17003681
+sc-0222	recent_wikidata_cc0	shape-recent-11	vertical farm rack	agriculture	Q1155487
+sc-0223	recent_wikidata_cc0	shape-recent-12	autonomous shuttle	mobility	Q741490
+sc-0224	recent_wikidata_cc0	shape-recent-12	vr headset	wearable	Q18562356
+sc-0225	recent_wikidata_cc0	shape-recent-13	usb-c hub	computing	Q18149218
+sc-0226	recent_wikidata_cc0	shape-recent-13	smart thermostat	appliance	Q17104215
+sc-0227	recent_wikidata_cc0	shape-recent-14	handheld gimbal	imaging	Q29997496
+sc-0228	recent_wikidata_cc0	shape-recent-14	bike share dock	mobility	Q1358919
+sc-0229	recent_wikidata_cc0	shape-recent-15	thermal imaging camera	imaging	Q2085684
+sc-0230	recent_wikidata_cc0	shape-recent-15	laser engraver	fabrication	Q1756585
+sc-0231	recent_wikidata_cc0	shape-recent-16	solar street lamp	energy	Q7556757
+sc-0232	recent_wikidata_cc0	shape-recent-16	digital price tag	signage	Q1326939
+sc-0233	recent_wikidata_cc0	shape-recent-17	smart doorbell	sensing	Q60769262
+sc-0234	recent_wikidata_cc0	shape-recent-17	drone landing pad	robotics	Q110997852
+sc-0235	recent_wikidata_cc0	shape-recent-18	hydrogen bus	mobility	Q1434625
+sc-0236	recent_wikidata_cc0	shape-recent-18	fitness ring	wearable	Q65088823
+sc-0237	recent_wikidata_cc0	shape-recent-19	contactless fare gate	logistics	Q1514541
+sc-0238	recent_wikidata_cc0	shape-recent-19	portable ssd drive	computing	Q4873
+sc-0239	recent_wikidata_cc0	shape-recent-20	electric ferry	mobility	Q24905994
+sc-0240	recent_wikidata_cc0	shape-recent-20	microgrid battery cabinet	energy	Q5608785

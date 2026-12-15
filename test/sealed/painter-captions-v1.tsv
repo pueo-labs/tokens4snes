@@ -1,0 +1,1041 @@
+id	stratum	family	kit_hint	caption
+pc-0001	seen_combo	cap-seen-001	coast	one lighthouse beside the pier at daybreak
+pc-0002	seen_combo	cap-seen-001	coast	quiet coast scene with two ferry docked by a pier at daybreak
+pc-0003	seen_combo	cap-seen-002	coast	view of three sailboat passing under the lighthouse at daybreak
+pc-0004	seen_combo	cap-seen-002	coast	one boat near the pine at daybreak
+pc-0005	seen_combo	cap-seen-003	coast	quiet coast scene with two lighthouse under a bright a moon at daybreak
+pc-0006	seen_combo	cap-seen-003	coast	view of three ferry under a low the sun at daybreak
+pc-0007	seen_combo	cap-seen-004	coast	one pine overlooking the pier at daybreak
+pc-0008	seen_combo	cap-seen-004	coast	quiet coast scene with two sailboat drifting beneath a moon at daybreak
+pc-0009	seen_combo	cap-seen-005	coast	view of three boat crossing near the lighthouse at daybreak
+pc-0010	seen_combo	cap-seen-005	coast	one ferry gliding past the pine at daybreak
+pc-0011	seen_combo	cap-seen-006	coast	quiet coast scene with two lighthouse beside a pier at midday
+pc-0012	seen_combo	cap-seen-006	coast	view of three ferry docked by the pier at midday
+pc-0013	seen_combo	cap-seen-007	coast	one sailboat passing under the lighthouse at midday
+pc-0014	seen_combo	cap-seen-007	coast	quiet coast scene with two boat near a pine at midday
+pc-0015	seen_combo	cap-seen-008	coast	view of three lighthouse under a bright the moon at midday
+pc-0016	seen_combo	cap-seen-008	coast	one ferry under a low the sun at midday
+pc-0017	seen_combo	cap-seen-009	coast	quiet coast scene with two pine overlooking a pier at midday
+pc-0018	seen_combo	cap-seen-009	coast	view of three sailboat drifting beneath the moon at midday
+pc-0019	seen_combo	cap-seen-010	coast	one boat crossing near the lighthouse at midday
+pc-0020	seen_combo	cap-seen-010	coast	quiet coast scene with two ferry gliding past a pine at midday
+pc-0021	seen_combo	cap-seen-011	coast	view of three lighthouse beside the pier at twilight
+pc-0022	seen_combo	cap-seen-011	coast	one ferry docked by the pier at twilight
+pc-0023	seen_combo	cap-seen-012	coast	quiet coast scene with two sailboat passing under a lighthouse at twilight
+pc-0024	seen_combo	cap-seen-012	coast	view of three boat near the pine at twilight
+pc-0025	seen_combo	cap-seen-013	coast	one lighthouse under a bright the moon at twilight
+pc-0026	seen_combo	cap-seen-013	coast	quiet coast scene with two ferry under a low a sun at twilight
+pc-0027	seen_combo	cap-seen-014	coast	view of three pine overlooking the pier at twilight
+pc-0028	seen_combo	cap-seen-014	coast	one sailboat drifting beneath the moon at twilight
+pc-0029	seen_combo	cap-seen-015	coast	quiet coast scene with two boat crossing near a lighthouse at twilight
+pc-0030	seen_combo	cap-seen-015	coast	view of three ferry gliding past the pine at twilight
+pc-0031	seen_combo	cap-seen-016	coast	one lighthouse beside the pier at midnight
+pc-0032	seen_combo	cap-seen-016	coast	quiet coast scene with two ferry docked by a pier at midnight
+pc-0033	seen_combo	cap-seen-017	coast	view of three sailboat passing under the lighthouse at midnight
+pc-0034	seen_combo	cap-seen-017	coast	one boat near the pine at midnight
+pc-0035	seen_combo	cap-seen-018	coast	quiet coast scene with two lighthouse under a bright a moon at midnight
+pc-0036	seen_combo	cap-seen-018	coast	view of three ferry under a low the sun at midnight
+pc-0037	seen_combo	cap-seen-019	coast	one pine overlooking the pier at midnight
+pc-0038	seen_combo	cap-seen-019	coast	quiet coast scene with two sailboat drifting beneath a moon at midnight
+pc-0039	seen_combo	cap-seen-020	coast	view of three boat crossing near the lighthouse at midnight
+pc-0040	seen_combo	cap-seen-020	coast	one ferry gliding past the pine at midnight
+pc-0041	seen_combo	cap-seen-021	coast	quiet coast scene with two lighthouse beside a pier in morning mist
+pc-0042	seen_combo	cap-seen-021	coast	view of three ferry docked by the pier in morning mist
+pc-0043	seen_combo	cap-seen-022	coast	one sailboat passing under the lighthouse in morning mist
+pc-0044	seen_combo	cap-seen-022	coast	quiet coast scene with two boat near a pine in morning mist
+pc-0045	seen_combo	cap-seen-023	coast	view of three lighthouse under a bright the moon in morning mist
+pc-0046	seen_combo	cap-seen-023	coast	one ferry under a low the sun in morning mist
+pc-0047	seen_combo	cap-seen-024	coast	quiet coast scene with two pine overlooking a pier in morning mist
+pc-0048	seen_combo	cap-seen-024	coast	view of three sailboat drifting beneath the moon in morning mist
+pc-0049	seen_combo	cap-seen-025	coast	one boat crossing near the lighthouse in morning mist
+pc-0050	seen_combo	cap-seen-025	coast	quiet coast scene with two ferry gliding past a pine in morning mist
+pc-0051	seen_combo	cap-seen-026	coast	view of three lighthouse beside the pier after dusk
+pc-0052	seen_combo	cap-seen-026	coast	one ferry docked by the pier after dusk
+pc-0053	seen_combo	cap-seen-027	coast	quiet coast scene with two sailboat passing under a lighthouse after dusk
+pc-0054	seen_combo	cap-seen-027	coast	view of three boat near the pine after dusk
+pc-0055	seen_combo	cap-seen-028	coast	one lighthouse under a bright the moon after dusk
+pc-0056	seen_combo	cap-seen-028	coast	quiet coast scene with two ferry under a low a sun after dusk
+pc-0057	seen_combo	cap-seen-029	coast	view of three pine overlooking the pier after dusk
+pc-0058	seen_combo	cap-seen-029	coast	one sailboat drifting beneath the moon after dusk
+pc-0059	seen_combo	cap-seen-030	coast	quiet coast scene with two boat crossing near a lighthouse after dusk
+pc-0060	seen_combo	cap-seen-030	coast	view of three ferry gliding past the pine after dusk
+pc-0061	seen_combo	cap-seen-031	coast	one lighthouse beside the pier in crisp noon light
+pc-0062	seen_combo	cap-seen-031	coast	quiet coast scene with two ferry docked by a pier in crisp noon light
+pc-0063	seen_combo	cap-seen-032	coast	view of three sailboat passing under the lighthouse in crisp noon light
+pc-0064	seen_combo	cap-seen-032	coast	one boat near the pine in crisp noon light
+pc-0065	seen_combo	cap-seen-033	coast	quiet coast scene with two lighthouse under a bright a moon in crisp noon light
+pc-0066	seen_combo	cap-seen-033	coast	view of three ferry under a low the sun in crisp noon light
+pc-0067	seen_combo	cap-seen-034	coast	one pine overlooking the pier in crisp noon light
+pc-0068	seen_combo	cap-seen-034	coast	quiet coast scene with two sailboat drifting beneath a moon in crisp noon light
+pc-0069	seen_combo	cap-seen-035	coast	view of three boat crossing near the lighthouse in crisp noon light
+pc-0070	seen_combo	cap-seen-035	coast	one ferry gliding past the pine in crisp noon light
+pc-0071	seen_combo	cap-seen-036	coast	quiet coast scene with two lighthouse beside a pier before sunrise
+pc-0072	seen_combo	cap-seen-036	coast	view of three ferry docked by the pier before sunrise
+pc-0073	seen_combo	cap-seen-037	coast	one sailboat passing under the lighthouse before sunrise
+pc-0074	seen_combo	cap-seen-037	coast	quiet coast scene with two boat near a pine before sunrise
+pc-0075	seen_combo	cap-seen-038	coast	view of three lighthouse under a bright the moon before sunrise
+pc-0076	seen_combo	cap-seen-038	coast	one ferry under a low the sun before sunrise
+pc-0077	seen_combo	cap-seen-039	coast	quiet coast scene with two pine overlooking a pier before sunrise
+pc-0078	seen_combo	cap-seen-039	coast	view of three sailboat drifting beneath the moon before sunrise
+pc-0079	seen_combo	cap-seen-040	coast	one boat crossing near the lighthouse before sunrise
+pc-0080	seen_combo	cap-seen-040	coast	quiet coast scene with two ferry gliding past a pine before sunrise
+pc-0081	seen_combo	cap-seen-041	coast	view of three lighthouse beside the pier at golden hour
+pc-0082	seen_combo	cap-seen-041	coast	one ferry docked by the pier at golden hour
+pc-0083	seen_combo	cap-seen-042	coast	quiet coast scene with two sailboat passing under a lighthouse at golden hour
+pc-0084	seen_combo	cap-seen-042	coast	view of three boat near the pine at golden hour
+pc-0085	seen_combo	cap-seen-043	coast	one lighthouse under a bright the moon at golden hour
+pc-0086	seen_combo	cap-seen-043	coast	quiet coast scene with two ferry under a low a sun at golden hour
+pc-0087	seen_combo	cap-seen-044	coast	view of three pine overlooking the pier at golden hour
+pc-0088	seen_combo	cap-seen-044	coast	one sailboat drifting beneath the moon at golden hour
+pc-0089	seen_combo	cap-seen-045	coast	quiet coast scene with two boat crossing near a lighthouse at golden hour
+pc-0090	seen_combo	cap-seen-045	coast	view of three ferry gliding past the pine at golden hour
+pc-0091	seen_combo	cap-seen-101	pond	two turtle resting on the log at midday
+pc-0092	seen_combo	cap-seen-101	pond	quiet pond scene with three bird perched on a log at midday
+pc-0093	seen_combo	cap-seen-102	pond	view of one fox waiting under the willow at midday
+pc-0094	seen_combo	cap-seen-102	pond	two turtle swimming under the willow at midday
+pc-0095	seen_combo	cap-seen-103	pond	quiet pond scene with three bird sheltering beneath a willow at midday
+pc-0096	seen_combo	cap-seen-103	pond	view of one log floating under the willow at midday
+pc-0097	seen_combo	cap-seen-104	pond	two fox sniffing beside the log at midday
+pc-0098	seen_combo	cap-seen-104	pond	quiet pond scene with three turtle basking under a sun at midday
+pc-0099	seen_combo	cap-seen-105	pond	view of one bird circling beneath the sun at midday
+pc-0100	seen_combo	cap-seen-105	pond	two fox watching the bird at midday
+pc-0101	seen_combo	cap-seen-106	pond	quiet pond scene with three turtle resting on a log at twilight
+pc-0102	seen_combo	cap-seen-106	pond	view of one bird perched on the log at twilight
+pc-0103	seen_combo	cap-seen-107	pond	two fox waiting under the willow at twilight
+pc-0104	seen_combo	cap-seen-107	pond	quiet pond scene with three turtle swimming under a willow at twilight
+pc-0105	seen_combo	cap-seen-108	pond	view of one bird sheltering beneath the willow at twilight
+pc-0106	seen_combo	cap-seen-108	pond	two log floating under the willow at twilight
+pc-0107	seen_combo	cap-seen-109	pond	quiet pond scene with three fox sniffing beside a log at twilight
+pc-0108	seen_combo	cap-seen-109	pond	view of one turtle basking under the sun at twilight
+pc-0109	seen_combo	cap-seen-110	pond	two bird circling beneath the sun at twilight
+pc-0110	seen_combo	cap-seen-110	pond	quiet pond scene with three fox watching a bird at twilight
+pc-0111	seen_combo	cap-seen-111	pond	view of one turtle resting on the log at midnight
+pc-0112	seen_combo	cap-seen-111	pond	two bird perched on the log at midnight
+pc-0113	seen_combo	cap-seen-112	pond	quiet pond scene with three fox waiting under a willow at midnight
+pc-0114	seen_combo	cap-seen-112	pond	view of one turtle swimming under the willow at midnight
+pc-0115	seen_combo	cap-seen-113	pond	two bird sheltering beneath the willow at midnight
+pc-0116	seen_combo	cap-seen-113	pond	quiet pond scene with three log floating under a willow at midnight
+pc-0117	seen_combo	cap-seen-114	pond	view of one fox sniffing beside the log at midnight
+pc-0118	seen_combo	cap-seen-114	pond	two turtle basking under the sun at midnight
+pc-0119	seen_combo	cap-seen-115	pond	quiet pond scene with three bird circling beneath a sun at midnight
+pc-0120	seen_combo	cap-seen-115	pond	view of one fox watching the bird at midnight
+pc-0121	seen_combo	cap-seen-116	pond	two turtle resting on the log in morning mist
+pc-0122	seen_combo	cap-seen-116	pond	quiet pond scene with three bird perched on a log in morning mist
+pc-0123	seen_combo	cap-seen-117	pond	view of one fox waiting under the willow in morning mist
+pc-0124	seen_combo	cap-seen-117	pond	two turtle swimming under the willow in morning mist
+pc-0125	seen_combo	cap-seen-118	pond	quiet pond scene with three bird sheltering beneath a willow in morning mist
+pc-0126	seen_combo	cap-seen-118	pond	view of one log floating under the willow in morning mist
+pc-0127	seen_combo	cap-seen-119	pond	two fox sniffing beside the log in morning mist
+pc-0128	seen_combo	cap-seen-119	pond	quiet pond scene with three turtle basking under a sun in morning mist
+pc-0129	seen_combo	cap-seen-120	pond	view of one bird circling beneath the sun in morning mist
+pc-0130	seen_combo	cap-seen-120	pond	two fox watching the bird in morning mist
+pc-0131	seen_combo	cap-seen-121	pond	quiet pond scene with three turtle resting on a log after dusk
+pc-0132	seen_combo	cap-seen-121	pond	view of one bird perched on the log after dusk
+pc-0133	seen_combo	cap-seen-122	pond	two fox waiting under the willow after dusk
+pc-0134	seen_combo	cap-seen-122	pond	quiet pond scene with three turtle swimming under a willow after dusk
+pc-0135	seen_combo	cap-seen-123	pond	view of one bird sheltering beneath the willow after dusk
+pc-0136	seen_combo	cap-seen-123	pond	two log floating under the willow after dusk
+pc-0137	seen_combo	cap-seen-124	pond	quiet pond scene with three fox sniffing beside a log after dusk
+pc-0138	seen_combo	cap-seen-124	pond	view of one turtle basking under the sun after dusk
+pc-0139	seen_combo	cap-seen-125	pond	two bird circling beneath the sun after dusk
+pc-0140	seen_combo	cap-seen-125	pond	quiet pond scene with three fox watching a bird after dusk
+pc-0141	seen_combo	cap-seen-126	pond	view of one turtle resting on the log in crisp noon light
+pc-0142	seen_combo	cap-seen-126	pond	two bird perched on the log in crisp noon light
+pc-0143	seen_combo	cap-seen-127	pond	quiet pond scene with three fox waiting under a willow in crisp noon light
+pc-0144	seen_combo	cap-seen-127	pond	view of one turtle swimming under the willow in crisp noon light
+pc-0145	seen_combo	cap-seen-128	pond	two bird sheltering beneath the willow in crisp noon light
+pc-0146	seen_combo	cap-seen-128	pond	quiet pond scene with three log floating under a willow in crisp noon light
+pc-0147	seen_combo	cap-seen-129	pond	view of one fox sniffing beside the log in crisp noon light
+pc-0148	seen_combo	cap-seen-129	pond	two turtle basking under the sun in crisp noon light
+pc-0149	seen_combo	cap-seen-130	pond	quiet pond scene with three bird circling beneath a sun in crisp noon light
+pc-0150	seen_combo	cap-seen-130	pond	view of one fox watching the bird in crisp noon light
+pc-0151	seen_combo	cap-seen-131	pond	two turtle resting on the log before sunrise
+pc-0152	seen_combo	cap-seen-131	pond	quiet pond scene with three bird perched on a log before sunrise
+pc-0153	seen_combo	cap-seen-132	pond	view of one fox waiting under the willow before sunrise
+pc-0154	seen_combo	cap-seen-132	pond	two turtle swimming under the willow before sunrise
+pc-0155	seen_combo	cap-seen-133	pond	quiet pond scene with three bird sheltering beneath a willow before sunrise
+pc-0156	seen_combo	cap-seen-133	pond	view of one log floating under the willow before sunrise
+pc-0157	seen_combo	cap-seen-134	pond	two fox sniffing beside the log before sunrise
+pc-0158	seen_combo	cap-seen-134	pond	quiet pond scene with three turtle basking under a sun before sunrise
+pc-0159	seen_combo	cap-seen-135	pond	view of one bird circling beneath the sun before sunrise
+pc-0160	seen_combo	cap-seen-135	pond	two fox watching the bird before sunrise
+pc-0161	seen_combo	cap-seen-136	pond	quiet pond scene with three turtle resting on a log at golden hour
+pc-0162	seen_combo	cap-seen-136	pond	view of one bird perched on the log at golden hour
+pc-0163	seen_combo	cap-seen-137	pond	two fox waiting under the willow at golden hour
+pc-0164	seen_combo	cap-seen-137	pond	quiet pond scene with three turtle swimming under a willow at golden hour
+pc-0165	seen_combo	cap-seen-138	pond	view of one bird sheltering beneath the willow at golden hour
+pc-0166	seen_combo	cap-seen-138	pond	two log floating under the willow at golden hour
+pc-0167	seen_combo	cap-seen-139	pond	quiet pond scene with three fox sniffing beside a log at golden hour
+pc-0168	seen_combo	cap-seen-139	pond	view of one turtle basking under the sun at golden hour
+pc-0169	seen_combo	cap-seen-140	pond	two bird circling beneath the sun at golden hour
+pc-0170	seen_combo	cap-seen-140	pond	quiet pond scene with three fox watching a bird at golden hour
+pc-0171	seen_combo	cap-seen-141	pond	view of one turtle resting on the log under dusk clouds
+pc-0172	seen_combo	cap-seen-141	pond	two bird perched on the log under dusk clouds
+pc-0173	seen_combo	cap-seen-142	pond	quiet pond scene with three fox waiting under a willow under dusk clouds
+pc-0174	seen_combo	cap-seen-142	pond	view of one turtle swimming under the willow under dusk clouds
+pc-0175	seen_combo	cap-seen-143	pond	two bird sheltering beneath the willow under dusk clouds
+pc-0176	seen_combo	cap-seen-143	pond	quiet pond scene with three log floating under a willow under dusk clouds
+pc-0177	seen_combo	cap-seen-144	pond	view of one fox sniffing beside the log under dusk clouds
+pc-0178	seen_combo	cap-seen-144	pond	two turtle basking under the sun under dusk clouds
+pc-0179	seen_combo	cap-seen-145	pond	quiet pond scene with three bird circling beneath a sun under dusk clouds
+pc-0180	seen_combo	cap-seen-145	pond	view of one fox watching the bird under dusk clouds
+pc-0181	seen_combo	cap-seen-201	room	three kettle sitting on the table at twilight
+pc-0182	seen_combo	cap-seen-201	room	quiet room scene with one lamp glowing on a table at twilight
+pc-0183	seen_combo	cap-seen-202	room	view of two bell resting on the table at twilight
+pc-0184	seen_combo	cap-seen-202	room	three lantern stored in the case at twilight
+pc-0185	seen_combo	cap-seen-203	room	quiet room scene with one key locked in a case at twilight
+pc-0186	seen_combo	cap-seen-203	room	view of two lamp shining in the window at twilight
+pc-0187	seen_combo	cap-seen-204	room	three lantern hanging in the window at twilight
+pc-0188	seen_combo	cap-seen-204	room	quiet room scene with one bell displayed in a case at twilight
+pc-0189	seen_combo	cap-seen-205	room	view of two kettle set beside the door at twilight
+pc-0190	seen_combo	cap-seen-205	room	three board mounted beside the door at twilight
+pc-0191	seen_combo	cap-seen-206	room	quiet room scene with one kettle sitting on a table at midnight
+pc-0192	seen_combo	cap-seen-206	room	view of two lamp glowing on the table at midnight
+pc-0193	seen_combo	cap-seen-207	room	three bell resting on the table at midnight
+pc-0194	seen_combo	cap-seen-207	room	quiet room scene with one lantern stored in a case at midnight
+pc-0195	seen_combo	cap-seen-208	room	view of two key locked in the case at midnight
+pc-0196	seen_combo	cap-seen-208	room	three lamp shining in the window at midnight
+pc-0197	seen_combo	cap-seen-209	room	quiet room scene with one lantern hanging in a window at midnight
+pc-0198	seen_combo	cap-seen-209	room	view of two bell displayed in the case at midnight
+pc-0199	seen_combo	cap-seen-210	room	three kettle set beside the door at midnight
+pc-0200	seen_combo	cap-seen-210	room	quiet room scene with one board mounted beside a door at midnight
+pc-0201	seen_combo	cap-seen-211	room	view of two kettle sitting on the table in morning mist
+pc-0202	seen_combo	cap-seen-211	room	three lamp glowing on the table in morning mist
+pc-0203	seen_combo	cap-seen-212	room	quiet room scene with one bell resting on a table in morning mist
+pc-0204	seen_combo	cap-seen-212	room	view of two lantern stored in the case in morning mist
+pc-0205	seen_combo	cap-seen-213	room	three key locked in the case in morning mist
+pc-0206	seen_combo	cap-seen-213	room	quiet room scene with one lamp shining in a window in morning mist
+pc-0207	seen_combo	cap-seen-214	room	view of two lantern hanging in the window in morning mist
+pc-0208	seen_combo	cap-seen-214	room	three bell displayed in the case in morning mist
+pc-0209	seen_combo	cap-seen-215	room	quiet room scene with one kettle set beside a door in morning mist
+pc-0210	seen_combo	cap-seen-215	room	view of two board mounted beside the door in morning mist
+pc-0211	seen_combo	cap-seen-216	room	three kettle sitting on the table after dusk
+pc-0212	seen_combo	cap-seen-216	room	quiet room scene with one lamp glowing on a table after dusk
+pc-0213	seen_combo	cap-seen-217	room	view of two bell resting on the table after dusk
+pc-0214	seen_combo	cap-seen-217	room	three lantern stored in the case after dusk
+pc-0215	seen_combo	cap-seen-218	room	quiet room scene with one key locked in a case after dusk
+pc-0216	seen_combo	cap-seen-218	room	view of two lamp shining in the window after dusk
+pc-0217	seen_combo	cap-seen-219	room	three lantern hanging in the window after dusk
+pc-0218	seen_combo	cap-seen-219	room	quiet room scene with one bell displayed in a case after dusk
+pc-0219	seen_combo	cap-seen-220	room	view of two kettle set beside the door after dusk
+pc-0220	seen_combo	cap-seen-220	room	three board mounted beside the door after dusk
+pc-0221	seen_combo	cap-seen-221	room	quiet room scene with one kettle sitting on a table in crisp noon light
+pc-0222	seen_combo	cap-seen-221	room	view of two lamp glowing on the table in crisp noon light
+pc-0223	seen_combo	cap-seen-222	room	three bell resting on the table in crisp noon light
+pc-0224	seen_combo	cap-seen-222	room	quiet room scene with one lantern stored in a case in crisp noon light
+pc-0225	seen_combo	cap-seen-223	room	view of two key locked in the case in crisp noon light
+pc-0226	seen_combo	cap-seen-223	room	three lamp shining in the window in crisp noon light
+pc-0227	seen_combo	cap-seen-224	room	quiet room scene with one lantern hanging in a window in crisp noon light
+pc-0228	seen_combo	cap-seen-224	room	view of two bell displayed in the case in crisp noon light
+pc-0229	seen_combo	cap-seen-225	room	three kettle set beside the door in crisp noon light
+pc-0230	seen_combo	cap-seen-225	room	quiet room scene with one board mounted beside a door in crisp noon light
+pc-0231	seen_combo	cap-seen-226	room	view of two kettle sitting on the table before sunrise
+pc-0232	seen_combo	cap-seen-226	room	three lamp glowing on the table before sunrise
+pc-0233	seen_combo	cap-seen-227	room	quiet room scene with one bell resting on a table before sunrise
+pc-0234	seen_combo	cap-seen-227	room	view of two lantern stored in the case before sunrise
+pc-0235	seen_combo	cap-seen-228	room	three key locked in the case before sunrise
+pc-0236	seen_combo	cap-seen-228	room	quiet room scene with one lamp shining in a window before sunrise
+pc-0237	seen_combo	cap-seen-229	room	view of two lantern hanging in the window before sunrise
+pc-0238	seen_combo	cap-seen-229	room	three bell displayed in the case before sunrise
+pc-0239	seen_combo	cap-seen-230	room	quiet room scene with one kettle set beside a door before sunrise
+pc-0240	seen_combo	cap-seen-230	room	view of two board mounted beside the door before sunrise
+pc-0241	seen_combo	cap-seen-231	room	three kettle sitting on the table at golden hour
+pc-0242	seen_combo	cap-seen-231	room	quiet room scene with one lamp glowing on a table at golden hour
+pc-0243	seen_combo	cap-seen-232	room	view of two bell resting on the table at golden hour
+pc-0244	seen_combo	cap-seen-232	room	three lantern stored in the case at golden hour
+pc-0245	seen_combo	cap-seen-233	room	quiet room scene with one key locked in a case at golden hour
+pc-0246	seen_combo	cap-seen-233	room	view of two lamp shining in the window at golden hour
+pc-0247	seen_combo	cap-seen-234	room	three lantern hanging in the window at golden hour
+pc-0248	seen_combo	cap-seen-234	room	quiet room scene with one bell displayed in a case at golden hour
+pc-0249	seen_combo	cap-seen-235	room	view of two kettle set beside the door at golden hour
+pc-0250	seen_combo	cap-seen-235	room	three board mounted beside the door at golden hour
+pc-0251	seen_combo	cap-seen-236	room	quiet room scene with one kettle sitting on a table under dusk clouds
+pc-0252	seen_combo	cap-seen-236	room	view of two lamp glowing on the table under dusk clouds
+pc-0253	seen_combo	cap-seen-237	room	three bell resting on the table under dusk clouds
+pc-0254	seen_combo	cap-seen-237	room	quiet room scene with one lantern stored in a case under dusk clouds
+pc-0255	seen_combo	cap-seen-238	room	view of two key locked in the case under dusk clouds
+pc-0256	seen_combo	cap-seen-238	room	three lamp shining in the window under dusk clouds
+pc-0257	seen_combo	cap-seen-239	room	quiet room scene with one lantern hanging in a window under dusk clouds
+pc-0258	seen_combo	cap-seen-239	room	view of two bell displayed in the case under dusk clouds
+pc-0259	seen_combo	cap-seen-240	room	three kettle set beside the door under dusk clouds
+pc-0260	seen_combo	cap-seen-240	room	quiet room scene with one board mounted beside a door under dusk clouds
+pc-0261	novel_combo	cap-ncombo-001	cross	two lighthouses behind a window in fog
+pc-0262	novel_combo	cap-ncombo-002	cross	three ferrys behind a pier in fog
+pc-0263	novel_combo	cap-ncombo-003	cross	four turtles behind a bird in fog
+pc-0264	novel_combo	cap-ncombo-004	cross	two foxs behind a sun in fog
+pc-0265	novel_combo	cap-ncombo-005	cross	three kettles behind a door in fog
+pc-0266	novel_combo	cap-ncombo-006	cross	four bells in front of a lamp in fog
+pc-0267	novel_combo	cap-ncombo-007	cross	two lanterns in front of a moon in fog
+pc-0268	novel_combo	cap-ncombo-008	cross	three sailboats in front of a log in fog
+pc-0269	novel_combo	cap-ncombo-009	cross	four willows in front of a key in fog
+pc-0270	novel_combo	cap-ncombo-010	cross	two tables in front of a boat in fog
+pc-0271	novel_combo	cap-ncombo-011	cross	three boards to the left of a window in fog
+pc-0272	novel_combo	cap-ncombo-012	cross	four cases to the left of a pier in fog
+pc-0273	novel_combo	cap-ncombo-013	cross	two pines to the left of a bird in fog
+pc-0274	novel_combo	cap-ncombo-014	cross	three lighthouses to the left of a window in rainfall
+pc-0275	novel_combo	cap-ncombo-015	cross	four ferrys to the left of a pier in rainfall
+pc-0276	novel_combo	cap-ncombo-016	cross	two turtles to the right of a bird in rainfall
+pc-0277	novel_combo	cap-ncombo-017	cross	three foxs to the right of a sun in rainfall
+pc-0278	novel_combo	cap-ncombo-018	cross	four kettles to the right of a door in rainfall
+pc-0279	novel_combo	cap-ncombo-019	cross	two bells to the right of a lamp in rainfall
+pc-0280	novel_combo	cap-ncombo-020	cross	three lanterns to the right of a moon in rainfall
+pc-0281	novel_combo	cap-ncombo-021	cross	four sailboats stacked beside a log in rainfall
+pc-0282	novel_combo	cap-ncombo-022	cross	two willows stacked beside a key in rainfall
+pc-0283	novel_combo	cap-ncombo-023	cross	three tables stacked beside a boat in rainfall
+pc-0284	novel_combo	cap-ncombo-024	cross	four boards stacked beside a window in rainfall
+pc-0285	novel_combo	cap-ncombo-025	cross	two cases stacked beside a pier in rainfall
+pc-0286	novel_combo	cap-ncombo-026	cross	three pines mirrored across from a bird in rainfall
+pc-0287	novel_combo	cap-ncombo-027	cross	four lighthouses mirrored across from a window at dawn
+pc-0288	novel_combo	cap-ncombo-028	cross	two ferrys mirrored across from a pier at dawn
+pc-0289	novel_combo	cap-ncombo-029	cross	three turtles mirrored across from a bird at dawn
+pc-0290	novel_combo	cap-ncombo-030	cross	four foxs mirrored across from a sun at dawn
+pc-0291	novel_combo	cap-ncombo-031	cross	two kettles framed next to a door at dawn
+pc-0292	novel_combo	cap-ncombo-032	cross	three bells framed next to a lamp at dawn
+pc-0293	novel_combo	cap-ncombo-033	cross	four lanterns framed next to a moon at dawn
+pc-0294	novel_combo	cap-ncombo-034	cross	two sailboats framed next to a log at dawn
+pc-0295	novel_combo	cap-ncombo-035	cross	three willows framed next to a key at dawn
+pc-0296	novel_combo	cap-ncombo-036	cross	four tables leaning against a boat at dawn
+pc-0297	novel_combo	cap-ncombo-037	cross	two boards leaning against a window at dawn
+pc-0298	novel_combo	cap-ncombo-038	cross	three cases leaning against a pier at dawn
+pc-0299	novel_combo	cap-ncombo-039	cross	four pines leaning against a bird at dawn
+pc-0300	novel_combo	cap-ncombo-040	cross	two lighthouses leaning against a window under frost
+pc-0301	novel_combo	cap-ncombo-041	cross	three ferrys circled around a pier under frost
+pc-0302	novel_combo	cap-ncombo-042	cross	four turtles circled around a bird under frost
+pc-0303	novel_combo	cap-ncombo-043	cross	two foxs circled around a sun under frost
+pc-0304	novel_combo	cap-ncombo-044	cross	three kettles circled around a door under frost
+pc-0305	novel_combo	cap-ncombo-045	cross	four bells circled around a lamp under frost
+pc-0306	novel_combo	cap-ncombo-046	cross	two lanterns aligned opposite a moon under frost
+pc-0307	novel_combo	cap-ncombo-047	cross	three sailboats aligned opposite a log under frost
+pc-0308	novel_combo	cap-ncombo-048	cross	four willows aligned opposite a key under frost
+pc-0309	novel_combo	cap-ncombo-049	cross	two tables aligned opposite a boat under frost
+pc-0310	novel_combo	cap-ncombo-050	cross	three boards aligned opposite a window under frost
+pc-0311	novel_combo	cap-ncombo-051	cross	four cases behind a pier under frost
+pc-0312	novel_combo	cap-ncombo-052	cross	two pines behind a bird under frost
+pc-0313	novel_combo	cap-ncombo-053	cross	three lighthouses behind a window at dusk
+pc-0314	novel_combo	cap-ncombo-054	cross	four ferrys behind a pier at dusk
+pc-0315	novel_combo	cap-ncombo-055	cross	two turtles behind a bird at dusk
+pc-0316	novel_combo	cap-ncombo-056	cross	three foxs in front of a sun at dusk
+pc-0317	novel_combo	cap-ncombo-057	cross	four kettles in front of a door at dusk
+pc-0318	novel_combo	cap-ncombo-058	cross	two bells in front of a lamp at dusk
+pc-0319	novel_combo	cap-ncombo-059	cross	three lanterns in front of a moon at dusk
+pc-0320	novel_combo	cap-ncombo-060	cross	four sailboats in front of a log at dusk
+pc-0321	novel_combo	cap-ncombo-061	cross	two willows to the left of a key at dusk
+pc-0322	novel_combo	cap-ncombo-062	cross	three tables to the left of a boat at dusk
+pc-0323	novel_combo	cap-ncombo-063	cross	four boards to the left of a window at dusk
+pc-0324	novel_combo	cap-ncombo-064	cross	two cases to the left of a pier at dusk
+pc-0325	novel_combo	cap-ncombo-065	cross	three pines to the left of a bird at dusk
+pc-0326	novel_combo	cap-ncombo-066	cross	four lighthouses to the right of a window in moonlight
+pc-0327	novel_combo	cap-ncombo-067	cross	two ferrys to the right of a pier in moonlight
+pc-0328	novel_combo	cap-ncombo-068	cross	three turtles to the right of a bird in moonlight
+pc-0329	novel_combo	cap-ncombo-069	cross	four foxs to the right of a sun in moonlight
+pc-0330	novel_combo	cap-ncombo-070	cross	two kettles to the right of a door in moonlight
+pc-0331	novel_combo	cap-ncombo-071	cross	three bells stacked beside a lamp in moonlight
+pc-0332	novel_combo	cap-ncombo-072	cross	four lanterns stacked beside a moon in moonlight
+pc-0333	novel_combo	cap-ncombo-073	cross	two sailboats stacked beside a log in moonlight
+pc-0334	novel_combo	cap-ncombo-074	cross	three willows stacked beside a key in moonlight
+pc-0335	novel_combo	cap-ncombo-075	cross	four tables stacked beside a boat in moonlight
+pc-0336	novel_combo	cap-ncombo-076	cross	two boards mirrored across from a window in moonlight
+pc-0337	novel_combo	cap-ncombo-077	cross	three cases mirrored across from a pier in moonlight
+pc-0338	novel_combo	cap-ncombo-078	cross	four pines mirrored across from a bird in moonlight
+pc-0339	novel_combo	cap-ncombo-079	cross	two lighthouses mirrored across from a window under high clouds
+pc-0340	novel_combo	cap-ncombo-080	cross	three ferrys mirrored across from a pier under high clouds
+pc-0341	novel_combo	cap-ncombo-081	cross	four turtles framed next to a bird under high clouds
+pc-0342	novel_combo	cap-ncombo-082	cross	two foxs framed next to a sun under high clouds
+pc-0343	novel_combo	cap-ncombo-083	cross	three kettles framed next to a door under high clouds
+pc-0344	novel_combo	cap-ncombo-084	cross	four bells framed next to a lamp under high clouds
+pc-0345	novel_combo	cap-ncombo-085	cross	two lanterns framed next to a moon under high clouds
+pc-0346	novel_combo	cap-ncombo-086	cross	three sailboats leaning against a log under high clouds
+pc-0347	novel_combo	cap-ncombo-087	cross	four willows leaning against a key under high clouds
+pc-0348	novel_combo	cap-ncombo-088	cross	two tables leaning against a boat under high clouds
+pc-0349	novel_combo	cap-ncombo-089	cross	three boards leaning against a window under high clouds
+pc-0350	novel_combo	cap-ncombo-090	cross	four cases leaning against a pier under high clouds
+pc-0351	novel_combo	cap-ncombo-091	cross	two pines circled around a bird under high clouds
+pc-0352	novel_combo	cap-ncombo-092	cross	three lighthouses circled around a window in clear air
+pc-0353	novel_combo	cap-ncombo-093	cross	four ferrys circled around a pier in clear air
+pc-0354	novel_combo	cap-ncombo-094	cross	two turtles circled around a bird in clear air
+pc-0355	novel_combo	cap-ncombo-095	cross	three foxs circled around a sun in clear air
+pc-0356	novel_combo	cap-ncombo-096	cross	four kettles aligned opposite a door in clear air
+pc-0357	novel_combo	cap-ncombo-097	cross	two bells aligned opposite a lamp in clear air
+pc-0358	novel_combo	cap-ncombo-098	cross	three lanterns aligned opposite a moon in clear air
+pc-0359	novel_combo	cap-ncombo-099	cross	four sailboats aligned opposite a log in clear air
+pc-0360	novel_combo	cap-ncombo-100	cross	two willows aligned opposite a key in clear air
+pc-0361	novel_combo	cap-ncombo-101	cross	three tables behind a boat in clear air
+pc-0362	novel_combo	cap-ncombo-102	cross	four boards behind a window in clear air
+pc-0363	novel_combo	cap-ncombo-103	cross	two cases behind a pier in clear air
+pc-0364	novel_combo	cap-ncombo-104	cross	three pines behind a bird in clear air
+pc-0365	novel_combo	cap-ncombo-105	cross	four lighthouses behind a window at sunset
+pc-0366	novel_combo	cap-ncombo-106	cross	two ferrys in front of a pier at sunset
+pc-0367	novel_combo	cap-ncombo-107	cross	three turtles in front of a bird at sunset
+pc-0368	novel_combo	cap-ncombo-108	cross	four foxs in front of a sun at sunset
+pc-0369	novel_combo	cap-ncombo-109	cross	two kettles in front of a door at sunset
+pc-0370	novel_combo	cap-ncombo-110	cross	three bells in front of a lamp at sunset
+pc-0371	novel_combo	cap-ncombo-111	cross	four lanterns to the left of a moon at sunset
+pc-0372	novel_combo	cap-ncombo-112	cross	two sailboats to the left of a log at sunset
+pc-0373	novel_combo	cap-ncombo-113	cross	three willows to the left of a key at sunset
+pc-0374	novel_combo	cap-ncombo-114	cross	four tables to the left of a boat at sunset
+pc-0375	novel_combo	cap-ncombo-115	cross	two boards to the left of a window at sunset
+pc-0376	novel_combo	cap-ncombo-116	cross	three cases to the right of a pier at sunset
+pc-0377	novel_combo	cap-ncombo-117	cross	four pines to the right of a bird at sunset
+pc-0378	novel_combo	cap-ncombo-118	cross	two lighthouses to the right of a window by starlight
+pc-0379	novel_combo	cap-ncombo-119	cross	three ferrys to the right of a pier by starlight
+pc-0380	novel_combo	cap-ncombo-120	cross	four turtles to the right of a bird by starlight
+pc-0381	novel_combo	cap-ncombo-121	cross	two foxs stacked beside a sun by starlight
+pc-0382	novel_combo	cap-ncombo-122	cross	three kettles stacked beside a door by starlight
+pc-0383	novel_combo	cap-ncombo-123	cross	four bells stacked beside a lamp by starlight
+pc-0384	novel_combo	cap-ncombo-124	cross	two lanterns stacked beside a moon by starlight
+pc-0385	novel_combo	cap-ncombo-125	cross	three sailboats stacked beside a log by starlight
+pc-0386	novel_combo	cap-ncombo-126	cross	four willows mirrored across from a key by starlight
+pc-0387	novel_combo	cap-ncombo-127	cross	two tables mirrored across from a boat by starlight
+pc-0388	novel_combo	cap-ncombo-128	cross	three boards mirrored across from a window by starlight
+pc-0389	novel_combo	cap-ncombo-129	cross	four cases mirrored across from a pier by starlight
+pc-0390	novel_combo	cap-ncombo-130	cross	two pines mirrored across from a bird by starlight
+pc-0391	novel_combo	cap-ncombo-131	cross	three lighthouses framed next to a window in fog
+pc-0392	novel_combo	cap-ncombo-132	cross	four ferrys framed next to a pier in fog
+pc-0393	novel_combo	cap-ncombo-133	cross	two turtles framed next to a bird in fog
+pc-0394	novel_combo	cap-ncombo-134	cross	three foxs framed next to a sun in fog
+pc-0395	novel_combo	cap-ncombo-135	cross	four kettles framed next to a door in fog
+pc-0396	novel_combo	cap-ncombo-136	cross	two bells leaning against a lamp in fog
+pc-0397	novel_combo	cap-ncombo-137	cross	three lanterns leaning against a moon in fog
+pc-0398	novel_combo	cap-ncombo-138	cross	four sailboats leaning against a log in fog
+pc-0399	novel_combo	cap-ncombo-139	cross	two willows leaning against a key in fog
+pc-0400	novel_combo	cap-ncombo-140	cross	three tables leaning against a boat in fog
+pc-0401	novel_combo	cap-ncombo-141	cross	four boards circled around a window in fog
+pc-0402	novel_combo	cap-ncombo-142	cross	two cases circled around a pier in fog
+pc-0403	novel_combo	cap-ncombo-143	cross	three pines circled around a bird in fog
+pc-0404	novel_combo	cap-ncombo-144	cross	four lighthouses circled around a window in rainfall
+pc-0405	novel_combo	cap-ncombo-145	cross	two ferrys circled around a pier in rainfall
+pc-0406	novel_combo	cap-ncombo-146	cross	three turtles aligned opposite a bird in rainfall
+pc-0407	novel_combo	cap-ncombo-147	cross	four foxs aligned opposite a sun in rainfall
+pc-0408	novel_combo	cap-ncombo-148	cross	two kettles aligned opposite a door in rainfall
+pc-0409	novel_combo	cap-ncombo-149	cross	three bells aligned opposite a lamp in rainfall
+pc-0410	novel_combo	cap-ncombo-150	cross	four lanterns aligned opposite a moon in rainfall
+pc-0411	novel_combo	cap-ncombo-151	cross	two sailboats behind a log in rainfall
+pc-0412	novel_combo	cap-ncombo-152	cross	three willows behind a key in rainfall
+pc-0413	novel_combo	cap-ncombo-153	cross	four tables behind a boat in rainfall
+pc-0414	novel_combo	cap-ncombo-154	cross	two boards behind a window in rainfall
+pc-0415	novel_combo	cap-ncombo-155	cross	three cases behind a pier in rainfall
+pc-0416	novel_combo	cap-ncombo-156	cross	four pines in front of a bird in rainfall
+pc-0417	novel_combo	cap-ncombo-157	cross	two lighthouses in front of a window at dawn
+pc-0418	novel_combo	cap-ncombo-158	cross	three ferrys in front of a pier at dawn
+pc-0419	novel_combo	cap-ncombo-159	cross	four turtles in front of a bird at dawn
+pc-0420	novel_combo	cap-ncombo-160	cross	two foxs in front of a sun at dawn
+pc-0421	novel_combo	cap-ncombo-161	cross	three kettles to the left of a door at dawn
+pc-0422	novel_combo	cap-ncombo-162	cross	four bells to the left of a lamp at dawn
+pc-0423	novel_combo	cap-ncombo-163	cross	two lanterns to the left of a moon at dawn
+pc-0424	novel_combo	cap-ncombo-164	cross	three sailboats to the left of a log at dawn
+pc-0425	novel_combo	cap-ncombo-165	cross	four willows to the left of a key at dawn
+pc-0426	novel_combo	cap-ncombo-166	cross	two tables to the right of a boat at dawn
+pc-0427	novel_combo	cap-ncombo-167	cross	three boards to the right of a window at dawn
+pc-0428	novel_combo	cap-ncombo-168	cross	four cases to the right of a pier at dawn
+pc-0429	novel_combo	cap-ncombo-169	cross	two pines to the right of a bird at dawn
+pc-0430	novel_combo	cap-ncombo-170	cross	three lighthouses to the right of a window under frost
+pc-0431	novel_combo	cap-ncombo-171	cross	four ferrys stacked beside a pier under frost
+pc-0432	novel_combo	cap-ncombo-172	cross	two turtles stacked beside a bird under frost
+pc-0433	novel_combo	cap-ncombo-173	cross	three foxs stacked beside a sun under frost
+pc-0434	novel_combo	cap-ncombo-174	cross	four kettles stacked beside a door under frost
+pc-0435	novel_combo	cap-ncombo-175	cross	two bells stacked beside a lamp under frost
+pc-0436	novel_combo	cap-ncombo-176	cross	three lanterns mirrored across from a moon under frost
+pc-0437	novel_combo	cap-ncombo-177	cross	four sailboats mirrored across from a log under frost
+pc-0438	novel_combo	cap-ncombo-178	cross	two willows mirrored across from a key under frost
+pc-0439	novel_combo	cap-ncombo-179	cross	three tables mirrored across from a boat under frost
+pc-0440	novel_combo	cap-ncombo-180	cross	four boards mirrored across from a window under frost
+pc-0441	novel_combo	cap-ncombo-181	cross	two cases framed next to a pier under frost
+pc-0442	novel_combo	cap-ncombo-182	cross	three pines framed next to a bird under frost
+pc-0443	novel_combo	cap-ncombo-183	cross	four lighthouses framed next to a window at dusk
+pc-0444	novel_combo	cap-ncombo-184	cross	two ferrys framed next to a pier at dusk
+pc-0445	novel_combo	cap-ncombo-185	cross	three turtles framed next to a bird at dusk
+pc-0446	novel_combo	cap-ncombo-186	cross	four foxs leaning against a sun at dusk
+pc-0447	novel_combo	cap-ncombo-187	cross	two kettles leaning against a door at dusk
+pc-0448	novel_combo	cap-ncombo-188	cross	three bells leaning against a lamp at dusk
+pc-0449	novel_combo	cap-ncombo-189	cross	four lanterns leaning against a moon at dusk
+pc-0450	novel_combo	cap-ncombo-190	cross	two sailboats leaning against a log at dusk
+pc-0451	novel_combo	cap-ncombo-191	cross	three willows circled around a key at dusk
+pc-0452	novel_combo	cap-ncombo-192	cross	four tables circled around a boat at dusk
+pc-0453	novel_combo	cap-ncombo-193	cross	two boards circled around a window at dusk
+pc-0454	novel_combo	cap-ncombo-194	cross	three cases circled around a pier at dusk
+pc-0455	novel_combo	cap-ncombo-195	cross	four pines circled around a bird at dusk
+pc-0456	novel_combo	cap-ncombo-196	cross	two lighthouses aligned opposite a window in moonlight
+pc-0457	novel_combo	cap-ncombo-197	cross	three ferrys aligned opposite a pier in moonlight
+pc-0458	novel_combo	cap-ncombo-198	cross	four turtles aligned opposite a bird in moonlight
+pc-0459	novel_combo	cap-ncombo-199	cross	two foxs aligned opposite a sun in moonlight
+pc-0460	novel_combo	cap-ncombo-200	cross	three kettles aligned opposite a door in moonlight
+pc-0461	novel_combo	cap-ncombo-201	cross	four bells behind a lamp in moonlight
+pc-0462	novel_combo	cap-ncombo-202	cross	two lanterns behind a moon in moonlight
+pc-0463	novel_combo	cap-ncombo-203	cross	three sailboats behind a log in moonlight
+pc-0464	novel_combo	cap-ncombo-204	cross	four willows behind a key in moonlight
+pc-0465	novel_combo	cap-ncombo-205	cross	two tables behind a boat in moonlight
+pc-0466	novel_combo	cap-ncombo-206	cross	three boards in front of a window in moonlight
+pc-0467	novel_combo	cap-ncombo-207	cross	four cases in front of a pier in moonlight
+pc-0468	novel_combo	cap-ncombo-208	cross	two pines in front of a bird in moonlight
+pc-0469	novel_combo	cap-ncombo-209	cross	three lighthouses in front of a window under high clouds
+pc-0470	novel_combo	cap-ncombo-210	cross	four ferrys in front of a pier under high clouds
+pc-0471	novel_combo	cap-ncombo-211	cross	two turtles to the left of a bird under high clouds
+pc-0472	novel_combo	cap-ncombo-212	cross	three foxs to the left of a sun under high clouds
+pc-0473	novel_combo	cap-ncombo-213	cross	four kettles to the left of a door under high clouds
+pc-0474	novel_combo	cap-ncombo-214	cross	two bells to the left of a lamp under high clouds
+pc-0475	novel_combo	cap-ncombo-215	cross	three lanterns to the left of a moon under high clouds
+pc-0476	novel_combo	cap-ncombo-216	cross	four sailboats to the right of a log under high clouds
+pc-0477	novel_combo	cap-ncombo-217	cross	two willows to the right of a key under high clouds
+pc-0478	novel_combo	cap-ncombo-218	cross	three tables to the right of a boat under high clouds
+pc-0479	novel_combo	cap-ncombo-219	cross	four boards to the right of a window under high clouds
+pc-0480	novel_combo	cap-ncombo-220	cross	two cases to the right of a pier under high clouds
+pc-0481	novel_combo	cap-ncombo-221	cross	three pines stacked beside a bird under high clouds
+pc-0482	novel_combo	cap-ncombo-222	cross	four lighthouses stacked beside a window in clear air
+pc-0483	novel_combo	cap-ncombo-223	cross	two ferrys stacked beside a pier in clear air
+pc-0484	novel_combo	cap-ncombo-224	cross	three turtles stacked beside a bird in clear air
+pc-0485	novel_combo	cap-ncombo-225	cross	four foxs stacked beside a sun in clear air
+pc-0486	novel_combo	cap-ncombo-226	cross	two kettles mirrored across from a door in clear air
+pc-0487	novel_combo	cap-ncombo-227	cross	three bells mirrored across from a lamp in clear air
+pc-0488	novel_combo	cap-ncombo-228	cross	four lanterns mirrored across from a moon in clear air
+pc-0489	novel_combo	cap-ncombo-229	cross	two sailboats mirrored across from a log in clear air
+pc-0490	novel_combo	cap-ncombo-230	cross	three willows mirrored across from a key in clear air
+pc-0491	novel_combo	cap-ncombo-231	cross	four tables framed next to a boat in clear air
+pc-0492	novel_combo	cap-ncombo-232	cross	two boards framed next to a window in clear air
+pc-0493	novel_combo	cap-ncombo-233	cross	three cases framed next to a pier in clear air
+pc-0494	novel_combo	cap-ncombo-234	cross	four pines framed next to a bird in clear air
+pc-0495	novel_combo	cap-ncombo-235	cross	two lighthouses framed next to a window at sunset
+pc-0496	novel_combo	cap-ncombo-236	cross	three ferrys leaning against a pier at sunset
+pc-0497	novel_combo	cap-ncombo-237	cross	four turtles leaning against a bird at sunset
+pc-0498	novel_combo	cap-ncombo-238	cross	two foxs leaning against a sun at sunset
+pc-0499	novel_combo	cap-ncombo-239	cross	three kettles leaning against a door at sunset
+pc-0500	novel_combo	cap-ncombo-240	cross	four bells leaning against a lamp at sunset
+pc-0501	novel_combo	cap-ncombo-241	cross	two lanterns circled around a moon at sunset
+pc-0502	novel_combo	cap-ncombo-242	cross	three sailboats circled around a log at sunset
+pc-0503	novel_combo	cap-ncombo-243	cross	four willows circled around a key at sunset
+pc-0504	novel_combo	cap-ncombo-244	cross	two tables circled around a boat at sunset
+pc-0505	novel_combo	cap-ncombo-245	cross	three boards circled around a window at sunset
+pc-0506	novel_combo	cap-ncombo-246	cross	four cases aligned opposite a pier at sunset
+pc-0507	novel_combo	cap-ncombo-247	cross	two pines aligned opposite a bird at sunset
+pc-0508	novel_combo	cap-ncombo-248	cross	three lighthouses aligned opposite a window by starlight
+pc-0509	novel_combo	cap-ncombo-249	cross	four ferrys aligned opposite a pier by starlight
+pc-0510	novel_combo	cap-ncombo-250	cross	two turtles aligned opposite a bird by starlight
+pc-0511	novel_combo	cap-ncombo-251	cross	three foxs behind a sun by starlight
+pc-0512	novel_combo	cap-ncombo-252	cross	four kettles behind a door by starlight
+pc-0513	novel_combo	cap-ncombo-253	cross	two bells behind a lamp by starlight
+pc-0514	novel_combo	cap-ncombo-254	cross	three lanterns behind a moon by starlight
+pc-0515	novel_combo	cap-ncombo-255	cross	four sailboats behind a log by starlight
+pc-0516	novel_combo	cap-ncombo-256	cross	two willows in front of a key by starlight
+pc-0517	novel_combo	cap-ncombo-257	cross	three tables in front of a boat by starlight
+pc-0518	novel_combo	cap-ncombo-258	cross	four boards in front of a window by starlight
+pc-0519	novel_combo	cap-ncombo-259	cross	two cases in front of a pier by starlight
+pc-0520	novel_combo	cap-ncombo-260	cross	three pines in front of a bird by starlight
+pc-0521	novel_concept	cap-ncon-001	none	a weathered windmill beside a cobblestone lane at dawn
+pc-0522	novel_concept	cap-ncon-001	none	a painted greenhouse beside a cobblestone lane under grey clouds
+pc-0523	novel_concept	cap-ncon-002	none	a wooden observatory beside a cobblestone lane at dusk
+pc-0524	novel_concept	cap-ncon-002	none	a timber waterwheel behind a cobblestone lane at noon
+pc-0525	novel_concept	cap-ncon-003	none	a iron footbridge behind a cobblestone lane at sunset
+pc-0526	novel_concept	cap-ncon-003	none	a tall dovecote behind a cobblestone lane after a shower
+pc-0527	novel_concept	cap-ncon-004	none	a narrow beehive above a cobblestone lane in autumn wind
+pc-0528	novel_concept	cap-ncon-004	none	a quiet weathervane above a cobblestone lane in crisp morning sun
+pc-0529	novel_concept	cap-ncon-005	none	a weathered sundial above a cobblestone lane in warm lamp glow
+pc-0530	novel_concept	cap-ncon-005	none	a painted scarecrow across from a cobblestone lane under snow
+pc-0531	novel_concept	cap-ncon-006	none	a wooden anvil across from a cobblestone lane at noon
+pc-0532	novel_concept	cap-ncon-006	none	a timber trolley across from a cobblestone lane at sunset
+pc-0533	novel_concept	cap-ncon-007	none	a iron millstone next to a cobblestone lane after a shower
+pc-0534	novel_concept	cap-ncon-007	none	a tall orchard next to a cobblestone lane in autumn wind
+pc-0535	novel_concept	cap-ncon-008	none	a narrow belltower next to a cobblestone lane in crisp morning sun
+pc-0536	novel_concept	cap-ncon-008	none	a quiet drawbridge beside a cobblestone lane in warm lamp glow
+pc-0537	novel_concept	cap-ncon-009	none	a weathered rainbarrel beside a cobblestone lane under snow
+pc-0538	novel_concept	cap-ncon-009	none	a painted bandstand beside a cobblestone lane at dawn
+pc-0539	novel_concept	cap-ncon-010	none	a wooden stonearch behind a cobblestone lane under grey clouds
+pc-0540	novel_concept	cap-ncon-010	none	a timber boathouse behind a cobblestone lane at dusk
+pc-0541	novel_concept	cap-ncon-011	none	a iron carriage behind a cobblestone lane in autumn wind
+pc-0542	novel_concept	cap-ncon-011	none	a tall loom above a cobblestone lane in crisp morning sun
+pc-0543	novel_concept	cap-ncon-012	none	a narrow telescope above a cobblestone lane in warm lamp glow
+pc-0544	novel_concept	cap-ncon-012	none	a quiet compass above a cobblestone lane under snow
+pc-0545	novel_concept	cap-ncon-013	none	a weathered hourglass across from a cobblestone lane at dawn
+pc-0546	novel_concept	cap-ncon-013	none	a painted spindle across from a cobblestone lane under grey clouds
+pc-0547	novel_concept	cap-ncon-014	none	a wooden windmill across from a hedgerow at dusk
+pc-0548	novel_concept	cap-ncon-014	none	a timber greenhouse next to a hedgerow at noon
+pc-0549	novel_concept	cap-ncon-015	none	a iron observatory next to a hedgerow at sunset
+pc-0550	novel_concept	cap-ncon-015	none	a tall waterwheel next to a hedgerow after a shower
+pc-0551	novel_concept	cap-ncon-016	none	a narrow footbridge beside a hedgerow under snow
+pc-0552	novel_concept	cap-ncon-016	none	a quiet dovecote beside a hedgerow at dawn
+pc-0553	novel_concept	cap-ncon-017	none	a weathered beehive beside a hedgerow under grey clouds
+pc-0554	novel_concept	cap-ncon-017	none	a painted weathervane behind a hedgerow at dusk
+pc-0555	novel_concept	cap-ncon-018	none	a wooden sundial behind a hedgerow at noon
+pc-0556	novel_concept	cap-ncon-018	none	a timber scarecrow behind a hedgerow at sunset
+pc-0557	novel_concept	cap-ncon-019	none	a iron anvil above a hedgerow after a shower
+pc-0558	novel_concept	cap-ncon-019	none	a tall trolley above a hedgerow in autumn wind
+pc-0559	novel_concept	cap-ncon-020	none	a narrow millstone above a hedgerow in crisp morning sun
+pc-0560	novel_concept	cap-ncon-020	none	a quiet orchard across from a hedgerow in warm lamp glow
+pc-0561	novel_concept	cap-ncon-021	none	a weathered belltower across from a hedgerow at dusk
+pc-0562	novel_concept	cap-ncon-021	none	a painted drawbridge across from a hedgerow at noon
+pc-0563	novel_concept	cap-ncon-022	none	a wooden rainbarrel next to a hedgerow at sunset
+pc-0564	novel_concept	cap-ncon-022	none	a timber bandstand next to a hedgerow after a shower
+pc-0565	novel_concept	cap-ncon-023	none	a iron stonearch next to a hedgerow in autumn wind
+pc-0566	novel_concept	cap-ncon-023	none	a tall boathouse beside a hedgerow in crisp morning sun
+pc-0567	novel_concept	cap-ncon-024	none	a narrow carriage beside a hedgerow in warm lamp glow
+pc-0568	novel_concept	cap-ncon-024	none	a quiet loom beside a hedgerow under snow
+pc-0569	novel_concept	cap-ncon-025	none	a weathered telescope behind a hedgerow at dawn
+pc-0570	novel_concept	cap-ncon-025	none	a painted compass behind a hedgerow under grey clouds
+pc-0571	novel_concept	cap-ncon-026	none	a wooden hourglass behind a hedgerow after a shower
+pc-0572	novel_concept	cap-ncon-026	none	a timber spindle above a hedgerow in autumn wind
+pc-0573	novel_concept	cap-ncon-027	none	a iron windmill above a cedar fence in crisp morning sun
+pc-0574	novel_concept	cap-ncon-027	none	a tall greenhouse above a cedar fence in warm lamp glow
+pc-0575	novel_concept	cap-ncon-028	none	a narrow observatory across from a cedar fence under snow
+pc-0576	novel_concept	cap-ncon-028	none	a quiet waterwheel across from a cedar fence at dawn
+pc-0577	novel_concept	cap-ncon-029	none	a weathered footbridge across from a cedar fence under grey clouds
+pc-0578	novel_concept	cap-ncon-029	none	a painted dovecote next to a cedar fence at dusk
+pc-0579	novel_concept	cap-ncon-030	none	a wooden beehive next to a cedar fence at noon
+pc-0580	novel_concept	cap-ncon-030	none	a timber weathervane next to a cedar fence at sunset
+pc-0581	novel_concept	cap-ncon-031	none	a iron sundial beside a cedar fence in warm lamp glow
+pc-0582	novel_concept	cap-ncon-031	none	a tall scarecrow beside a cedar fence under snow
+pc-0583	novel_concept	cap-ncon-032	none	a narrow anvil beside a cedar fence at dawn
+pc-0584	novel_concept	cap-ncon-032	none	a quiet trolley behind a cedar fence under grey clouds
+pc-0585	novel_concept	cap-ncon-033	none	a weathered millstone behind a cedar fence at dusk
+pc-0586	novel_concept	cap-ncon-033	none	a painted orchard behind a cedar fence at noon
+pc-0587	novel_concept	cap-ncon-034	none	a wooden belltower above a cedar fence at sunset
+pc-0588	novel_concept	cap-ncon-034	none	a timber drawbridge above a cedar fence after a shower
+pc-0589	novel_concept	cap-ncon-035	none	a iron rainbarrel above a cedar fence in autumn wind
+pc-0590	novel_concept	cap-ncon-035	none	a tall bandstand across from a cedar fence in crisp morning sun
+pc-0591	novel_concept	cap-ncon-036	none	a narrow stonearch across from a cedar fence under grey clouds
+pc-0592	novel_concept	cap-ncon-036	none	a quiet boathouse across from a cedar fence at dusk
+pc-0593	novel_concept	cap-ncon-037	none	a weathered carriage next to a cedar fence at noon
+pc-0594	novel_concept	cap-ncon-037	none	a painted loom next to a cedar fence at sunset
+pc-0595	novel_concept	cap-ncon-038	none	a wooden telescope next to a cedar fence after a shower
+pc-0596	novel_concept	cap-ncon-038	none	a timber compass beside a cedar fence in autumn wind
+pc-0597	novel_concept	cap-ncon-039	none	a iron hourglass beside a cedar fence in crisp morning sun
+pc-0598	novel_concept	cap-ncon-039	none	a tall spindle beside a cedar fence in warm lamp glow
+pc-0599	novel_concept	cap-ncon-040	none	a narrow windmill behind a brick chimney under snow
+pc-0600	novel_concept	cap-ncon-040	none	a quiet greenhouse behind a brick chimney at dawn
+pc-0601	novel_concept	cap-ncon-041	none	a weathered observatory behind a brick chimney at sunset
+pc-0602	novel_concept	cap-ncon-041	none	a painted waterwheel above a brick chimney after a shower
+pc-0603	novel_concept	cap-ncon-042	none	a wooden footbridge above a brick chimney in autumn wind
+pc-0604	novel_concept	cap-ncon-042	none	a timber dovecote above a brick chimney in crisp morning sun
+pc-0605	novel_concept	cap-ncon-043	none	a iron beehive across from a brick chimney in warm lamp glow
+pc-0606	novel_concept	cap-ncon-043	none	a tall weathervane across from a brick chimney under snow
+pc-0607	novel_concept	cap-ncon-044	none	a narrow sundial across from a brick chimney at dawn
+pc-0608	novel_concept	cap-ncon-044	none	a quiet scarecrow next to a brick chimney under grey clouds
+pc-0609	novel_concept	cap-ncon-045	none	a weathered anvil next to a brick chimney at dusk
+pc-0610	novel_concept	cap-ncon-045	none	a painted trolley next to a brick chimney at noon
+pc-0611	novel_concept	cap-ncon-046	none	a wooden millstone beside a brick chimney in crisp morning sun
+pc-0612	novel_concept	cap-ncon-046	none	a timber orchard beside a brick chimney in warm lamp glow
+pc-0613	novel_concept	cap-ncon-047	none	a iron belltower beside a brick chimney under snow
+pc-0614	novel_concept	cap-ncon-047	none	a tall drawbridge behind a brick chimney at dawn
+pc-0615	novel_concept	cap-ncon-048	none	a narrow rainbarrel behind a brick chimney under grey clouds
+pc-0616	novel_concept	cap-ncon-048	none	a quiet bandstand behind a brick chimney at dusk
+pc-0617	novel_concept	cap-ncon-049	none	a weathered stonearch above a brick chimney at noon
+pc-0618	novel_concept	cap-ncon-049	none	a painted boathouse above a brick chimney at sunset
+pc-0619	novel_concept	cap-ncon-050	none	a wooden carriage above a brick chimney after a shower
+pc-0620	novel_concept	cap-ncon-050	none	a timber loom across from a brick chimney in autumn wind
+pc-0621	novel_concept	cap-ncon-051	none	a iron telescope across from a brick chimney at dawn
+pc-0622	novel_concept	cap-ncon-051	none	a tall compass across from a brick chimney under grey clouds
+pc-0623	novel_concept	cap-ncon-052	none	a narrow hourglass next to a brick chimney at dusk
+pc-0624	novel_concept	cap-ncon-052	none	a quiet spindle next to a brick chimney at noon
+pc-0625	novel_concept	cap-ncon-053	none	a weathered windmill next to a slate roof at sunset
+pc-0626	novel_concept	cap-ncon-053	none	a painted greenhouse beside a slate roof after a shower
+pc-0627	novel_concept	cap-ncon-054	none	a wooden observatory beside a slate roof in autumn wind
+pc-0628	novel_concept	cap-ncon-054	none	a timber waterwheel beside a slate roof in crisp morning sun
+pc-0629	novel_concept	cap-ncon-055	none	a iron footbridge behind a slate roof in warm lamp glow
+pc-0630	novel_concept	cap-ncon-055	none	a tall dovecote behind a slate roof under snow
+pc-0631	novel_concept	cap-ncon-056	none	a narrow beehive behind a slate roof at noon
+pc-0632	novel_concept	cap-ncon-056	none	a quiet weathervane above a slate roof at sunset
+pc-0633	novel_concept	cap-ncon-057	none	a weathered sundial above a slate roof after a shower
+pc-0634	novel_concept	cap-ncon-057	none	a painted scarecrow above a slate roof in autumn wind
+pc-0635	novel_concept	cap-ncon-058	none	a wooden anvil across from a slate roof in crisp morning sun
+pc-0636	novel_concept	cap-ncon-058	none	a timber trolley across from a slate roof in warm lamp glow
+pc-0637	novel_concept	cap-ncon-059	none	a iron millstone across from a slate roof under snow
+pc-0638	novel_concept	cap-ncon-059	none	a tall orchard next to a slate roof at dawn
+pc-0639	novel_concept	cap-ncon-060	none	a narrow belltower next to a slate roof under grey clouds
+pc-0640	novel_concept	cap-ncon-060	none	a quiet drawbridge next to a slate roof at dusk
+pc-0641	novel_concept	cap-ncon-061	none	a weathered rainbarrel beside a slate roof in autumn wind
+pc-0642	novel_concept	cap-ncon-061	none	a painted bandstand beside a slate roof in crisp morning sun
+pc-0643	novel_concept	cap-ncon-062	none	a wooden stonearch beside a slate roof in warm lamp glow
+pc-0644	novel_concept	cap-ncon-062	none	a timber boathouse behind a slate roof under snow
+pc-0645	novel_concept	cap-ncon-063	none	a iron carriage behind a slate roof at dawn
+pc-0646	novel_concept	cap-ncon-063	none	a tall loom behind a slate roof under grey clouds
+pc-0647	novel_concept	cap-ncon-064	none	a narrow telescope above a slate roof at dusk
+pc-0648	novel_concept	cap-ncon-064	none	a quiet compass above a slate roof at noon
+pc-0649	novel_concept	cap-ncon-065	none	a weathered hourglass above a slate roof at sunset
+pc-0650	novel_concept	cap-ncon-065	none	a painted spindle across from a slate roof after a shower
+pc-0651	novel_concept	cap-ncon-066	none	a wooden windmill across from a market stall under snow
+pc-0652	novel_concept	cap-ncon-066	none	a timber greenhouse across from a market stall at dawn
+pc-0653	novel_concept	cap-ncon-067	none	a iron observatory next to a market stall under grey clouds
+pc-0654	novel_concept	cap-ncon-067	none	a tall waterwheel next to a market stall at dusk
+pc-0655	novel_concept	cap-ncon-068	none	a narrow footbridge next to a market stall at noon
+pc-0656	novel_concept	cap-ncon-068	none	a quiet dovecote beside a market stall at sunset
+pc-0657	novel_concept	cap-ncon-069	none	a weathered beehive beside a market stall after a shower
+pc-0658	novel_concept	cap-ncon-069	none	a painted weathervane beside a market stall in autumn wind
+pc-0659	novel_concept	cap-ncon-070	none	a wooden sundial behind a market stall in crisp morning sun
+pc-0660	novel_concept	cap-ncon-070	none	a timber scarecrow behind a market stall in warm lamp glow
+pc-0661	novel_concept	cap-ncon-071	none	a iron anvil behind a market stall at dusk
+pc-0662	novel_concept	cap-ncon-071	none	a tall trolley above a market stall at noon
+pc-0663	novel_concept	cap-ncon-072	none	a narrow millstone above a market stall at sunset
+pc-0664	novel_concept	cap-ncon-072	none	a quiet orchard above a market stall after a shower
+pc-0665	novel_concept	cap-ncon-073	none	a weathered belltower across from a market stall in autumn wind
+pc-0666	novel_concept	cap-ncon-073	none	a painted drawbridge across from a market stall in crisp morning sun
+pc-0667	novel_concept	cap-ncon-074	none	a wooden rainbarrel across from a market stall in warm lamp glow
+pc-0668	novel_concept	cap-ncon-074	none	a timber bandstand next to a market stall under snow
+pc-0669	novel_concept	cap-ncon-075	none	a iron stonearch next to a market stall at dawn
+pc-0670	novel_concept	cap-ncon-075	none	a tall boathouse next to a market stall under grey clouds
+pc-0671	novel_concept	cap-ncon-076	none	a narrow carriage beside a market stall after a shower
+pc-0672	novel_concept	cap-ncon-076	none	a quiet loom beside a market stall in autumn wind
+pc-0673	novel_concept	cap-ncon-077	none	a weathered telescope beside a market stall in crisp morning sun
+pc-0674	novel_concept	cap-ncon-077	none	a painted compass behind a market stall in warm lamp glow
+pc-0675	novel_concept	cap-ncon-078	none	a wooden hourglass behind a market stall under snow
+pc-0676	novel_concept	cap-ncon-078	none	a timber spindle behind a market stall at dawn
+pc-0677	novel_concept	cap-ncon-079	none	a iron windmill above a meadow wall under grey clouds
+pc-0678	novel_concept	cap-ncon-079	none	a tall greenhouse above a meadow wall at dusk
+pc-0679	novel_concept	cap-ncon-080	none	a narrow observatory above a meadow wall at noon
+pc-0680	novel_concept	cap-ncon-080	none	a quiet waterwheel across from a meadow wall at sunset
+pc-0681	novel_concept	cap-ncon-081	none	a weathered footbridge across from a meadow wall in warm lamp glow
+pc-0682	novel_concept	cap-ncon-081	none	a painted dovecote across from a meadow wall under snow
+pc-0683	novel_concept	cap-ncon-082	none	a wooden beehive next to a meadow wall at dawn
+pc-0684	novel_concept	cap-ncon-082	none	a timber weathervane next to a meadow wall under grey clouds
+pc-0685	novel_concept	cap-ncon-083	none	a iron sundial next to a meadow wall at dusk
+pc-0686	novel_concept	cap-ncon-083	none	a tall scarecrow beside a meadow wall at noon
+pc-0687	novel_concept	cap-ncon-084	none	a narrow anvil beside a meadow wall at sunset
+pc-0688	novel_concept	cap-ncon-084	none	a quiet trolley beside a meadow wall after a shower
+pc-0689	novel_concept	cap-ncon-085	none	a weathered millstone behind a meadow wall in autumn wind
+pc-0690	novel_concept	cap-ncon-085	none	a painted orchard behind a meadow wall in crisp morning sun
+pc-0691	novel_concept	cap-ncon-086	none	a wooden belltower behind a meadow wall under grey clouds
+pc-0692	novel_concept	cap-ncon-086	none	a timber drawbridge above a meadow wall at dusk
+pc-0693	novel_concept	cap-ncon-087	none	a iron rainbarrel above a meadow wall at noon
+pc-0694	novel_concept	cap-ncon-087	none	a tall bandstand above a meadow wall at sunset
+pc-0695	novel_concept	cap-ncon-088	none	a narrow stonearch across from a meadow wall after a shower
+pc-0696	novel_concept	cap-ncon-088	none	a quiet boathouse across from a meadow wall in autumn wind
+pc-0697	novel_concept	cap-ncon-089	none	a weathered carriage across from a meadow wall in crisp morning sun
+pc-0698	novel_concept	cap-ncon-089	none	a painted loom next to a meadow wall in warm lamp glow
+pc-0699	novel_concept	cap-ncon-090	none	a wooden telescope next to a meadow wall under snow
+pc-0700	novel_concept	cap-ncon-090	none	a timber compass next to a meadow wall at dawn
+pc-0701	novel_concept	cap-ncon-091	none	a iron hourglass beside a meadow wall at sunset
+pc-0702	novel_concept	cap-ncon-091	none	a tall spindle beside a meadow wall after a shower
+pc-0703	novel_concept	cap-ncon-092	none	a narrow windmill beside a canal lock in autumn wind
+pc-0704	novel_concept	cap-ncon-092	none	a quiet greenhouse behind a canal lock in crisp morning sun
+pc-0705	novel_concept	cap-ncon-093	none	a weathered observatory behind a canal lock in warm lamp glow
+pc-0706	novel_concept	cap-ncon-093	none	a painted waterwheel behind a canal lock under snow
+pc-0707	novel_concept	cap-ncon-094	none	a wooden footbridge above a canal lock at dawn
+pc-0708	novel_concept	cap-ncon-094	none	a timber dovecote above a canal lock under grey clouds
+pc-0709	novel_concept	cap-ncon-095	none	a iron beehive above a canal lock at dusk
+pc-0710	novel_concept	cap-ncon-095	none	a tall weathervane across from a canal lock at noon
+pc-0711	novel_concept	cap-ncon-096	none	a narrow sundial across from a canal lock in crisp morning sun
+pc-0712	novel_concept	cap-ncon-096	none	a quiet scarecrow across from a canal lock in warm lamp glow
+pc-0713	novel_concept	cap-ncon-097	none	a weathered anvil next to a canal lock under snow
+pc-0714	novel_concept	cap-ncon-097	none	a painted trolley next to a canal lock at dawn
+pc-0715	novel_concept	cap-ncon-098	none	a wooden millstone next to a canal lock under grey clouds
+pc-0716	novel_concept	cap-ncon-098	none	a timber orchard beside a canal lock at dusk
+pc-0717	novel_concept	cap-ncon-099	none	a iron belltower beside a canal lock at noon
+pc-0718	novel_concept	cap-ncon-099	none	a tall drawbridge beside a canal lock at sunset
+pc-0719	novel_concept	cap-ncon-100	none	a narrow rainbarrel behind a canal lock after a shower
+pc-0720	novel_concept	cap-ncon-100	none	a quiet bandstand behind a canal lock in autumn wind
+pc-0721	novel_concept	cap-ncon-101	none	a weathered stonearch behind a canal lock at dawn
+pc-0722	novel_concept	cap-ncon-101	none	a painted boathouse above a canal lock under grey clouds
+pc-0723	novel_concept	cap-ncon-102	none	a wooden carriage above a canal lock at dusk
+pc-0724	novel_concept	cap-ncon-102	none	a timber loom above a canal lock at noon
+pc-0725	novel_concept	cap-ncon-103	none	a iron telescope across from a canal lock at sunset
+pc-0726	novel_concept	cap-ncon-103	none	a tall compass across from a canal lock after a shower
+pc-0727	novel_concept	cap-ncon-104	none	a narrow hourglass across from a canal lock in autumn wind
+pc-0728	novel_concept	cap-ncon-104	none	a quiet spindle next to a canal lock in crisp morning sun
+pc-0729	novel_concept	cap-ncon-105	none	a weathered windmill next to a orchard gate in warm lamp glow
+pc-0730	novel_concept	cap-ncon-105	none	a painted greenhouse next to a orchard gate under snow
+pc-0731	novel_concept	cap-ncon-106	none	a wooden observatory beside a orchard gate at noon
+pc-0732	novel_concept	cap-ncon-106	none	a timber waterwheel beside a orchard gate at sunset
+pc-0733	novel_concept	cap-ncon-107	none	a iron footbridge beside a orchard gate after a shower
+pc-0734	novel_concept	cap-ncon-107	none	a tall dovecote behind a orchard gate in autumn wind
+pc-0735	novel_concept	cap-ncon-108	none	a narrow beehive behind a orchard gate in crisp morning sun
+pc-0736	novel_concept	cap-ncon-108	none	a quiet weathervane behind a orchard gate in warm lamp glow
+pc-0737	novel_concept	cap-ncon-109	none	a weathered sundial above a orchard gate under snow
+pc-0738	novel_concept	cap-ncon-109	none	a painted scarecrow above a orchard gate at dawn
+pc-0739	novel_concept	cap-ncon-110	none	a wooden anvil above a orchard gate under grey clouds
+pc-0740	novel_concept	cap-ncon-110	none	a timber trolley across from a orchard gate at dusk
+pc-0741	novel_concept	cap-ncon-111	none	a iron millstone across from a orchard gate in autumn wind
+pc-0742	novel_concept	cap-ncon-111	none	a tall orchard across from a orchard gate in crisp morning sun
+pc-0743	novel_concept	cap-ncon-112	none	a narrow belltower next to a orchard gate in warm lamp glow
+pc-0744	novel_concept	cap-ncon-112	none	a quiet drawbridge next to a orchard gate under snow
+pc-0745	novel_concept	cap-ncon-113	none	a weathered rainbarrel next to a orchard gate at dawn
+pc-0746	novel_concept	cap-ncon-113	none	a painted bandstand beside a orchard gate under grey clouds
+pc-0747	novel_concept	cap-ncon-114	none	a wooden stonearch beside a orchard gate at dusk
+pc-0748	novel_concept	cap-ncon-114	none	a timber boathouse beside a orchard gate at noon
+pc-0749	novel_concept	cap-ncon-115	none	a iron carriage behind a orchard gate at sunset
+pc-0750	novel_concept	cap-ncon-115	none	a tall loom behind a orchard gate after a shower
+pc-0751	novel_concept	cap-ncon-116	none	a narrow telescope behind a orchard gate under snow
+pc-0752	novel_concept	cap-ncon-116	none	a quiet compass above a orchard gate at dawn
+pc-0753	novel_concept	cap-ncon-117	none	a weathered hourglass above a orchard gate under grey clouds
+pc-0754	novel_concept	cap-ncon-117	none	a painted spindle above a orchard gate at dusk
+pc-0755	novel_concept	cap-ncon-118	none	a wooden windmill across from a mill pond at noon
+pc-0756	novel_concept	cap-ncon-118	none	a timber greenhouse across from a mill pond at sunset
+pc-0757	novel_concept	cap-ncon-119	none	a iron observatory across from a mill pond after a shower
+pc-0758	novel_concept	cap-ncon-119	none	a tall waterwheel next to a mill pond in autumn wind
+pc-0759	novel_concept	cap-ncon-120	none	a narrow footbridge next to a mill pond in crisp morning sun
+pc-0760	novel_concept	cap-ncon-120	none	a quiet dovecote next to a mill pond in warm lamp glow
+pc-0761	novel_concept	cap-ncon-121	none	a weathered beehive beside a mill pond at dusk
+pc-0762	novel_concept	cap-ncon-121	none	a painted weathervane beside a mill pond at noon
+pc-0763	novel_concept	cap-ncon-122	none	a wooden sundial beside a mill pond at sunset
+pc-0764	novel_concept	cap-ncon-122	none	a timber scarecrow behind a mill pond after a shower
+pc-0765	novel_concept	cap-ncon-123	none	a iron anvil behind a mill pond in autumn wind
+pc-0766	novel_concept	cap-ncon-123	none	a tall trolley behind a mill pond in crisp morning sun
+pc-0767	novel_concept	cap-ncon-124	none	a narrow millstone above a mill pond in warm lamp glow
+pc-0768	novel_concept	cap-ncon-124	none	a quiet orchard above a mill pond under snow
+pc-0769	novel_concept	cap-ncon-125	none	a weathered belltower above a mill pond at dawn
+pc-0770	novel_concept	cap-ncon-125	none	a painted drawbridge across from a mill pond under grey clouds
+pc-0771	novel_concept	cap-ncon-126	none	a wooden rainbarrel across from a mill pond after a shower
+pc-0772	novel_concept	cap-ncon-126	none	a timber bandstand across from a mill pond in autumn wind
+pc-0773	novel_concept	cap-ncon-127	none	a iron stonearch next to a mill pond in crisp morning sun
+pc-0774	novel_concept	cap-ncon-127	none	a tall boathouse next to a mill pond in warm lamp glow
+pc-0775	novel_concept	cap-ncon-128	none	a narrow carriage next to a mill pond under snow
+pc-0776	novel_concept	cap-ncon-128	none	a quiet loom beside a mill pond at dawn
+pc-0777	novel_concept	cap-ncon-129	none	a weathered telescope beside a mill pond under grey clouds
+pc-0778	novel_concept	cap-ncon-129	none	a painted compass beside a mill pond at dusk
+pc-0779	novel_concept	cap-ncon-130	none	a wooden hourglass behind a mill pond at noon
+pc-0780	novel_concept	cap-ncon-130	none	a timber spindle behind a mill pond at sunset
+pc-0781	recent_unknown	cap-recent-001	none	a delivery quadcopter parked on a wet stone quay in drizzle
+pc-0782	recent_unknown	cap-recent-001	none	two folding e-bikes arranged on a wet stone quay at midday
+pc-0783	recent_unknown	cap-recent-002	none	three solar panel arrays arranged on a wet stone quay in winter frost
+pc-0784	recent_unknown	cap-recent-002	none	a 3d filament printer parked on a wet stone quay at twilight
+pc-0785	recent_unknown	cap-recent-003	none	two autonomous parcel rovers arranged on a wet stone quay at dusk
+pc-0786	recent_unknown	cap-recent-003	none	three rooftop wind turbines arranged on a wet stone quay at night
+pc-0787	recent_unknown	cap-recent-004	none	a wireless charging stand parked on a wet stone quay in morning fog
+pc-0788	recent_unknown	cap-recent-004	none	two e-ink tablets arranged on a wet stone quay at dusk
+pc-0789	recent_unknown	cap-recent-005	none	three lidar survey poles arranged on a wet stone quay at night
+pc-0790	recent_unknown	cap-recent-005	none	a robot floor cleaner parked on a wet stone quay in morning fog
+pc-0791	recent_unknown	cap-recent-006	none	two induction cooktops arranged on a wet stone quay at sunrise
+pc-0792	recent_unknown	cap-recent-006	none	three smart parcel lockers arranged on a wet stone quay under overcast sky
+pc-0793	recent_unknown	cap-recent-007	none	a action helmet camera parked on a wet stone quay after rain
+pc-0794	recent_unknown	cap-recent-007	none	two portable power stations arranged on a wet stone quay in drizzle
+pc-0795	recent_unknown	cap-recent-008	none	three cargo trike chargers arranged on a wet stone quay under overcast sky
+pc-0796	recent_unknown	cap-recent-008	none	a compact projector cube parked on a wet stone quay after rain
+pc-0797	recent_unknown	cap-recent-009	none	two weather telemetry buoys arranged on a wet stone quay in drizzle
+pc-0798	recent_unknown	cap-recent-009	none	three folding solar blankets arranged on a wet stone quay at midday
+pc-0799	recent_unknown	cap-recent-010	none	a railroad lidar scanner parked on a wet stone quay in winter frost
+pc-0800	recent_unknown	cap-recent-010	none	two hydrofoil commuter pods arranged on a wet stone quay at twilight
+pc-0801	recent_unknown	cap-recent-011	none	three automated bike docks arranged on a wet stone quay at dusk
+pc-0802	recent_unknown	cap-recent-011	none	a hologram ticket kiosk parked on a wet stone quay in winter frost
+pc-0803	recent_unknown	cap-recent-012	none	two sensor mesh beacons arranged on a wet stone quay at twilight
+pc-0804	recent_unknown	cap-recent-012	none	three pocket thermal cameras arranged on a wet stone quay at dusk
+pc-0805	recent_unknown	cap-recent-013	none	a modular micro-greenhouse parked on a wet stone quay at night
+pc-0806	recent_unknown	cap-recent-013	none	two electric harbor tugs arranged on a wet stone quay in morning fog
+pc-0807	recent_unknown	cap-recent-014	none	three delivery quadcopters arranged beside a brick tram stop at sunrise
+pc-0808	recent_unknown	cap-recent-014	none	a folding e-bike parked beside a brick tram stop under overcast sky
+pc-0809	recent_unknown	cap-recent-015	none	two solar panel arrays arranged beside a brick tram stop in morning fog
+pc-0810	recent_unknown	cap-recent-015	none	three 3d filament printers arranged beside a brick tram stop at sunrise
+pc-0811	recent_unknown	cap-recent-016	none	a autonomous parcel rover parked beside a brick tram stop under overcast sky
+pc-0812	recent_unknown	cap-recent-016	none	two rooftop wind turbines arranged beside a brick tram stop after rain
+pc-0813	recent_unknown	cap-recent-017	none	three wireless charging stands arranged beside a brick tram stop in drizzle
+pc-0814	recent_unknown	cap-recent-017	none	a e-ink tablet parked beside a brick tram stop at midday
+pc-0815	recent_unknown	cap-recent-018	none	two lidar survey poles arranged beside a brick tram stop in winter frost
+pc-0816	recent_unknown	cap-recent-018	none	three robot floor cleaners arranged beside a brick tram stop in drizzle
+pc-0817	recent_unknown	cap-recent-019	none	a induction cooktop parked beside a brick tram stop at midday
+pc-0818	recent_unknown	cap-recent-019	none	two smart parcel lockers arranged beside a brick tram stop in winter frost
+pc-0819	recent_unknown	cap-recent-020	none	three action helmet cameras arranged beside a brick tram stop at twilight
+pc-0820	recent_unknown	cap-recent-020	none	a portable power station parked beside a brick tram stop at dusk
+pc-0821	recent_unknown	cap-recent-021	none	two cargo trike chargers arranged beside a brick tram stop at night
+pc-0822	recent_unknown	cap-recent-021	none	three compact projector cubes arranged beside a brick tram stop in morning fog
+pc-0823	recent_unknown	cap-recent-022	none	a weather telemetry buoy parked beside a brick tram stop at dusk
+pc-0824	recent_unknown	cap-recent-022	none	two folding solar blankets arranged beside a brick tram stop at night
+pc-0825	recent_unknown	cap-recent-023	none	three railroad lidar scanners arranged beside a brick tram stop in morning fog
+pc-0826	recent_unknown	cap-recent-023	none	a hydrofoil commuter pod parked beside a brick tram stop at sunrise
+pc-0827	recent_unknown	cap-recent-024	none	two automated bike docks arranged beside a brick tram stop under overcast sky
+pc-0828	recent_unknown	cap-recent-024	none	three hologram ticket kiosks arranged beside a brick tram stop after rain
+pc-0829	recent_unknown	cap-recent-025	none	a sensor mesh beacon parked beside a brick tram stop in drizzle
+pc-0830	recent_unknown	cap-recent-025	none	two pocket thermal cameras arranged beside a brick tram stop under overcast sky
+pc-0831	recent_unknown	cap-recent-026	none	three modular micro-greenhouses arranged beside a brick tram stop after rain
+pc-0832	recent_unknown	cap-recent-026	none	a electric harbor tug parked beside a brick tram stop in drizzle
+pc-0833	recent_unknown	cap-recent-027	none	two delivery quadcopters arranged under a glass canopy at midday
+pc-0834	recent_unknown	cap-recent-027	none	three folding e-bikes arranged under a glass canopy in winter frost
+pc-0835	recent_unknown	cap-recent-028	none	a solar panel array parked under a glass canopy at twilight
+pc-0836	recent_unknown	cap-recent-028	none	two 3d filament printers arranged under a glass canopy at dusk
+pc-0837	recent_unknown	cap-recent-029	none	three autonomous parcel rovers arranged under a glass canopy in winter frost
+pc-0838	recent_unknown	cap-recent-029	none	a rooftop wind turbine parked under a glass canopy at twilight
+pc-0839	recent_unknown	cap-recent-030	none	two wireless charging stands arranged under a glass canopy at dusk
+pc-0840	recent_unknown	cap-recent-030	none	three e-ink tablets arranged under a glass canopy at night
+pc-0841	recent_unknown	cap-recent-031	none	a lidar survey pole parked under a glass canopy in morning fog
+pc-0842	recent_unknown	cap-recent-031	none	two robot floor cleaners arranged under a glass canopy at sunrise
+pc-0843	recent_unknown	cap-recent-032	none	three induction cooktops arranged under a glass canopy under overcast sky
+pc-0844	recent_unknown	cap-recent-032	none	a smart parcel locker parked under a glass canopy in morning fog
+pc-0845	recent_unknown	cap-recent-033	none	two action helmet cameras arranged under a glass canopy at sunrise
+pc-0846	recent_unknown	cap-recent-033	none	three portable power stations arranged under a glass canopy under overcast sky
+pc-0847	recent_unknown	cap-recent-034	none	a cargo trike charger parked under a glass canopy after rain
+pc-0848	recent_unknown	cap-recent-034	none	two compact projector cubes arranged under a glass canopy in drizzle
+pc-0849	recent_unknown	cap-recent-035	none	three weather telemetry buoys arranged under a glass canopy at midday
+pc-0850	recent_unknown	cap-recent-035	none	a folding solar blanket parked under a glass canopy in winter frost
+pc-0851	recent_unknown	cap-recent-036	none	two railroad lidar scanners arranged under a glass canopy in drizzle
+pc-0852	recent_unknown	cap-recent-036	none	three hydrofoil commuter pods arranged under a glass canopy at midday
+pc-0853	recent_unknown	cap-recent-037	none	a automated bike dock parked under a glass canopy in winter frost
+pc-0854	recent_unknown	cap-recent-037	none	two hologram ticket kiosks arranged under a glass canopy at twilight
+pc-0855	recent_unknown	cap-recent-038	none	three sensor mesh beacons arranged under a glass canopy at dusk
+pc-0856	recent_unknown	cap-recent-038	none	a pocket thermal camera parked under a glass canopy at night
+pc-0857	recent_unknown	cap-recent-039	none	two modular micro-greenhouses arranged under a glass canopy in morning fog
+pc-0858	recent_unknown	cap-recent-039	none	three electric harbor tugs arranged under a glass canopy at dusk
+pc-0859	recent_unknown	cap-recent-040	none	a delivery quadcopter parked along a concrete boardwalk at night
+pc-0860	recent_unknown	cap-recent-040	none	two folding e-bikes arranged along a concrete boardwalk in morning fog
+pc-0861	recent_unknown	cap-recent-041	none	three solar panel arrays arranged along a concrete boardwalk at sunrise
+pc-0862	recent_unknown	cap-recent-041	none	a 3d filament printer parked along a concrete boardwalk under overcast sky
+pc-0863	recent_unknown	cap-recent-042	none	two autonomous parcel rovers arranged along a concrete boardwalk after rain
+pc-0864	recent_unknown	cap-recent-042	none	three rooftop wind turbines arranged along a concrete boardwalk in drizzle
+pc-0865	recent_unknown	cap-recent-043	none	a wireless charging stand parked along a concrete boardwalk under overcast sky
+pc-0866	recent_unknown	cap-recent-043	none	two e-ink tablets arranged along a concrete boardwalk after rain
+pc-0867	recent_unknown	cap-recent-044	none	three lidar survey poles arranged along a concrete boardwalk in drizzle
+pc-0868	recent_unknown	cap-recent-044	none	a robot floor cleaner parked along a concrete boardwalk at midday
+pc-0869	recent_unknown	cap-recent-045	none	two induction cooktops arranged along a concrete boardwalk in winter frost
+pc-0870	recent_unknown	cap-recent-045	none	three smart parcel lockers arranged along a concrete boardwalk at twilight
+pc-0871	recent_unknown	cap-recent-046	none	a action helmet camera parked along a concrete boardwalk at dusk
+pc-0872	recent_unknown	cap-recent-046	none	two portable power stations arranged along a concrete boardwalk in winter frost
+pc-0873	recent_unknown	cap-recent-047	none	three cargo trike chargers arranged along a concrete boardwalk at twilight
+pc-0874	recent_unknown	cap-recent-047	none	a compact projector cube parked along a concrete boardwalk at dusk
+pc-0875	recent_unknown	cap-recent-048	none	two weather telemetry buoys arranged along a concrete boardwalk at night
+pc-0876	recent_unknown	cap-recent-048	none	three folding solar blankets arranged along a concrete boardwalk in morning fog
+pc-0877	recent_unknown	cap-recent-049	none	a railroad lidar scanner parked along a concrete boardwalk at sunrise
+pc-0878	recent_unknown	cap-recent-049	none	two hydrofoil commuter pods arranged along a concrete boardwalk under overcast sky
+pc-0879	recent_unknown	cap-recent-050	none	three automated bike docks arranged along a concrete boardwalk in morning fog
+pc-0880	recent_unknown	cap-recent-050	none	a hologram ticket kiosk parked along a concrete boardwalk at sunrise
+pc-0881	recent_unknown	cap-recent-051	none	two sensor mesh beacons arranged along a concrete boardwalk under overcast sky
+pc-0882	recent_unknown	cap-recent-051	none	three pocket thermal cameras arranged along a concrete boardwalk after rain
+pc-0883	recent_unknown	cap-recent-052	none	a modular micro-greenhouse parked along a concrete boardwalk in drizzle
+pc-0884	recent_unknown	cap-recent-052	none	two electric harbor tugs arranged along a concrete boardwalk at midday
+pc-0885	recent_unknown	cap-recent-053	none	three delivery quadcopters arranged on a wooden workbench in winter frost
+pc-0886	recent_unknown	cap-recent-053	none	a folding e-bike parked on a wooden workbench in drizzle
+pc-0887	recent_unknown	cap-recent-054	none	two solar panel arrays arranged on a wooden workbench at midday
+pc-0888	recent_unknown	cap-recent-054	none	three 3d filament printers arranged on a wooden workbench in winter frost
+pc-0889	recent_unknown	cap-recent-055	none	a autonomous parcel rover parked on a wooden workbench at twilight
+pc-0890	recent_unknown	cap-recent-055	none	two rooftop wind turbines arranged on a wooden workbench at dusk
+pc-0891	recent_unknown	cap-recent-056	none	three wireless charging stands arranged on a wooden workbench at night
+pc-0892	recent_unknown	cap-recent-056	none	a e-ink tablet parked on a wooden workbench in morning fog
+pc-0893	recent_unknown	cap-recent-057	none	two lidar survey poles arranged on a wooden workbench at dusk
+pc-0894	recent_unknown	cap-recent-057	none	three robot floor cleaners arranged on a wooden workbench at night
+pc-0895	recent_unknown	cap-recent-058	none	a induction cooktop parked on a wooden workbench in morning fog
+pc-0896	recent_unknown	cap-recent-058	none	two smart parcel lockers arranged on a wooden workbench at sunrise
+pc-0897	recent_unknown	cap-recent-059	none	three action helmet cameras arranged on a wooden workbench under overcast sky
+pc-0898	recent_unknown	cap-recent-059	none	a portable power station parked on a wooden workbench after rain
+pc-0899	recent_unknown	cap-recent-060	none	two cargo trike chargers arranged on a wooden workbench in drizzle
+pc-0900	recent_unknown	cap-recent-060	none	three compact projector cubes arranged on a wooden workbench under overcast sky
+pc-0901	recent_unknown	cap-recent-061	none	a weather telemetry buoy parked on a wooden workbench after rain
+pc-0902	recent_unknown	cap-recent-061	none	two folding solar blankets arranged on a wooden workbench in drizzle
+pc-0903	recent_unknown	cap-recent-062	none	three railroad lidar scanners arranged on a wooden workbench at midday
+pc-0904	recent_unknown	cap-recent-062	none	a hydrofoil commuter pod parked on a wooden workbench in winter frost
+pc-0905	recent_unknown	cap-recent-063	none	two automated bike docks arranged on a wooden workbench at twilight
+pc-0906	recent_unknown	cap-recent-063	none	three hologram ticket kiosks arranged on a wooden workbench at dusk
+pc-0907	recent_unknown	cap-recent-064	none	a sensor mesh beacon parked on a wooden workbench in winter frost
+pc-0908	recent_unknown	cap-recent-064	none	two pocket thermal cameras arranged on a wooden workbench at twilight
+pc-0909	recent_unknown	cap-recent-065	none	three modular micro-greenhouses arranged on a wooden workbench at dusk
+pc-0910	recent_unknown	cap-recent-065	none	a electric harbor tug parked on a wooden workbench at night
+pc-0911	recent_unknown	cap-recent-066	none	two delivery quadcopters arranged at a sunlit courtyard in morning fog
+pc-0912	recent_unknown	cap-recent-066	none	three folding e-bikes arranged at a sunlit courtyard at sunrise
+pc-0913	recent_unknown	cap-recent-067	none	a solar panel array parked at a sunlit courtyard under overcast sky
+pc-0914	recent_unknown	cap-recent-067	none	two 3d filament printers arranged at a sunlit courtyard in morning fog
+pc-0915	recent_unknown	cap-recent-068	none	three autonomous parcel rovers arranged at a sunlit courtyard at sunrise
+pc-0916	recent_unknown	cap-recent-068	none	a rooftop wind turbine parked at a sunlit courtyard under overcast sky
+pc-0917	recent_unknown	cap-recent-069	none	two wireless charging stands arranged at a sunlit courtyard after rain
+pc-0918	recent_unknown	cap-recent-069	none	three e-ink tablets arranged at a sunlit courtyard in drizzle
+pc-0919	recent_unknown	cap-recent-070	none	a lidar survey pole parked at a sunlit courtyard at midday
+pc-0920	recent_unknown	cap-recent-070	none	two robot floor cleaners arranged at a sunlit courtyard in winter frost
+pc-0921	recent_unknown	cap-recent-071	none	three induction cooktops arranged at a sunlit courtyard in drizzle
+pc-0922	recent_unknown	cap-recent-071	none	a smart parcel locker parked at a sunlit courtyard at midday
+pc-0923	recent_unknown	cap-recent-072	none	two action helmet cameras arranged at a sunlit courtyard in winter frost
+pc-0924	recent_unknown	cap-recent-072	none	three portable power stations arranged at a sunlit courtyard at twilight
+pc-0925	recent_unknown	cap-recent-073	none	a cargo trike charger parked at a sunlit courtyard at dusk
+pc-0926	recent_unknown	cap-recent-073	none	two compact projector cubes arranged at a sunlit courtyard at night
+pc-0927	recent_unknown	cap-recent-074	none	three weather telemetry buoys arranged at a sunlit courtyard in morning fog
+pc-0928	recent_unknown	cap-recent-074	none	a folding solar blanket parked at a sunlit courtyard at dusk
+pc-0929	recent_unknown	cap-recent-075	none	two railroad lidar scanners arranged at a sunlit courtyard at night
+pc-0930	recent_unknown	cap-recent-075	none	three hydrofoil commuter pods arranged at a sunlit courtyard in morning fog
+pc-0931	recent_unknown	cap-recent-076	none	a automated bike dock parked at a sunlit courtyard at sunrise
+pc-0932	recent_unknown	cap-recent-076	none	two hologram ticket kiosks arranged at a sunlit courtyard under overcast sky
+pc-0933	recent_unknown	cap-recent-077	none	three sensor mesh beacons arranged at a sunlit courtyard after rain
+pc-0934	recent_unknown	cap-recent-077	none	a pocket thermal camera parked at a sunlit courtyard in drizzle
+pc-0935	recent_unknown	cap-recent-078	none	two modular micro-greenhouses arranged at a sunlit courtyard under overcast sky
+pc-0936	recent_unknown	cap-recent-078	none	three electric harbor tugs arranged at a sunlit courtyard after rain
+pc-0937	recent_unknown	cap-recent-079	none	a delivery quadcopter parked next to a ferry ramp in drizzle
+pc-0938	recent_unknown	cap-recent-079	none	two folding e-bikes arranged next to a ferry ramp at midday
+pc-0939	recent_unknown	cap-recent-080	none	three solar panel arrays arranged next to a ferry ramp in winter frost
+pc-0940	recent_unknown	cap-recent-080	none	a 3d filament printer parked next to a ferry ramp at twilight
+pc-0941	recent_unknown	cap-recent-081	none	two autonomous parcel rovers arranged next to a ferry ramp at dusk
+pc-0942	recent_unknown	cap-recent-081	none	three rooftop wind turbines arranged next to a ferry ramp in winter frost
+pc-0943	recent_unknown	cap-recent-082	none	a wireless charging stand parked next to a ferry ramp at twilight
+pc-0944	recent_unknown	cap-recent-082	none	two e-ink tablets arranged next to a ferry ramp at dusk
+pc-0945	recent_unknown	cap-recent-083	none	three lidar survey poles arranged next to a ferry ramp at night
+pc-0946	recent_unknown	cap-recent-083	none	a robot floor cleaner parked next to a ferry ramp in morning fog
+pc-0947	recent_unknown	cap-recent-084	none	two induction cooktops arranged next to a ferry ramp at sunrise
+pc-0948	recent_unknown	cap-recent-084	none	three smart parcel lockers arranged next to a ferry ramp under overcast sky
+pc-0949	recent_unknown	cap-recent-085	none	a action helmet camera parked next to a ferry ramp in morning fog
+pc-0950	recent_unknown	cap-recent-085	none	two portable power stations arranged next to a ferry ramp at sunrise
+pc-0951	recent_unknown	cap-recent-086	none	three cargo trike chargers arranged next to a ferry ramp under overcast sky
+pc-0952	recent_unknown	cap-recent-086	none	a compact projector cube parked next to a ferry ramp after rain
+pc-0953	recent_unknown	cap-recent-087	none	two weather telemetry buoys arranged next to a ferry ramp in drizzle
+pc-0954	recent_unknown	cap-recent-087	none	three folding solar blankets arranged next to a ferry ramp at midday
+pc-0955	recent_unknown	cap-recent-088	none	a railroad lidar scanner parked next to a ferry ramp in winter frost
+pc-0956	recent_unknown	cap-recent-088	none	two hydrofoil commuter pods arranged next to a ferry ramp in drizzle
+pc-0957	recent_unknown	cap-recent-089	none	three automated bike docks arranged next to a ferry ramp at midday
+pc-0958	recent_unknown	cap-recent-089	none	a hologram ticket kiosk parked next to a ferry ramp in winter frost
+pc-0959	recent_unknown	cap-recent-090	none	two sensor mesh beacons arranged next to a ferry ramp at twilight
+pc-0960	recent_unknown	cap-recent-090	none	three pocket thermal cameras arranged next to a ferry ramp at dusk
+pc-0961	recent_unknown	cap-recent-091	none	a modular micro-greenhouse parked next to a ferry ramp at night
+pc-0962	recent_unknown	cap-recent-091	none	two electric harbor tugs arranged next to a ferry ramp in morning fog
+pc-0963	recent_unknown	cap-recent-092	none	three delivery quadcopters arranged inside a bright workshop at dusk
+pc-0964	recent_unknown	cap-recent-092	none	a folding e-bike parked inside a bright workshop at night
+pc-0965	recent_unknown	cap-recent-093	none	two solar panel arrays arranged inside a bright workshop in morning fog
+pc-0966	recent_unknown	cap-recent-093	none	three 3d filament printers arranged inside a bright workshop at sunrise
+pc-0967	recent_unknown	cap-recent-094	none	a autonomous parcel rover parked inside a bright workshop under overcast sky
+pc-0968	recent_unknown	cap-recent-094	none	two rooftop wind turbines arranged inside a bright workshop after rain
+pc-0969	recent_unknown	cap-recent-095	none	three wireless charging stands arranged inside a bright workshop in drizzle
+pc-0970	recent_unknown	cap-recent-095	none	a e-ink tablet parked inside a bright workshop under overcast sky
+pc-0971	recent_unknown	cap-recent-096	none	two lidar survey poles arranged inside a bright workshop after rain
+pc-0972	recent_unknown	cap-recent-096	none	three robot floor cleaners arranged inside a bright workshop in drizzle
+pc-0973	recent_unknown	cap-recent-097	none	a induction cooktop parked inside a bright workshop at midday
+pc-0974	recent_unknown	cap-recent-097	none	two smart parcel lockers arranged inside a bright workshop in winter frost
+pc-0975	recent_unknown	cap-recent-098	none	three action helmet cameras arranged inside a bright workshop at twilight
+pc-0976	recent_unknown	cap-recent-098	none	a portable power station parked inside a bright workshop at dusk
+pc-0977	recent_unknown	cap-recent-099	none	two cargo trike chargers arranged inside a bright workshop in winter frost
+pc-0978	recent_unknown	cap-recent-099	none	three compact projector cubes arranged inside a bright workshop at twilight
+pc-0979	recent_unknown	cap-recent-100	none	a weather telemetry buoy parked inside a bright workshop at dusk
+pc-0980	recent_unknown	cap-recent-100	none	two folding solar blankets arranged inside a bright workshop at night
+pc-0981	recent_unknown	cap-recent-101	none	three railroad lidar scanners arranged inside a bright workshop in morning fog
+pc-0982	recent_unknown	cap-recent-101	none	a hydrofoil commuter pod parked inside a bright workshop at sunrise
+pc-0983	recent_unknown	cap-recent-102	none	two automated bike docks arranged inside a bright workshop under overcast sky
+pc-0984	recent_unknown	cap-recent-102	none	three hologram ticket kiosks arranged inside a bright workshop in morning fog
+pc-0985	recent_unknown	cap-recent-103	none	a sensor mesh beacon parked inside a bright workshop at sunrise
+pc-0986	recent_unknown	cap-recent-103	none	two pocket thermal cameras arranged inside a bright workshop under overcast sky
+pc-0987	recent_unknown	cap-recent-104	none	three modular micro-greenhouses arranged inside a bright workshop after rain
+pc-0988	recent_unknown	cap-recent-104	none	a electric harbor tug parked inside a bright workshop in drizzle
+pc-0989	recent_unknown	cap-recent-105	none	two delivery quadcopters arranged near a harbor crosswalk at midday
+pc-0990	recent_unknown	cap-recent-105	none	three folding e-bikes arranged near a harbor crosswalk in winter frost
+pc-0991	recent_unknown	cap-recent-106	none	a solar panel array parked near a harbor crosswalk in drizzle
+pc-0992	recent_unknown	cap-recent-106	none	two 3d filament printers arranged near a harbor crosswalk at midday
+pc-0993	recent_unknown	cap-recent-107	none	three autonomous parcel rovers arranged near a harbor crosswalk in winter frost
+pc-0994	recent_unknown	cap-recent-107	none	a rooftop wind turbine parked near a harbor crosswalk at twilight
+pc-0995	recent_unknown	cap-recent-108	none	two wireless charging stands arranged near a harbor crosswalk at dusk
+pc-0996	recent_unknown	cap-recent-108	none	three e-ink tablets arranged near a harbor crosswalk at night
+pc-0997	recent_unknown	cap-recent-109	none	a lidar survey pole parked near a harbor crosswalk in morning fog
+pc-0998	recent_unknown	cap-recent-109	none	two robot floor cleaners arranged near a harbor crosswalk at dusk
+pc-0999	recent_unknown	cap-recent-110	none	three induction cooktops arranged near a harbor crosswalk at night
+pc-1000	recent_unknown	cap-recent-110	none	a smart parcel locker parked near a harbor crosswalk in morning fog
+pc-1001	recent_unknown	cap-recent-111	none	two action helmet cameras arranged near a harbor crosswalk at sunrise
+pc-1002	recent_unknown	cap-recent-111	none	three portable power stations arranged near a harbor crosswalk under overcast sky
+pc-1003	recent_unknown	cap-recent-112	none	a cargo trike charger parked near a harbor crosswalk after rain
+pc-1004	recent_unknown	cap-recent-112	none	two compact projector cubes arranged near a harbor crosswalk in drizzle
+pc-1005	recent_unknown	cap-recent-113	none	three weather telemetry buoys arranged near a harbor crosswalk under overcast sky
+pc-1006	recent_unknown	cap-recent-113	none	a folding solar blanket parked near a harbor crosswalk after rain
+pc-1007	recent_unknown	cap-recent-114	none	two railroad lidar scanners arranged near a harbor crosswalk in drizzle
+pc-1008	recent_unknown	cap-recent-114	none	three hydrofoil commuter pods arranged near a harbor crosswalk at midday
+pc-1009	recent_unknown	cap-recent-115	none	a automated bike dock parked near a harbor crosswalk in winter frost
+pc-1010	recent_unknown	cap-recent-115	none	two hologram ticket kiosks arranged near a harbor crosswalk at twilight
+pc-1011	recent_unknown	cap-recent-116	none	three sensor mesh beacons arranged near a harbor crosswalk at dusk
+pc-1012	recent_unknown	cap-recent-116	none	a pocket thermal camera parked near a harbor crosswalk in winter frost
+pc-1013	recent_unknown	cap-recent-117	none	two modular micro-greenhouses arranged near a harbor crosswalk at twilight
+pc-1014	recent_unknown	cap-recent-117	none	three electric harbor tugs arranged near a harbor crosswalk at dusk
+pc-1015	recent_unknown	cap-recent-118	none	a delivery quadcopter parked on a flat rooftop at night
+pc-1016	recent_unknown	cap-recent-118	none	two folding e-bikes arranged on a flat rooftop in morning fog
+pc-1017	recent_unknown	cap-recent-119	none	three solar panel arrays arranged on a flat rooftop at sunrise
+pc-1018	recent_unknown	cap-recent-119	none	a 3d filament printer parked on a flat rooftop under overcast sky
+pc-1019	recent_unknown	cap-recent-120	none	two autonomous parcel rovers arranged on a flat rooftop in morning fog
+pc-1020	recent_unknown	cap-recent-120	none	three rooftop wind turbines arranged on a flat rooftop at sunrise
+pc-1021	recent_unknown	cap-recent-121	none	a wireless charging stand parked on a flat rooftop under overcast sky
+pc-1022	recent_unknown	cap-recent-121	none	two e-ink tablets arranged on a flat rooftop after rain
+pc-1023	recent_unknown	cap-recent-122	none	three lidar survey poles arranged on a flat rooftop in drizzle
+pc-1024	recent_unknown	cap-recent-122	none	a robot floor cleaner parked on a flat rooftop at midday
+pc-1025	recent_unknown	cap-recent-123	none	two induction cooktops arranged on a flat rooftop in winter frost
+pc-1026	recent_unknown	cap-recent-123	none	three smart parcel lockers arranged on a flat rooftop in drizzle
+pc-1027	recent_unknown	cap-recent-124	none	a action helmet camera parked on a flat rooftop at midday
+pc-1028	recent_unknown	cap-recent-124	none	two portable power stations arranged on a flat rooftop in winter frost
+pc-1029	recent_unknown	cap-recent-125	none	three cargo trike chargers arranged on a flat rooftop at twilight
+pc-1030	recent_unknown	cap-recent-125	none	a compact projector cube parked on a flat rooftop at dusk
+pc-1031	recent_unknown	cap-recent-126	none	two weather telemetry buoys arranged on a flat rooftop at night
+pc-1032	recent_unknown	cap-recent-126	none	three folding solar blankets arranged on a flat rooftop in morning fog
+pc-1033	recent_unknown	cap-recent-127	none	a railroad lidar scanner parked on a flat rooftop at dusk
+pc-1034	recent_unknown	cap-recent-127	none	two hydrofoil commuter pods arranged on a flat rooftop at night
+pc-1035	recent_unknown	cap-recent-128	none	three automated bike docks arranged on a flat rooftop in morning fog
+pc-1036	recent_unknown	cap-recent-128	none	a hologram ticket kiosk parked on a flat rooftop at sunrise
+pc-1037	recent_unknown	cap-recent-129	none	two sensor mesh beacons arranged on a flat rooftop under overcast sky
+pc-1038	recent_unknown	cap-recent-129	none	three pocket thermal cameras arranged on a flat rooftop after rain
+pc-1039	recent_unknown	cap-recent-130	none	a modular micro-greenhouse parked on a flat rooftop in drizzle
+pc-1040	recent_unknown	cap-recent-130	none	two electric harbor tugs arranged on a flat rooftop under overcast sky

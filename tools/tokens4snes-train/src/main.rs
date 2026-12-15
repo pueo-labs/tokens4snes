@@ -20,6 +20,7 @@ mod model;
 mod planner;
 mod queue;
 mod runs;
+mod sealed;
 mod teach;
 mod tok;
 mod train;
@@ -374,7 +375,8 @@ fn dispatch(args: &[String]) -> Result<String, String> {
         Some("tok-train") => bpe::train(args),
         Some("tok-eval") => bpe::eval(args),
         Some("tok-fallback") => fallback::run(args),
-        _ => Err("usage: tokens4snes-train check|smoke|bench|decide|tok-train|tok-eval|queue [--backend cuda|cpu] [--parent models/stories260K.bin] [--out file]".into()),
+        Some("sealed-check") => sealed::run(args),
+        _ => Err("usage: tokens4snes-train check|smoke|bench|decide|tok-train|tok-eval|sealed-check|queue [--backend cuda|cpu] [--parent models/stories260K.bin] [--out file]".into()),
     }
 }
 

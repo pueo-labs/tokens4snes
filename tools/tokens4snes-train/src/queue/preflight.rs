@@ -264,6 +264,42 @@ fn vram_mib(gpu: u32) -> Result<u64, String> {
     decimal(text.trim()).ok_or_else(|| format!("invalid free VRAM reading for GPU {gpu}"))
 }
 
+/// Best-effort read of physical GPU model name and driver version via system `nvidia-smi`.
+/// Returns `None` when `nvidia-smi` is absent, fails, or times out.
+pub(crate) fn gpu_identity(gpu: u32) -> Option<(String, String)> {
+    let smi = nvidia_smi().ok()?;
+    let mut child = Command::new(smi)
+        .arg(format!("--id={gpu}"))
+        .args(["--query-gpu=name,driver_version", "--format=csv,noheader"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => break,
+            Ok(Some(_)) | Err(_) => return None,
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let mut text = String::new();
+    child.stdout.take()?.take(512).read_to_string(&mut text).ok()?;
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+    let (name, driver) = line.rsplit_once(',')?;
+    let (name, driver) = (name.trim(), driver.trim());
+    if name.is_empty() || driver.is_empty() {
+        return None;
+    }
+    Some((name.to_string(), driver.to_string()))
+}
+
 fn check_server(addr: SocketAddr, listening: bool) -> Result<(), String> {
     match (
         listening,

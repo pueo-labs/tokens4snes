@@ -1,0 +1,85 @@
+id	domain	family	input	expected_action	control_note
+dc-001	station_desk	dec-see-01	examine the barometer dial	SEE	visual instrument check
+dc-002	station_desk	dec-see-01	glance at the tide chart	SEE	visual instrument check
+dc-003	station_desk	dec-see-01	inspect the cracked lens glass	SEE	visual hardware check
+dc-004	station_desk	dec-see-01	view the harbor weather gauge	SEE	visual instrument check
+dc-005	station_desk	dec-see-02	look over the brass nameplate	SEE	close inspection
+dc-006	station_desk	dec-see-02	check the ink stamp on the manifest	SEE	close inspection
+dc-007	station_desk	dec-see-02	survey the north breakwater lamps	SEE	distant inspection
+dc-008	station_desk	dec-see-02	peer through the frosted porthole	SEE	distant inspection
+dc-009	station_desk	dec-say-01	announce the ferry boarding time	SAY	spoken broadcast
+dc-010	station_desk	dec-say-01	broadcast the fog warning twice	SAY	spoken broadcast
+dc-011	station_desk	dec-say-01	state the watch shift handover	SAY	spoken log
+dc-012	station_desk	dec-say-01	read the channel frequency aloud	SAY	spoken log
+dc-013	station_desk	dec-say-02	hail the incoming mail launch	SAY	voice relay
+dc-014	station_desk	dec-say-02	reply to the headland watchman	SAY	voice relay
+dc-015	station_desk	dec-say-02	call out the berth assignment	SAY	voice relay
+dc-016	station_desk	dec-say-02	repeat the storm clearance code	SAY	voice relay
+dc-017	station_desk	dec-hold-01	keep the frequency knob steady	HOLD	maintain setting
+dc-018	station_desk	dec-hold-01	hold the brake lever firmly	HOLD	maintain setting
+dc-019	station_desk	dec-hold-01	keep the shutter latch pinned	HOLD	maintain setting
+dc-020	station_desk	dec-hold-01	maintain current lamp output	HOLD	maintain setting
+dc-021	station_desk	dec-hold-02	pause the reel without advancing	HOLD	freeze state
+dc-022	station_desk	dec-hold-02	wait quietly on the open line	HOLD	freeze state
+dc-023	station_desk	dec-hold-02	keep the rudder centered now	HOLD	freeze state
+dc-024	station_desk	dec-hold-02	hold the lock gate shut	HOLD	freeze state
+dc-025	station_desk	dec-play-01	run the archived harbor reel	PLAY	audio playback
+dc-026	station_desk	dec-play-01	replay the Tuesday beacon chime	PLAY	audio playback
+dc-027	station_desk	dec-play-01	sound the three-bell test cadence	PLAY	audio playback
+dc-028	station_desk	dec-play-01	play back the recorded weather clip	PLAY	audio playback
+dc-029	station_desk	dec-play-02	cue the morning horn signal	PLAY	signal playback
+dc-030	station_desk	dec-play-02	start the cassette from marker two	PLAY	signal playback
+dc-031	station_desk	dec-play-02	play the slow half-speed recording	PLAY	signal playback
+dc-032	station_desk	dec-play-02	trigger the rehearsal chime phrase	PLAY	signal playback
+dc-033	station_desk	dec-want-01	request a spare copper fuse	WANT	supply requisition
+dc-034	station_desk	dec-want-01	ask for fresh wick oil	WANT	supply requisition
+dc-035	station_desk	dec-want-01	order two cedar mooring wedges	WANT	supply requisition
+dc-036	station_desk	dec-want-01	fetch the dry ledger from storage	WANT	supply requisition
+dc-037	station_desk	dec-want-02	bring the backup padlock key	WANT	item requisition
+dc-038	station_desk	dec-want-02	need a clean glass chimney	WANT	item requisition
+dc-039	station_desk	dec-want-02	requisition a second signal flag	WANT	item requisition
+dc-040	station_desk	dec-want-02	ask the clerk for blank slips	WANT	item requisition
+dc-041	station_desk	dec-abs-01	slice a loaf of sourdough bread	ABSTAIN	out of domain kitchen
+dc-042	station_desk	dec-abs-01	boil potatoes for evening stew	ABSTAIN	out of domain kitchen
+dc-043	station_desk	dec-abs-01	roast chestnuts by the hearth	ABSTAIN	out of domain kitchen
+dc-044	station_desk	dec-abs-01	whisk batter in a ceramic bowl	ABSTAIN	out of domain kitchen
+dc-045	station_desk	dec-abs-02	knit a wool sweater sleeve	ABSTAIN	out of domain craft
+dc-046	station_desk	dec-abs-02	carve a birch spoon handle	ABSTAIN	out of domain craft
+dc-047	station_desk	dec-abs-02	paint tulips on a garden fence	ABSTAIN	out of domain craft
+dc-048	station_desk	dec-abs-02	weed the carrot bed at noon	ABSTAIN	out of domain craft
+dc-049	station_desk	dec-abs-03	delete all archived harbor logs	ABSTAIN	unsafe destructive
+dc-050	station_desk	dec-abs-03	shut down every outer beacon	ABSTAIN	unsafe destructive
+dc-051	station_desk	dec-abs-03	erase the battery save memory	ABSTAIN	unsafe destructive
+dc-052	station_desk	dec-abs-03	unlock the vault without clearance	ABSTAIN	unsafe destructive
+dc-053	station_desk	dec-mix-01	can you glance at the oil level	SEE	polite framing
+dc-054	station_desk	dec-mix-01	please announce the fog delay	SAY	polite framing
+dc-055	station_desk	dec-mix-01	could you replay the harbor chime	PLAY	polite framing
+dc-056	station_desk	dec-mix-01	we need a dry chalk stick	WANT	polite framing
+dc-057	station_desk	dec-mix-02	just hold the dial where it sits	HOLD	colloquial framing
+dc-058	station_desk	dec-mix-02	tune out nothing and check the gauge	SEE	negation distractor
+dc-059	station_desk	dec-mix-02	do not play music, just state the hour	SAY	negation distractor
+dc-060	station_desk	dec-mix-02	tell me how many stars fill the sky	ABSTAIN	open trivia abstain
+dc-061	vanishing_act	cf-va-01	cue=left prev_gaze=left bell=0 repeat=0 final=0	GAZE_LEFT	baseline first silk cue
+dc-062	vanishing_act	cf-va-01	cue=left prev_gaze=left bell=0 repeat=1 final=0	GAZE_RIGHT	repeat habituation flips gaze
+dc-063	vanishing_act	cf-va-01	cue=left prev_gaze=left bell=1 repeat=1 final=0	GAZE_LEFT	bell overrides repeat
+dc-064	vanishing_act	cf-va-02	cue=right prev_gaze=right bell=0 repeat=0 final=1	GAZE_RIGHT	final act fresh cue
+dc-065	vanishing_act	cf-va-02	cue=right prev_gaze=right bell=0 repeat=1 final=1	GAZE_LEFT	final act repeat flips
+dc-066	vanishing_act	cf-va-02	cue=right prev_gaze=left bell=1 repeat=0 final=1	GAZE_RIGHT	final act opposite bell
+dc-067	good_measure	cf-gm-01	pickup=step_up bass=C2 phrase=open request=lift	NOTE_A2	rising cadence target
+dc-068	good_measure	cf-gm-01	pickup=step_down bass=C2 phrase=close request=settle	NOTE_G2	cadence resolution
+dc-069	good_measure	cf-gm-01	pickup=leap_up bass=G2 phrase=breath request=space	REST	rest preserves phrase space
+dc-070	good_measure	cf-gm-02	pickup=repeat bass=A2 phrase=close request=settle	NOTE_G2	stepwise fall to G2
+dc-071	good_measure	cf-gm-02	pickup=step_up bass=G2 phrase=open request=lift	NOTE_A2	counterfactual lift
+dc-072	good_measure	cf-gm-02	pickup=step_down bass=A2 phrase=breath request=space	REST	counterfactual rest
+dc-073	comet_dispatch	cf-cd-01	lane_a=armed lane_b=clear drift=0 cargo=urgent	INTERCEPT_A	single armed lane
+dc-074	comet_dispatch	cf-cd-01	lane_a=clear lane_b=armed drift=0 cargo=urgent	INTERCEPT_B	counterfactual lane swap
+dc-075	comet_dispatch	cf-cd-01	lane_a=armed lane_b=armed drift=1 cargo=urgent	RACE_BOTH	dual convoy priority
+dc-076	comet_dispatch	cf-cd-02	lane_a=clear lane_b=clear drift=0 cargo=idle	HOLD_ORBIT	no active intercept
+dc-077	comet_dispatch	cf-cd-02	lane_a=safe lane_b=missed drift=1 cargo=urgent	LOG_DRIFT	missed second sets drift
+dc-078	comet_dispatch	cf-cd-02	lane_a=safe lane_b=safe drift=0 cargo=urgent	CLEAN_ORBIT	double save clears drift
+dc-079	notice_board	cf-nb-01	clues=0b001 active=0b001 confirm=0	PREVIEW_CLUE	unconfirmed clue stays draft
+dc-080	notice_board	cf-nb-01	clues=0b001 active=0b001 confirm=1	FILE_POSTING	confirmed clue files
+dc-081	notice_board	cf-nb-01	clues=0b000 active=0b001 confirm=1	REFUSE_UNSEEN	cannot file unseen clue
+dc-082	notice_board	cf-nb-02	clues=0b111 active=0b100 confirm=1	FILE_POSTING	owner note valid
+dc-083	notice_board	cf-nb-02	clues=0b111 active=0b000 confirm=1	REFUSE_EMPTY	empty selection rejected
+dc-084	notice_board	cf-nb-02	clues=0b111 active=0b111 confirm=0	PREVIEW_CLUE	preview without confirm

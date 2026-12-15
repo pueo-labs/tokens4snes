@@ -191,8 +191,9 @@ pub fn build(args: &[String]) -> Result<String, String> {
         }
     }
     let provenance = provenance(args)?;
+    let sealed_guard = crate::sealed::SealedGuard::discover(flag(args, "--sealed-manifest").as_deref())?;
     if dir.is_file() {
-        return build_text(&dir, &out, &tok, max_docs, &exclude, &provenance);
+        return build_text(&dir, &out, &tok, max_docs, &exclude, sealed_guard.as_ref(), &provenance);
     }
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .map_err(|e| format!("read {}: {e}", dir.display()))?
@@ -218,6 +219,9 @@ pub fn build(args: &[String]) -> Result<String, String> {
                 let Some(path) = files.get(i) else { break };
                 let result = (|| -> FileOut {
                     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+                    if let Some(guard) = sealed_guard.as_ref() {
+                        guard.check_raw_file(&path.display().to_string(), &bytes)?;
+                    }
                     let hash = sha256_hex(&bytes);
                     let reader = SerializedFileReader::new(bytes::Bytes::from(bytes)).map_err(|e| e.to_string())?;
                     let schema = reader.metadata().file_metadata().schema_descr();
@@ -234,6 +238,9 @@ pub fn build(args: &[String]) -> Result<String, String> {
                         let text = row.get_string(ti).map_err(|e| e.to_string())?.trim();
                         if text.is_empty() {
                             continue;
+                        }
+                        if let Some(guard) = sealed_guard.as_ref() {
+                            guard.check_document(&path.display().to_string(), text)?;
                         }
                         use sha2::{Digest, Sha256};
                         let digest: [u8; 32] = Sha256::digest(text.as_bytes()).into();
@@ -296,14 +303,28 @@ fn build_text(
     tok: &Tokenizer,
     max_docs: usize,
     exclude: &std::collections::HashSet<[u8; 32]>,
+    sealed_guard: Option<&crate::sealed::SealedGuard>,
     provenance: &str,
 ) -> Result<String, String> {
     use sha2::{Digest, Sha256};
     let raw = std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    let label = path.display().to_string();
+    if let Some(guard) = sealed_guard {
+        guard.check_raw_file(&label, &raw)?;
+    }
     let hash = sha256_hex(&raw);
     let text = std::str::from_utf8(&raw).map_err(|_| "input needs UTF-8")?;
     let stories: Vec<&str> =
         text.split("<|endoftext|>").map(str::trim).filter(|s| !s.is_empty()).take(max_docs).collect();
+    if let Some(guard) = sealed_guard {
+        for story in &stories {
+            let body = match story.strip_prefix("<|family:").and_then(|r| r.split_once("|>")) {
+                Some((_, rest)) => rest.trim(),
+                None => *story,
+            };
+            guard.check_document(&label, body)?;
+        }
+    }
     let threads = std::thread::available_parallelism().map_or(8, |n| n.get());
     let chunk = stories.len().div_ceil(threads).max(1);
     // (text digest, split bucket, token IDs, UTF-8 bytes) per document.
@@ -418,4 +439,69 @@ pub fn stats(args: &[String]) -> Result<String, String> {
         writeln!(out, "{f}\t{a}\t{s}\t{n}\t{t}").unwrap();
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn build_text_fails_closed_when_training_input_matches_a_sealed_set() {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "t4s-corpus-sealed-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(crate::sealed::DEFAULT_MANIFEST);
+        let guard = crate::sealed::SealedGuard::load(&manifest).unwrap();
+        let tok = crate::assist::tests::synthetic();
+        let exclude = std::collections::HashSet::new();
+        let prov = "\nsource\tfixture\nrevision\t1\nlicense\tCC0\nteacher\tnone\nteacher_license\tn/a\nrole\ttest\n";
+
+        // Planted leak: a sealed owner showcase prompt inside a training text file.
+        let leaked = root.join("leaked.txt");
+        std::fs::write(
+            &leaked,
+            "A clean harbor tale.\n<|endoftext|>\nrobot breakdancing on a New York street\n<|endoftext|>\n",
+        )
+        .unwrap();
+        let err = build_text(
+            &leaked,
+            &root.join("out-leaked"),
+            &tok,
+            usize::MAX,
+            &exclude,
+            Some(&guard),
+            prov,
+        )
+        .unwrap_err();
+        assert!(err.contains("sealed leak"), "{err}");
+        assert!(!root.join("out-leaked/manifest.tsv").exists());
+
+        // Clean original training input succeeds.
+        let clean = root.join("clean.txt");
+        std::fs::write(
+            &clean,
+            "One quiet harbor morning by the pier.\n<|endoftext|>\nTwo timber skiffs waited beside the stone quay.\n<|endoftext|>\n",
+        )
+        .unwrap();
+        build_text(
+            &clean,
+            &root.join("out-clean"),
+            &tok,
+            usize::MAX,
+            &exclude,
+            Some(&guard),
+            prov,
+        )
+        .unwrap();
+        assert!(root.join("out-clean/manifest.tsv").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
