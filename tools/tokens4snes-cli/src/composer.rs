@@ -7,11 +7,11 @@
 //! keeps the integer reference of the same composer and replays every
 //! caption on a libretro core against it.
 #[path = "composer_art.rs"]
-mod art;
+pub(crate) mod art;
 #[path = "composer_kit.rs"]
-mod kit;
+pub(crate) mod kit;
 #[path = "composer_ref.rs"]
-mod reference;
+pub(crate) mod reference;
 
 use crate::{emu, flag_path, rombuild, sfc};
 use reference::{Composer, CAPTIONS};

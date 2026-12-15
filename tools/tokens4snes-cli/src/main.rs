@@ -10,6 +10,7 @@ mod lowrank_screen;
 mod model_pkg;
 mod paired_kv_bench;
 mod pkg_cart;
+mod planner_cart;
 mod recurrent_bench;
 mod stats;
 mod ci;
@@ -203,6 +204,7 @@ fn dispatch() -> Result<(), String> {
         "night-bus-check" => finish("night-bus-check",json,night_bus::run(&repo,&args,true)),
         "pulse-check" => finish("pulse-check",json,pulse::run(&repo,&args,true)),
         "composer-check" => finish("composer-check",json,composer::run(&repo,&args,true)),
+        "planner-check" => finish("planner-check", json, planner_cart::run(&repo, &args)),
         "voice-study" => finish("voice-study",json,voice::study(&repo, &args)),
         "voice-duration" => finish("voice-duration",json,voice_duration::study(&repo, &args)),
         "sound-check" => finish("sound-check",json,sound::check_capture(&repo,&flag_path(&args,"--core").ok_or("sound-check needs --core")?,flag_path(&args,"--capture").as_deref())),
