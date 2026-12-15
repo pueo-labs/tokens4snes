@@ -437,8 +437,13 @@ mod tests {
     }
 }
 
+pub(crate) fn encode_brr(samples: &[i16], looped: bool) -> (Vec<u8>, u64, usize) {
+    encode(samples, looped)
+}
+
 #[path = "voice_units.rs"]
 mod units;
+pub(crate) use units::portrait::{MARKER as PORTRAIT_MARKER, art_for as portrait_art_for};
 pub(crate) use units::text::{build_text, pronounce};
 pub(crate) use units::timing;
 pub(crate) use units::{build, compose};

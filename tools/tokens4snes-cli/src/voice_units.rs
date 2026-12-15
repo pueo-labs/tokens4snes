@@ -3,7 +3,7 @@
 use super::{Path, emu, encode, flag_path, rombuild, sfc, sound};
 
 #[path = "voice_portrait.rs"]
-mod portrait;
+pub(super) mod portrait;
 #[path = "voice_text.rs"]
 pub(super) mod text;
 #[path = "voice_timing.rs"]
