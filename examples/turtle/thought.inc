@@ -338,14 +338,10 @@ PAD_CONSUMED=$7e369a
     sec
     sbc #8
     sta f:DISPLAY_DATA,x
-    lda a:LAST_PAD+1
-    and #3
+    lda a:STRIDE
     beq @idle
-    cmp #3
-    beq @idle
-    lda a:FRAME
-    and #8
-    lsr
+    lda a:STEPS
+    and #4
     bra @tile
 @idle:
     lda #0

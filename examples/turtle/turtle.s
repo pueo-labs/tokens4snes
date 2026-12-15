@@ -58,6 +58,9 @@ ARRIVAL=$70
     sta a:LAST_PAD
     lda #24
     sta a:POS
+    ; Dawn opens with subtle reed ripples visible even with sound muted.
+    lda #$0100
+    sta a:BIRD_CAUSE
     jsr read_journal
 .ifdef TURTLE_GAME
     jsr thought_boot
@@ -159,6 +162,7 @@ ARRIVAL=$70
     rep #$20
     .a16
     jsr echo
+    jsr pond_tick
     lda a:HELD
     bit #$1000
     beq @buttons
@@ -265,7 +269,7 @@ ARRIVAL=$70
     ldx #$1000
     stx VMADD
     ldx #tiles
-    ldy #14336
+    ldy #13824
     jsr transfer
     ldx #$4000
     stx VMADD
@@ -350,15 +354,10 @@ ARRIVAL=$70
     sec
     sbc #12
     sta a:$2104
-    lda a:LAST_PAD+1
-    and #3
-    cmp #3
+    lda a:STRIDE
     beq @idle
-    cmp #0
-    beq @idle
-    lda a:FRAME
-    and #8
-    lsr
+    lda a:STEPS
+    and #4
     bra @pose
 @idle:
     lda #0
@@ -367,28 +366,86 @@ ARRIVAL=$70
     lda a:FACE
     ora #$30
     sta a:$2104
+    ; Sprite 1 (16x16): kingfisher moves between reeds (loc 0) and willow (loc 1).
+    lda a:BIRD_LOC
+    bne @bird_willow
+    lda #136
+    sta a:$2104
+    lda #55
+    bra @bird_draw
+@bird_willow:
     lda #207
     sta a:$2104
-    lda a:DRAFT
-    cmp #4
-    bcc @hide_bird
-    lda a:POS
-    cmp #200
-    bcc @hide_bird
-    lda a:HISTORY
-    cmp #4
-    bcc @hide_bird
     lda #79
-    bra @bird
-@hide_bird:
-    lda #240
-@bird:
+@bird_draw:
     sta a:$2104
     lda #2
     sta a:$2104
     lda #$30
     sta a:$2104
-    ; Explicit high-table address after the matching two low-table objects.
+    ; Sprite 2 (8x8): readable visual clue on the water (works with sound muted).
+    lda a:BIRD_CAUSE+1
+    beq @hide_clue
+    cmp #2
+    beq @feather_clue
+    cmp #3
+    beq @willow_clue
+    ; Clue 1: pulsing ripple/bubble glint below the reed bank.
+    lda #126
+    sta a:$2104
+    lda a:FRAME
+    lsr
+    lsr
+    lsr
+    lsr
+    and #1
+    clc
+    adc #86
+    sta a:$2104
+    lda #6
+    bra @clue_attr
+@feather_clue:
+    ; Clue 2: floating blue feather trail where the kingfisher took flight.
+    lda #140
+    sta a:$2104
+    lda a:FRAME
+    lsr
+    lsr
+    lsr
+    lsr
+    and #1
+    clc
+    adc #88
+    sta a:$2104
+    lda #7
+    bra @clue_attr
+@willow_clue:
+    ; Clue 3: rising bubble trail beside the willow dive site.
+    lda #202
+    sta a:$2104
+    lda a:FRAME
+    lsr
+    lsr
+    lsr
+    lsr
+    and #1
+    clc
+    adc #102
+    sta a:$2104
+    lda #6
+@clue_attr:
+    sta a:$2104
+    lda #$30
+    sta a:$2104
+    bra @high_oam
+@hide_clue:
+    stz a:$2104
+    lda #240
+    sta a:$2104
+    stz a:$2104
+    stz a:$2104
+@high_oam:
+    ; Explicit high-table address: sprites 0 and 1 are 16x16, sprite 2 is 8x8.
     ; Keep both size bits paired with their current positions each VBlank.
     stz a:$2102
     lda #1
@@ -428,34 +485,14 @@ ARRIVAL=$70
 .endif
     lda #1
     sta a:STATUS
-    sep #$20
-    .a8
-    lda a:EPOCH
-    beq @done
-    cmp a:$2140
-    bne @done
-    lda #18
-    sta a:CALL_LEFT
+    jsr wildlife_observe
     lda a:ROUTE
     ldx a:DRAFT
     cpx #4
     bcc :+
     lda a:ARRIVAL
 :
-    sta a:CALL_ROUTE
-    inc a
-    sta a:$2141
-    ; Zero means the driver never answered. A wrap skips it.
-    lda a:EPOCH
-    inc a
-    bne :+
-    inc a
-:
-    sta a:EPOCH
-    sta a:$2140
-@done:
-    rep #$20
-    .a16
+    jsr trigger_call
     rts
 .endproc
 .proc echo
@@ -477,14 +514,7 @@ ARRIVAL=$70
     sep #$20
     .a8
     sta a:$2141
-    ; Zero means the driver never answered. A wrap skips it.
-    lda a:EPOCH
-    inc a
-    bne :+
-    inc a
-:
-    sta a:EPOCH
-    sta a:$2140
+    jsr advance_epoch
     rep #$20
     .a16
 @done:
@@ -505,6 +535,19 @@ ARRIVAL=$70
     stz a:FACE
     stz a:HISTORY_VIEW
     stz a:ARRIVAL
+    stz a:STRIDE
+    stz a:COOLDOWN
+    stz a:BIRD_TIMER
+    ; Preserve a scared flight trail across rest so the return visit can settle it.
+    lda a:BIRD_LOC
+    xba
+    and #255
+    cmp #2
+    beq :+
+    stz a:BIRD_LOC
+    lda #$0100
+    sta a:BIRD_CAUSE
+:
     lda #24
     sta a:POS
     sep #$20
@@ -589,20 +632,69 @@ ARRIVAL=$70
     cmp #4
     bne :+
     jsr thought_caption
-    bra @caption
+    brl @caption
 :
     lda a:STATUS
 .endif
-    beq @arrive
+    bne :+
+    brl @arrive
+:
     cmp #3
-    beq @journal
+    bne :+
+    brl @journal
+:
     cmp #2
-    beq @discard
+    bne :+
+    brl @discard
+:
     cmp #5
-    beq @kept
+    bne :+
+    brl @kept
+:
+    cmp #7
+    bne :+
+    brl @scared_line
+:
     lda a:DRAFT
+    cmp #1
+    bne @not_west
+    ; Directional Listen from the west bank points toward the active bird/trail.
+    lda a:BIRD_LOC
+    and #255
+    beq @call_east
+    ldx #trail_east
+    brl @caption
+@call_east:
+    ldx #call_east
+    brl @caption
+@not_west:
+    cmp #2
+    bne @not_reeds
+    lda a:BIRD_LOC
+    xba
+    and #255
+    cmp #1
+    beq @seen_reeds
+    lda a:BIRD_CAUSE
+    and #$ff00
+    cmp #$0200
+    beq @reed_trail
+    lda a:DRAFT
+    bra @describe
+@seen_reeds:
+    ldx #bird_reeds
+    bra @caption
+@reed_trail:
+    ldx #feather_trail
+    bra @caption
+@not_reeds:
     cmp #4
     bcc @describe
+    ; At the willow log: honor a settled trail return, then the remembered bank.
+    lda a:BIRD_CAUSE
+    and #255
+    cmp #3
+    beq @settled_line
     lda a:HISTORY
     and #255
     cmp #4
@@ -615,6 +707,12 @@ ARRIVAL=$70
     tax
     lda phrases,x
     tax
+    bra @caption
+@scared_line:
+    ldx #wings_willow
+    bra @caption
+@settled_line:
+    ldx #willow_settled
     bra @caption
 @old_sedge:
     ldx #from_reeds
@@ -740,6 +838,7 @@ ARRIVAL=$70
 .include "thought.inc"
 .endif
 .include "dive.inc"
+.include "wildlife.inc"
 .include "journal.inc"
 OWNER_TAG=$54
 .include "creative_battery.inc"
@@ -764,6 +863,12 @@ dive_far: .asciiz "WALK EAST TO THE LOG TO DIVE"
 dive_wait: .asciiz "WAIT FOR THE CALL TO FADE"
 from_reeds: .asciiz "LAST TIME THROUGH THE REEDS"
 from_leaves: .asciiz "LAST TIME BY THE CLOVER PATH"
+call_east: .asciiz "CALL EAST AMONG THE REEDS"
+trail_east: .asciiz "TRAIL EAST TOWARD THE WILLOW"
+bird_reeds: .asciiz "KINGFISHER WATCHES THE REEDS"
+wings_willow: .asciiz "WINGS FLASHED TO THE WILLOW"
+feather_trail: .asciiz "BLUE FEATHER AND BUBBLES"
+willow_settled: .asciiz "IT STAYS  BUBBLES BY THE LOG"
 empty: .asciiz "THIS PAGE IS STILL EMPTY"
 west: .asciiz "A WILLOW BRUSHED THE BANK"
 reed: .asciiz "WIND BENT THE REEDS"
@@ -780,7 +885,7 @@ shoreline: .res 512
 shell: .res 704
 water_map: .res 704
 scene: .res 2432
-tiles: .res 14336
+tiles: .res 13824
 .byte "TURTLE-WILLOW-DIVE",0
 dive_colors: .res 32
 dive_map: .res 896

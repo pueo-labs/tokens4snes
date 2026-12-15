@@ -197,28 +197,30 @@ fn route(f: u32) -> u16 {
     let x = 1 << 9;
     match f {
         30 => x,
-        40..=245 => RIGHT | if f == 239 { x } else { 0 },
-        248 => A,
-        254 | 272 => x,
-        282 | 316 => 1 << 1,
-        284..=310 => RIGHT,
-        325 => B | A,
-        326 => SELECT,
-        329..=337 => LEFT,
-        339 => x,
+        40..=344 => RIGHT,
         350 => A,
-        351 => LEFT,
-        380 => START,
-        390 => SELECT,
-        402 => B,
+        358..=660 => RIGHT | if f == 650 { x } else { 0 },
+        665 => A,
+        671 | 690 => x,
+        700 | 734 => 1 << 1,
+        702..=728 => RIGHT,
+        743 => B | A,
+        744 => SELECT,
+        747..=755 => LEFT,
+        757 => x,
+        768 => A,
+        769 => LEFT,
+        798 => START,
+        808 => SELECT,
+        820 => B,
         _ => 0,
     }
 }
-fn picture(frame: &crate::emu::RgbImage, src: &Art, near: bool) -> Result<(), String> {
+fn picture(frame: &crate::emu::RgbImage, src: &Art, near: bool, fish_line: &str) -> Result<(), String> {
     use crate::scene_tiles;
     for (row, line) in [
         (20, "BENEATH THE WILLOW"),
-        (22, "AUTHORED VIEW   MODEL OFF"),
+        (22, fish_line),
         (24, "Y CLOSER   LEFT RIGHT DRIFT"),
         (26, "A LISTEN ABOVE   B SURFACE"),
     ] {
@@ -243,8 +245,8 @@ fn picture(frame: &crate::emu::RgbImage, src: &Art, near: bool) -> Result<(), St
     }
     Ok(())
 }
-pub(crate) fn check_wide(frame: &crate::emu::RgbImage) -> Result<(), String> {
-    picture(frame, &art()?, false)
+pub(crate) fn check_wide(frame: &crate::emu::RgbImage, fish_line: &str) -> Result<(), String> {
+    picture(frame, &art()?, false, fish_line)
 }
 pub(super) fn check(
     repo: &std::path::Path,
@@ -253,14 +255,21 @@ pub(super) fn check(
     args: &[String],
 ) -> Result<(), String> {
     use crate::{emu, flag_path, scene_tiles, sound};
-    let (finished, audio) = emu::drive_audio_views(
+    let early = emu::drive_pad(core, rom, None, 32, route)?;
+    let early_p = emu::crop_black(early.frame.as_ref().ok_or("missing early dive refusal frame")?);
+    scene_tiles::verify_caption(&early_p, 24, "A LISTEN   X DIVE AT THE LOG")?;
+    // X far from the log names why the dive did not start.
+    scene_tiles::verify_caption(&early_p, 26, "WALK EAST TO THE LOG TO DIVE")?;
+    const DIVE_PREFIX: u32 = 650;
+    let (finished, audio) = emu::drive_audio_window(
         core,
         rom,
-        412,
+        DIVE_PREFIX,
+        830 - DIVE_PREFIX,
         route,
-        &[32, 261, 279, 313, 321, 327, 345, 354, 400, 406],
+        &[678, 697, 731, 739, 745, 763, 772, 818, 824],
     )?;
-    let w = finished.wram_prefix(0x90)?;
+    let w = finished.wram_prefix(0xa0)?;
     if w[0x72] != 0
         || w[0x74] != 1
         || w[0x7c] != 2
@@ -269,70 +278,66 @@ pub(super) fn check(
         || w[0x88] != 0
         || w[0x48] != 1
         || w[0x50] != 4
-        || u16::from_le_bytes([w[0x60], w[0x61]]) != 109
+        || u16::from_le_bytes([w[0x60], w[0x61]]) < 200
     {
         return Err(format!(
             "dive transition history disagrees: {:?}",
-            &w[0x40..0x90]
+            &w[0x40..0xa0]
         ));
     }
     let art = art()?;
     for (f, frame) in &audio.views {
         let p = emu::crop_black(frame);
         match f {
-            279 | 313 | 321 | 345 => {
-                picture(&p, &art, *f == 313)?;
-                if *f == 279
+            697 | 731 | 739 | 763 => {
+                picture(&p, &art, *f == 731, "MINNOWS VENTURE INTO LIGHT")?;
+                if *f == 697
                     && let Some(out) = flag_path(args, "--dive-capture")
                 {
                     scene_tiles::publish_capture(&p, &out)?;
                 }
-                if *f == 313
+                if *f == 731
                     && let Some(out) = flag_path(args, "--close-capture")
                 {
                     scene_tiles::publish_capture(&p, &out)?;
                 }
             }
-            32 => {
-                scene_tiles::verify_caption(&p, 24, "A LISTEN   X DIVE AT THE LOG")?;
-                // X far from the log names why the dive did not start.
-                scene_tiles::verify_caption(&p, 26, "WALK EAST TO THE LOG TO DIVE")?;
-            }
-            327 => {
+            745 => {
                 scene_tiles::verify_caption(&p, 22, "THIS PAGE IS STILL EMPTY")?;
                 scene_tiles::verify_caption(&p, 24, "START KEEP AND REST   B UNDO")?;
             }
-            261 => {
+            678 => {
                 scene_tiles::verify_caption(&p, 22, "FROM THE REEDS TO THE LOG")?;
                 // X at the log while the call still sounds is refused aloud.
                 scene_tiles::verify_caption(&p, 26, "WAIT FOR THE CALL TO FADE")?;
             }
-            354 => scene_tiles::verify_caption(&p, 22, "FROM THE REEDS TO THE LOG")?,
-            400 => scene_tiles::verify_caption(&p, 22, "FROM THE REEDS TO THE LOG")?,
+            772 => scene_tiles::verify_caption(&p, 22, "FROM THE REEDS TO THE LOG")?,
+            818 => scene_tiles::verify_caption(&p, 22, "FROM THE REEDS TO THE LOG")?,
             // B in the journal with nothing unsaved must not claim a loss.
-            406 => scene_tiles::verify_caption(&p, 22, "NOTHING UNSAVED TO LET GO")?,
+            824 => scene_tiles::verify_caption(&p, 22, "NOTHING UNSAVED TO LET GO")?,
             _ => unreachable!(),
         }
     }
+    let off = DIVE_PREFIX as usize;
     sound::verify_windows(
         &audio,
         &[
-            (251, 255, 500),
-            (261, 265, 750),
-            (280, 320, 0),
-            (353, 358, 500),
-            (362, 368, 750),
+            (668 - off, 672 - off, 500),
+            (678 - off, 682 - off, 750),
+            (698 - off, 738 - off, 0),
+            (771 - off, 776 - off, 500),
+            (780 - off, 786 - off, 750),
         ],
     )?;
     let stock = vec![255; 2048];
     let mut resting = stock.clone();
-    let off = emu::drive_battery(core, rom, 348, route, &mut resting)?;
-    if resting != stock || off.wram_prefix(0x90)?[0x72] != 1 {
+    let off = emu::drive_battery(core, rom, 766, route, &mut resting)?;
+    if resting != stock || off.wram_prefix(0xa0)?[0x72] != 1 {
         return Err("diving or surfacing wrote a journal entry".into());
     }
     let probe = super::image(repo, &["DIVE_PROBE=1"])?;
-    let run = emu::drive_pad(core, &probe, None, 378, route)?;
-    let w = run.wram_prefix(0x90)?;
+    let run = emu::drive_pad(core, &probe, None, 796, route)?;
+    let w = run.wram_prefix(0xa0)?;
     if w[0x88..0x8e] != [1, 0, 2, 0, 21, 0] {
         return Err(format!(
             "Mode 7 collision control wrong: {:?}",

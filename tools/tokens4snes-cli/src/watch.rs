@@ -85,7 +85,7 @@ struct Session {
     wraps: u32,
     last_tick: Option<u16>,
     stopped: u32,
-    state: Option<[u16; 4]>,
+    state: Option<[u16; 7]>,
     last_change: u32,
     longest_gap: u32,
     changes: u32,
@@ -130,8 +130,17 @@ impl Session {
             self.wraps += u32::from(tick < prev);
         }
         let state = match game {
-            // Position, shore, day and dive status. Ignore idle animation.
-            Game::Pond => [word(0x40), word(0x42), word(0x48), word(0x72)],
+            // Position, shore, day, dive, animal loc/mood, cause/clue and fish state.
+            // Ignore animation clock (FRAME), simulation clock (SIM_LO/HI) and timer.
+            Game::Pond => [
+                word(0x40),
+                word(0x42),
+                word(0x48),
+                word(0x72),
+                word(0x96),
+                word(0x98),
+                word(0x9e),
+            ],
             Game::Measure => {
                 let mode = w[ram::MODE];
                 let position = match mode {
@@ -147,7 +156,7 @@ impl Session {
                 if w[ram::EPOCH] == 0 || w[ram::COZY] != 1 {
                     return Err(format!("lost band or cozy mode at field {field}"));
                 }
-                [mode.into(), position.into(), 0, 0]
+                [mode.into(), position.into(), 0, 0, 0, 0, 0]
             }
         };
         if self.state.is_some() {
@@ -162,7 +171,8 @@ impl Session {
         if self.state != Some(state) {
             self.changes += u32::from(self.state.is_some());
             self.last_change = field;
-            for v in state {
+            let hashed = if game == Game::Measure { &state[..4] } else { &state[..] };
+            for &v in hashed {
                 self.events.update(v.to_le_bytes());
             }
             if game == Game::Measure && self.state.map(|s| s[0]) != Some(state[0]) {
@@ -205,6 +215,12 @@ impl Session {
         if audio.pairs == 0 || (duration - seconds).abs() > seconds * 0.01 + 0.1 {
             return Err(format!(
                 "PCM duration {duration:.3}s inconsistent with {seconds:.3}s"
+            ));
+        }
+        if game == Game::Pond && fields >= 900 && self.changes < 2 {
+            return Err(format!(
+                "expected at least 2 unattended pond wildlife events by field {fields}, got {}",
+                self.changes
             ));
         }
         if game == Game::Measure && (self.changes == 0 || audio.audible == self.startup_audio) {
@@ -327,13 +343,16 @@ mod tests {
         assert!(s.observe(Game::Pond, 300, &[], &[]).is_err());
         for i in 0..=600u32 {
             w[0x44..0x46].copy_from_slice(&u16::MAX.wrapping_add(i as u16).to_le_bytes());
+            // Changing simulation clock (SIM_LO/HI) or timer alone must not count as an event.
+            w[0x90..0x92].copy_from_slice(&(i as u16).to_le_bytes());
+            w[0x9a..0x9c].copy_from_slice(&(i as u16).to_le_bytes());
             s.observe(Game::Pond, 300 + i, &w, &[]).unwrap();
         }
         assert_eq!(
             (s.ticks, s.wraps, s.changes, s.longest_gap),
             (600, 1, 0, 600)
         );
-        w[0x42] = 1;
+        w[0x96] = 1; // Kingfisher moves to willow -> real wildlife event.
         s.observe(Game::Pond, 901, &w, &[]).unwrap();
         assert_eq!(s.changes, 1);
         for i in 902..1020 {

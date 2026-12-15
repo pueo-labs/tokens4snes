@@ -118,7 +118,7 @@ Images 12 and 13. Walk a turtle around a pond, keep a four-page battery journal 
 
 | Screen | Buttons |
 | --- | --- |
-| Bank | Hold D-pad Left or Right to walk. Near either end, hold Up for the reed path or Down for the clover path. A listens and takes a note. B discards the note. With no note, B says nothing was lost. Start alone keeps the note, rests and changes the season. Select opens the journal at page one. R or Select goes older, L goes newer. The four pages wrap. X dives at the east end, after the call ends and with the D-pad released. Elsewhere, or during the call, the bottom row says why. Live: Y asks for a thought. |
+| Bank | Hold D-pad Left or Right for a weighted 1-pixel stride (hold R once familiar for a brisker pace). Near either end, hold Up for the reed path or Down for the clover path. A listens directionally and takes a note (pausing calmly at the reeds spots the kingfisher; rushing past flushes it to the willow with a blue feather trail; listening quietly at the willow settles it). B discards the note. With no note, B says nothing was lost. Start alone keeps the note, rests and changes the season. Select opens the journal at page one. R or Select goes older, L goes newer. The four pages wrap. X dives at the east end, after the call ends and with the D-pad released. Elsewhere, or during the call, the bottom row says why. Live: Y asks for a thought. |
 | Underwater | B surfaces. A surfaces with an east note. Y opens the close view, where Left and Right drift. |
 | Thought (live) | You can keep walking. B, Start, Select or A interrupt it, and so does walking away from the log. |
 

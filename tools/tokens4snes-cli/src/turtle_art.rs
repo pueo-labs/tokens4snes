@@ -269,3 +269,26 @@ pub(super) fn step() -> [&'static [u8; 16]; 16] {
     pose[13] = b"...22......22...";
     pose
 }
+
+// 8x8 visual pond clues (readable with sound muted), stored in spare sprite tiles 6 and 7.
+pub(super) const BUBBLE_CLUE: [&[u8; 8]; 8] = [
+    b"........",
+    b"...55...",
+    b"..5..5..",
+    b"..5.5...",
+    b"...55...",
+    b".....6..",
+    b"....66..",
+    b"........",
+];
+
+pub(super) const FEATHER_CLUE: [&[u8; 8]; 8] = [
+    b"........",
+    b".....66.",
+    b"....667.",
+    b"...667..",
+    b"..667...",
+    b".674....",
+    b".4......",
+    b"........",
+];
