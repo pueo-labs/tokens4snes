@@ -1,4 +1,8 @@
-//! Published scene checks shared by local runs and both CI workflows.
+//! Published scene checks and CI stages shared by local runs and both workflows.
+mod fetch;
+mod runner;
+mod stages;
+
 use crate::{
     console_bench,
     midnight::{self, Language},
@@ -211,7 +215,7 @@ const SNES9X: &[Scene] = &[
     ),
 ];
 
-fn compare(file: &str, expected: &[u8], actual: &[u8]) -> Result<(), String> {
+pub(super) fn compare(file: &str, expected: &[u8], actual: &[u8]) -> Result<(), String> {
     if expected == actual {
         return Ok(());
     }
@@ -220,12 +224,46 @@ fn compare(file: &str, expected: &[u8], actual: &[u8]) -> Result<(), String> {
         .zip(actual)
         .position(|(a, b)| a != b)
         .unwrap_or(expected.len().min(actual.len()));
-    Err(format!(
+    let pixel_note = if file.ends_with(".png") {
+        describe_png_diff(expected, actual)
+    } else {
+        None
+    };
+    let mut msg = format!(
         "{file} differs at byte {offset}: expected {:?}, got {:?} (lengths {} and {})",
         expected.get(offset),
         actual.get(offset),
         expected.len(),
         actual.len()
+    );
+    if let Some(note) = pixel_note {
+        msg.push_str("; ");
+        msg.push_str(&note);
+    }
+    Err(msg)
+}
+
+fn describe_png_diff(expected: &[u8], actual: &[u8]) -> Option<String> {
+    let want = crate::previews::decode(expected).ok()?;
+    let got = crate::previews::decode(actual).ok()?;
+    if (want.width, want.height) != (got.width, got.height) {
+        return Some(format!(
+            "dimensions expected {}x{}, got {}x{}",
+            want.width, want.height, got.width, got.height
+        ));
+    }
+    if let Some(idx) = want.rgb.iter().zip(&got.rgb).position(|(a, b)| a != b) {
+        let x = idx % want.width as usize;
+        let y = idx / want.width as usize;
+        let [er, eg, eb] = want.rgb[idx];
+        let [ar, ag, ab] = got.rgb[idx];
+        return Some(format!(
+            "first differing pixel at ({x}, {y}): expected RGB({er},{eg},{eb}), got RGB({ar},{ag},{ab})"
+        ));
+    }
+    Some(format!(
+        "pixels identical ({}x{}), PNG container bytes differ",
+        want.width, want.height
     ))
 }
 
@@ -281,7 +319,7 @@ fn check_rom(guide: &str, name: &str, core: &str, report: &str) -> Result<(), St
     check_rom_row(guide, name, core, digest)
 }
 
-fn check_comet_guide(verification: &str, comet: &str) -> Result<(), String> {
+pub(super) fn check_comet_guide(verification: &str, comet: &str) -> Result<(), String> {
     let marker = "The authored ROM SHA-256 is";
     let mut digests = comet.lines().zip(comet.lines().skip(1)).filter_map(|(heading, value)| {
         (heading == marker).then_some(value)
@@ -311,7 +349,62 @@ fn check_rom_row(guide: &str, name: &str, core: &str, digest: &str) -> Result<()
     Ok(())
 }
 
+fn run_snes9x_scene(
+    repo: &Path,
+    core: &Path,
+    out: &Path,
+    guide: &str,
+    scene: Scene,
+) -> Result<String, String> {
+    let (name, command, outputs) = scene;
+    let mut argv: Vec<String> = command.iter().map(|s| s.to_string()).collect();
+    if let Some(i) = command.iter().position(|&flag| flag == "--prints") {
+        argv[i + 1] = repo.join(command[i + 1]).display().to_string();
+    }
+    argv.extend(["--core".into(), core.display().to_string()]);
+    for &(flag, file) in outputs {
+        if flag == "--out-dir" {
+            if !argv.iter().any(|v| v == flag) {
+                argv.extend([flag.into(), out.display().to_string()]);
+            }
+        } else {
+            argv.extend([flag.into(), out.join(file).display().to_string()]);
+        }
+    }
+    let report = match command[0] {
+        "chat-display" => crate::projection::chat_check::display_replay(repo, core, out),
+        "terminal-editor" => crate::projection::synthetic_editor_capture(
+            repo,
+            core,
+            &crate::flag_path(&argv, "--capture").ok_or("terminal editor capture path")?,
+            &crate::flag_path(&argv, "--scribe-capture")
+                .ok_or("terminal writing capture path")?,
+        ),
+        "voice-pronounce" => crate::voice::pronounce(repo, &argv),
+        "console-bench" => console_bench::run(repo, &argv),
+        "museum-check" => crate::museum::check(repo, &argv),
+        "pulse-check" => crate::pulse::run(repo, &argv, true),
+        "night-bus-check" => crate::night_bus::run(repo, &argv, true),
+        "afterimage-check" => crate::afterimage::run(repo, &argv, true),
+        "ferry-check" => crate::projection::ferry_post::run(repo, &argv, true),
+        other => Err(format!("unknown gallery route {other}")),
+    }?;
+    check_rom(guide, name, "Snes9x", &report)?;
+    for &(_, file) in outputs {
+        published(repo, out, file)?;
+    }
+    Ok(report)
+}
+
 pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
+    match args.get(1).map(String::as_str) {
+        Some("fetch") => return fetch::run(args),
+        Some("host") => return stages::run_host(repo, args),
+        Some("snes9x") => return stages::run_snes9x(repo, args, None),
+        Some("mesen-s") => return stages::run_mesen_s(repo, args, None),
+        Some("local") => return stages::run_local(repo, args),
+        _ => {}
+    }
     let core = crate::flag_path(args, "--core").ok_or("ci requires --core")?;
     let scratch = Scratch::new("gallery")?;
     let out = scratch.path();
@@ -322,7 +415,13 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     .map_err(|e| e.to_string())?;
     let mut reports = Vec::new();
     match args.get(1).map(String::as_str) {
-        Some("chat-display") => return crate::projection::chat_check::display_replay(repo,&core,&crate::flag_path(args,"--out-dir").ok_or("missing --out-dir")?),
+        Some("chat-display") => {
+            return crate::projection::chat_check::display_replay(
+                repo,
+                &core,
+                &crate::flag_path(args, "--out-dir").ok_or("missing --out-dir")?,
+            );
+        }
         Some("gallery-mesen") => {
             let keep = crate::flag_path(args, "--diagnostic-dir");
             if let Some(path) = &keep {
@@ -347,48 +446,30 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
             }
         }
         Some("gallery-snes9x") => {
-            let comet_guide = read_capped(&repo.join("docs/comet-dispatch.md"), 1024 * 1024)?;
-            check_comet_guide(&guide, std::str::from_utf8(&comet_guide).map_err(|e| e.to_string())?)?;
-            for &(name, command, outputs) in SNES9X {
-                let mut argv: Vec<String> = command.iter().map(|s| s.to_string()).collect();
-                if let Some(i) = command.iter().position(|&flag| flag == "--prints") {
-                    argv[i + 1] = repo.join(command[i + 1]).display().to_string();
+            if let Some(only) = crate::flag_value(args, "--scene") {
+                let scene = SNES9X
+                    .iter()
+                    .copied()
+                    .find(|(name, _, _)| *name == only)
+                    .ok_or_else(|| format!("unknown Snes9x gallery scene {only:?}"))?;
+                reports.push(run_snes9x_scene(repo, &core, out, &guide, scene)?);
+            } else {
+                let comet_guide = read_capped(&repo.join("docs/comet-dispatch.md"), 1024 * 1024)?;
+                check_comet_guide(
+                    &guide,
+                    std::str::from_utf8(&comet_guide).map_err(|e| e.to_string())?,
+                )?;
+                for &scene in SNES9X {
+                    reports.push(run_snes9x_scene(repo, &core, out, &guide, scene)?);
                 }
-                argv.extend(["--core".into(), core.display().to_string()]);
-                for &(flag, file) in outputs {
-                    if flag == "--out-dir" {
-                        if !argv.iter().any(|v| v == flag) {
-                            argv.extend([flag.into(), out.display().to_string()]);
-                        }
-                    } else {
-                        argv.extend([flag.into(), out.join(file).display().to_string()]);
-                    }
-                }
-                let report = match command[0] {
-                    "chat-display" => crate::projection::chat_check::display_replay(repo, &core, out),
-                    "terminal-editor" => crate::projection::synthetic_editor_capture(
-                        repo,
-                        &core,
-                        &crate::flag_path(&argv, "--capture").ok_or("terminal editor capture path")?,
-                        &crate::flag_path(&argv, "--scribe-capture").ok_or("terminal writing capture path")?,
-                    ),
-                    "voice-pronounce" => crate::voice::pronounce(repo, &argv),
-                    "console-bench" => console_bench::run(repo, &argv),
-                    "museum-check" => crate::museum::check(repo, &argv),
-                    "pulse-check" => crate::pulse::run(repo, &argv, true),
-                    "night-bus-check" => crate::night_bus::run(repo, &argv, true),
-                    "afterimage-check" => crate::afterimage::run(repo, &argv, true),
-                    "ferry-check" => crate::projection::ferry_post::run(repo, &argv, true),
-                    other => Err(format!("unknown gallery route {other}")),
-                }?;
-                check_rom(&guide, name, "Snes9x", &report)?;
-                for &(_, file) in outputs {
-                    published(repo, out, file)?;
-                }
-                reports.push(report);
             }
         }
-        _ => return Err("choose gallery-mesen or gallery-snes9x".into()),
+        _ => {
+            return Err(
+                "choose fetch, host, snes9x, mesen-s, local, gallery-mesen, gallery-snes9x or chat-display"
+                    .into(),
+            );
+        }
     }
     Ok(reports.join("\n"))
 }
@@ -487,17 +568,15 @@ mod tests {
                 assert!(outputs.insert(file), "duplicate capture {file} in {name}");
             }
         }
-        // The workshop auditions several clips and publishes just clip two.
-        // CI runs this separate suite once, outside the power-on sweep.
         let workflow = include_str!("../../../.github/workflows/ci.yml");
-        assert!(workflow.contains(
-            "cmp \"$RUNNER_TEMP/voice-listening/clip-2.wav\" docs/audio/workshop-moo-pap.wav"
-        ));
+        assert!(workflow.contains("ci snes9x"));
         let mut recordings: BTreeSet<_> = outputs
             .into_iter()
             .filter(|file| file.ends_with(".wav"))
             .collect();
-        assert!(recordings.insert("workshop-moo-pap.wav"));
+        for file in stages::SNES9X_EXTRA_AUDIO {
+            assert!(recordings.insert(file), "duplicate extra audio {file}");
+        }
         let inventory: BTreeSet<_> = include_str!("../../../docs/audio-sha256.txt")
             .lines()
             .map(|line| line.rsplit_once('/').unwrap().1)
@@ -528,25 +607,21 @@ mod tests {
                 }
             }
         }
-        // This capture must also be compared with the separate audio audition.
+        let ci_wf = include_str!("../../../.github/workflows/ci.yml");
+        let mesen_wf = include_str!("../../../.github/workflows/mesen-s.yml");
+        assert!(ci_wf.contains("ci snes9x"));
+        assert!(mesen_wf.contains("ci mesen-s"));
+        // voice-workshop.png is checked both in the gallery sweep and alongside clip-2.wav.
         let mut workshop_audition = false;
-        for workflow in [
-            include_str!("../../../.github/workflows/ci.yml"),
-            include_str!("../../../.github/workflows/mesen-s.yml"),
-        ] {
-            for line in workflow
-                .lines()
-                .map(str::trim)
-                .filter(|s| s.starts_with("cmp "))
-            {
-                if let Some((_, file)) = line.trim_end_matches('"').split_once("docs/screens/") {
-                    if file == "voice-workshop.png" {
-                        assert!(!workshop_audition, "duplicate workshop audition");
-                        workshop_audition = true;
-                    } else {
-                        checked(file);
-                    }
-                }
+        for file in stages::SNES9X_EXTRA_SCREENS
+            .iter()
+            .chain(stages::MESEN_EXTRA_SCREENS.iter())
+        {
+            if *file == "voice-workshop.png" {
+                assert!(!workshop_audition, "duplicate workshop audition");
+                workshop_audition = true;
+            } else {
+                checked(file);
             }
         }
         assert!(workshop_audition, "missing workshop audition capture");
@@ -576,6 +651,25 @@ mod tests {
     }
 
     #[test]
+    fn workflows_invoke_rust_ci_stages_and_preserve_job_names_and_pins() {
+        let ci_wf = include_str!("../../../.github/workflows/ci.yml");
+        let mesen_wf = include_str!("../../../.github/workflows/mesen-s.yml");
+        assert!(ci_wf.contains("name: Rust host and 65816 blank LoROM"));
+        assert!(ci_wf.contains("name: Optional GPU trainer (D21, D22)"));
+        assert!(ci_wf.contains(fetch::CC65_COMMIT));
+        assert!(ci_wf.contains(fetch::SNES9X_COMMIT));
+        assert!(ci_wf.contains("ci fetch"));
+        assert!(ci_wf.contains("ci host"));
+        assert!(ci_wf.contains("ci snes9x"));
+
+        assert!(mesen_wf.contains("name: Cold title, T0 kernels and live controller"));
+        assert!(mesen_wf.contains(fetch::CC65_COMMIT));
+        assert!(mesen_wf.contains(fetch::MESEN_COMMIT));
+        assert!(mesen_wf.contains("ci fetch"));
+        assert!(mesen_wf.contains("ci mesen-s"));
+    }
+
+    #[test]
     fn rejects_changed_byte_and_short_file() {
         for actual in [b"ax".as_slice(), b"a", b"abc"] {
             let offset = if actual.len() == 3 { 2 } else { 1 };
@@ -585,6 +679,32 @@ mod tests {
                     .contains(&format!("byte {offset}"))
             );
         }
+    }
+
+    #[test]
+    fn rejects_changed_png_pixel_with_coordinates() {
+        let make_png = |rgb: &[[u8; 3]]| {
+            let frame = crate::emu::RgbImage {
+                width: 2,
+                height: 2,
+                rgb: rgb.to_vec(),
+            };
+            let rows = crate::emu::rgb_rows(&frame).unwrap();
+            let mut enc =
+                flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+            use std::io::Write;
+            enc.write_all(&rows).unwrap();
+            let stream = enc.finish().unwrap();
+            crate::emu::rgb_png(2, 2, &stream)
+        };
+        let a = make_png(&[[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 110, 120]]);
+        let b = make_png(&[[10, 20, 30], [40, 50, 60], [70, 80, 90], [100, 111, 120]]);
+        let err = compare("sample.png", &a, &b).unwrap_err();
+        assert!(err.contains("differs at byte"), "{err}");
+        assert!(
+            err.contains("first differing pixel at (1, 1): expected RGB(100,110,120), got RGB(100,111,120)"),
+            "{err}"
+        );
     }
     #[test]
     fn binds_rom_to_scene_once() {

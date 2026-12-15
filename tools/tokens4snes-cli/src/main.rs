@@ -639,6 +639,14 @@ USAGE:
 VERBS:
   doctor    [--model <path>] [--tokenizer <path>] [--allow-custom-hashes] [--json]
             Check ca65 and ld65. With --model and --tokenizer, check the pinned SHA-256.
+  ci        fetch [--cc65-dir <dir>] [--snes9x <path>] [--mesen-s <path>] [--jobs N]
+            host [--with-cargo]
+            snes9x --core <snes9x.so> [--jobs N] [--policy <decisions>]
+            mesen-s --core <mesen-s.so> [--jobs N] [--policy <decisions>]
+            local [--snes9x <snes9x.so>] [--mesen-s <mesen-s.so>] [--jobs N] [--skip-cargo]
+            gallery-snes9x --core <snes9x.so> [--scene <name>]
+            gallery-mesen --core <mesen-s.so> [--diagnostic-dir <dir>]
+            Run the pinned CI stages and per-check timing summaries in Rust, locally or in GitHub Actions.
   audit     --native-names [--core <libretro.so>] Compare the native ASCII filename check with Rust.
   audit     Assemble tools/audit/auditor.s and scan src/ for rules R1-R6,
             including the planted self-test. A source file past 2 MiB is rejected.

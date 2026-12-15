@@ -26,7 +26,13 @@ Run `"$cli" audit --native-names --core "$core"` to compare the 65816 filename c
 
 The public CI job runs the model-free cases, logs its Rust host triple,
 assembler and linker hashes, and hashes the exact checked blank image.
-A green job covers the synthetic inputs in that revision. Checkpoint tests
+Both GitHub workflows (`CI` and `Mesen-S cartridge verification`) invoke the Rust `ci` verb (`ci fetch`, `ci host`, `ci snes9x`, `ci mesen-s`) so contributors can run the exact same sequence locally with per-check timings, bounded concurrent workers (`--jobs N`), isolated scratch directories, and first-byte plus `(x, y)` first-pixel diffs on PNG mismatches:
+
+```sh
+"$cli" ci local --snes9x /path/to/snes9x_libretro.so --mesen-s /path/to/mesen-s_libretro.so --jobs 4
+```
+
+Use `ci fetch --cc65-dir <dir> --snes9x <path> --mesen-s <path>` to build or verify pinned binaries and print their SHA-256 digests. A green job covers the synthetic inputs in that revision. Checkpoint tests
 require local pinned files in `models/`. The full emulator checks also
 require locally installed libretro cores.
 

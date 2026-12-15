@@ -17,6 +17,7 @@ jobs:
     env:
       RUSTUP_TOOLCHAIN: stable
       CC65_COMMIT: 555282497c3ecf8b313d87d5973093af19c35bd5
+      SNES9X_COMMIT: 921f9f7b83660eb44ad263022a57a4a029057c37
 
     steps:
       - name: Checkout repository
@@ -39,6 +40,9 @@ jobs:
             ~/.cargo/git
           key: cargo-sources-v1-${{ runner.os }}-${{ hashFiles('tools/tokens4snes-cli/Cargo.lock') }}
 
+      - name: Build release CLI
+        run: cargo build --release --locked --manifest-path tools/tokens4snes-cli/Cargo.toml
+
       - name: Cache pinned cc65 toolchain
         id: cc65-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -46,127 +50,34 @@ jobs:
           path: ~/.local/cc65
           key: cc65-${{ runner.os }}-${{ env.CC65_COMMIT }}
 
-      - name: Build pinned cc65 V2.19 on cache miss
-        if: steps.cc65-cache.outputs.cache-hit != 'true'
-        run: |
-          git clone https://github.com/cc65/cc65.git /tmp/cc65-src
-          git -C /tmp/cc65-src checkout "${CC65_COMMIT}"
-          make -C /tmp/cc65-src -j"$(nproc)" ca65 ld65
-          mkdir -p ~/.local/cc65/bin
-          cp /tmp/cc65-src/bin/ca65 /tmp/cc65-src/bin/ld65 ~/.local/cc65/bin/
-
-      - name: Put pinned cc65 on PATH
-        run: |
-          echo "$HOME/.local/cc65/bin" >> "$GITHUB_PATH"
-          ~/.local/cc65/bin/ca65 --version
-          ~/.local/cc65/bin/ld65 --version
-          sha256sum ~/.local/cc65/bin/{ca65,ld65}
-
-      - name: Test, lint, and run the Wave 2 pipeline
-        run: |
-          cargo test --locked --manifest-path tools/tokens4snes-cli/Cargo.toml
-          cargo clippy --locked --manifest-path tools/tokens4snes-cli/Cargo.toml --all-targets -- -D warnings
-          cargo build --release --locked --manifest-path tools/tokens4snes-cli/Cargo.toml
-          tools/tokens4snes-cli/target/release/tokens4snes-cli all
-          tools/tokens4snes-cli/target/release/tokens4snes-cli rom-check build/blank.sfc
-          sha256sum build/blank.sfc
-
       - name: Cache independent Snes9x 1.63 test core
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: snes9x-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.local/libretro/snes9x_libretro.so
           key: snes9x-libretro-${{ runner.os }}-${{ runner.arch }}-921f9f7b83660eb44ad263022a57a4a029057c37
 
-      - name: Build the pinned independent emulator
-        if: steps.snes9x-cache.outputs.cache-hit != 'true'
+      - name: Fetch or verify pinned cc65 and Snes9x
         run: |
-          git clone --depth 1 --branch 1.63 https://github.com/snes9xgit/snes9x.git "$RUNNER_TEMP/snes9x"
-          test "$(git -C "$RUNNER_TEMP/snes9x" rev-parse HEAD)" = 921f9f7b83660eb44ad263022a57a4a029057c37
-          make -C "$RUNNER_TEMP/snes9x/libretro" -j"$(nproc)"
-          install -Dm755 "$RUNNER_TEMP/snes9x/libretro/snes9x_libretro.so" "$HOME/.local/libretro/snes9x_libretro.so"
+          tools/tokens4snes-cli/target/release/tokens4snes-cli ci fetch \
+            --cc65-dir "$HOME/.local/cc65/bin" \
+            --snes9x "$HOME/.local/libretro/snes9x_libretro.so" \
+            --jobs 4
+          echo "$HOME/.local/cc65/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/cc65/bin/ca65" --version
+          "$HOME/.local/cc65/bin/ld65" --version
 
-      - name: Verify title, kernels and controller-to-text inference in Snes9x
-        run: tools/tokens4snes-cli/target/release/tokens4snes-cli snes9x-check --core "$HOME/.local/libretro/snes9x_libretro.so"
-
-      - name: Replay an edited maker scaffold with an offline fixture model
+      - name: Test, lint, and run host checks
         run: |
-          cli="$GITHUB_WORKSPACE/tools/tokens4snes-cli/target/release/tokens4snes-cli"
-          cd "$RUNNER_TEMP"
-          "$cli" game-maker scaffold --project edited-village --with-pin
-          printf 'SPOTTED\nBORROWED\n' > edited-village/test/notice/pin-action.txt
-          sed -i 's/MIRA LOST A COPPER KETTLE/MIRA NEEDS HER COPPER KETTLE/' edited-village/examples/notice_board/notice.s edited-village/test/notice/captions.txt
-          sed -i 's/Mira and the lamp/Mira at dusk/' edited-village/test/notice/rumor-context.txt
-          "$cli" game-maker verify --project edited-village --repo-root "$GITHUB_WORKSPACE" --core "$HOME/.local/libretro/snes9x_libretro.so" --fixture-model --out village-receipt
-          grep -F 'Mira at dusk [' village-receipt/receipt.txt
-          grep -F 'visible pin "PINNED  SPOTTED"' village-receipt/receipt.txt
-          "$cli" rom-check village-receipt/notice-live.sfc
+          cargo test --locked --manifest-path tools/tokens4snes-cli/Cargo.toml
+          cargo clippy --locked --manifest-path tools/tokens4snes-cli/Cargo.toml --all-targets -- -D warnings
+          tools/tokens4snes-cli/target/release/tokens4snes-cli ci host
 
-      - name: Build and preflight every authored playtest cartridge
+      - name: Run Snes9x verification stage
         run: |
-          cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
-          "$cli" playtest-kit --authored-only --out-dir "$RUNNER_TEMP/playtest"
-          test "$(wc -l < "$RUNNER_TEMP/playtest/SHA256SUMS")" -eq 25
-          "$cli" playtest-check --authored-only --out-dir "$RUNNER_TEMP/playtest" --core "$HOME/.local/libretro/snes9x_libretro.so"
-          for set in "" --long-set; do
-            "$cli" build --target intermission-club --fixture-model $set --out "$RUNNER_TEMP/club-fixture.sfc" --force
-            "$cli" rom-check "$RUNNER_TEMP/club-fixture.sfc" --intermission
-          done
-
-      - name: Compare native picture inference and the displayed pixels with the Rust decoder
-        run: |
-          for prompt in "a little sailboat" "a bell at dawn" "a bell at dusk"; do
-            tools/tokens4snes-cli/target/release/tokens4snes-cli console-bench --suite picture --prompt "$prompt" --core "$HOME/.local/libretro/snes9x_libretro.so"
-          done
-
-      - name: Check the published picture and curtain call against native frames from zeroed and random power-on memory
-        run: |
-          cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
-          core="$HOME/.local/libretro/snes9x_libretro.so"
-          cargo run --locked --release --manifest-path tools/tokens4snes-train/Cargo.toml -- decide stage > "$RUNNER_TEMP/volunteers.md"
-          policy=$(awk '$1 == "playable_policy" {print $2}' "$RUNNER_TEMP/volunteers.md")
-          # A console powers on with WRAM, VRAM and ARAM holding noise. Every
-          # replay and published byte must be the same from all three starts.
-          for power in zero random:1 random:2; do
-          out="$RUNNER_TEMP/power-${power/:/-}"
-          mkdir -p "$out"
-          run() { "$cli" --power-on "$power" "$@"; }
-          run ci gallery-snes9x --core "$core"
-          run watch-check --target turtle --fields 900 --core "$core"
-          run watch-check --target good-measure --fields 16000 --core "$core"
-          run composer-check --core "$core"
-          run console-bench --suite intermission --fixture-model --core "$core"
-          run console-bench --suite intermission --fixture-model --long-set --core "$core"
-          run console-bench --suite turtle --fixture-model --core "$core"
-          run notice-check --fixture-model --core "$core"
-          run layout --sliced --fixture-model --core "$core"
-          run mac-check --bus-split --fixture-model --core "$core"
-          run lifecycle --core "$core"
-          run mac-check --row-costs --fixture-model --core "$core"
-          run audit --native-names --core "$core"
-          run voice-duration --listen --fixture --core "$core" --screenshot "$out/kana-timing.png"
-          cmp "$out/kana-timing.png" docs/screens/kana-timing.png
-          run console-bench --suite comet --fixture-model --core "$core"
-          run museum-check --fixture-model --core "$core"
-          run console-bench --suite stage-policies --core "$core" --playset "$out/rehearsal"
-          run stage-trial --core "$core" --policy "$policy"
-          for show in "$out"/rehearsal/show-{A,B,C}.sfc; do run rom-check "$show" --vanishing-act; done
-          done
-
-      - name: Check native playback of a quantized four-part audio envelope
-        run: tools/tokens4snes-cli/target/release/tokens4snes-cli console-bench --suite voice --core "$HOME/.local/libretro/snes9x_libretro.so"
-
-      - name: Replay controller text entry and native pronunciation
-        run: |
-          tools/tokens4snes-cli/target/release/tokens4snes-cli voice-pronounce --core "$HOME/.local/libretro/snes9x_libretro.so" --screenshot "$RUNNER_TEMP/voice-workshop.png" --auditions "$RUNNER_TEMP/voice-listening"
-          cmp "$RUNNER_TEMP/voice-listening/clip-2.wav" docs/audio/workshop-moo-pap.wav
-          cmp "$RUNNER_TEMP/voice-workshop.png" docs/screens/voice-workshop.png
-
-      - name: Replay both native syllable orders and interrupt playback
-        run: tools/tokens4snes-cli/target/release/tokens4snes-cli voice-compose --core "$HOME/.local/libretro/snes9x_libretro.so"
-
-      - name: Verify the native tile and palette dictionary on an unseen room
-        run: tools/tokens4snes-cli/target/release/tokens4snes-cli picture-codebook --shape-palettes --core "$HOME/.local/libretro/snes9x_libretro.so"
+          tools/tokens4snes-cli/target/release/tokens4snes-cli ci snes9x \
+            --core "$HOME/.local/libretro/snes9x_libretro.so" \
+            --jobs 4
 
   trainer:
     name: Optional GPU trainer (D21, D22)
