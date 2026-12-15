@@ -92,6 +92,7 @@ mod picture_tiles;
 mod stage;
 mod console_bench;
 mod sound;
+mod sdsp;
 mod spc700;
 mod voice;
 mod voice_duration;
@@ -216,6 +217,7 @@ fn dispatch() -> Result<(), String> {
         "voice-study" => finish("voice-study",json,voice::study(&repo, &args)),
         "voice-duration" => finish("voice-duration",json,voice_duration::study(&repo, &args)),
         "sound-check" => finish("sound-check",json,sound::check_capture(&repo,&flag_path(&args,"--core").ok_or("sound-check needs --core")?,flag_path(&args,"--capture").as_deref())),
+        "sdsp-check" => finish("sdsp-check", json, sdsp::check(&repo, &args)),
         cmd @ ("ferry-post" | "ferry-check") => finish(cmd, json, projection::ferry_post::run(&repo, &args, cmd == "ferry-check")),
         "screens" => finish("screens",json,screens::run(&repo,&args)),
         "save" | "saves" => finish(&args[0], json, save::run(&args)),

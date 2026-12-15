@@ -156,7 +156,7 @@ impl Lfsr {
 
 /// Where the idea came from.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub(super) enum Idea {
+pub(crate) enum Idea {
     Own,
     Word(u8),
     /// Up to eight pentatonic degrees and their onset steps in one bar.
@@ -165,7 +165,7 @@ pub(super) enum Idea {
 
 /// One notebook page, shown in order on the cartridge.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Stage {
+pub(crate) enum Stage {
     Topic,
     Title,
     Feel,
@@ -183,7 +183,7 @@ pub(super) enum Stage {
     Ready,
 }
 
-pub(super) struct Song {
+pub(crate) struct Song {
     pub recipe: [u8; RECIPE_BYTES],
     pub stages: Vec<Stage>,
     /// The generator state after writing: the next song's seed.
@@ -255,7 +255,7 @@ pub(super) fn chorus_degrees(recipe: &[u8]) -> [u8; 12] {
     out
 }
 
-pub(super) fn write(seed: u16, idea: &Idea) -> Song {
+pub(crate) fn write(seed: u16, idea: &Idea) -> Song {
     let mut r = [0u8; RECIPE_BYTES];
     let mut stages = Vec::new();
     let mut rng = Lfsr(seed);
@@ -617,7 +617,7 @@ pub(super) fn phrase_plan() -> Vec<[u8; 6]> {
 }
 
 /// Compile a recipe into the SPC700 song image.
-pub(super) fn compile(r: &[u8]) -> Vec<u8> {
+pub(crate) fn compile(r: &[u8]) -> Vec<u8> {
     let feel = r[R_FEEL];
     let plan = bars(r);
     debug_assert!(plan.len() <= MAX_BARS);

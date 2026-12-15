@@ -8,7 +8,7 @@
 //! first 192 ms keep that changing brightness; the last period then loops
 //! while the DSP envelope carries the decay.
 
-pub(super) const ORIGIN: u16 = 0x0200;
+pub(crate) const ORIGIN: u16 = 0x0200;
 pub(super) const DRIVER_END: u16 = 0x0c00;
 pub(super) const DIR: u16 = 0x0c00;
 pub(super) const VOICINGS: u16 = 0x0f00;
@@ -23,7 +23,7 @@ pub(super) const STRUMS: u16 = 0x0d00;
 pub(super) const DRUMS: u16 = 0x0e00;
 pub(super) const BASSES: u16 = 0x0e80;
 pub(super) const PITCH: u16 = 0x1000;
-pub(super) const SONG: u16 = 0x1400;
+pub(crate) const SONG: u16 = 0x1400;
 pub(super) const SAMPLES: u16 = 0x2000;
 pub(super) const ECHO: u16 = 0xc000;
 pub(super) const RATE: f64 = 32000.0;
@@ -441,13 +441,13 @@ pub(super) fn pitch(freq: f64, native: f64) -> u16 {
     (4096.0 * freq / native).round() as u16
 }
 
-pub(super) struct Bank {
+pub(crate) struct Bank {
     pub image: Vec<u8>,
     pub driver_bytes: usize,
     pub sample_bytes: Vec<usize>,
 }
 
-pub(super) fn bank(driver: &str) -> Result<Bank, String> {
+pub(crate) fn bank(driver: &str) -> Result<Bank, String> {
     let (origin, code) = crate::spc700::assemble_at(driver)?;
     if origin != ORIGIN || usize::from(origin) + code.len() > usize::from(DRIVER_END) {
         return Err(format!(

@@ -1,0 +1,267 @@
+org $0200
+; S-DSP hardware primitive truth diagnostic (#99, speech.md H2).
+; Plays four deterministic 250 ms (16 tick at 64 Hz) phases:
+;   Phase 0: ADSR + BRR loop + SRCN switch at tick 8 (waveform 0 -> 1 without KON)
+;   Phase 1: PMON pitch modulation (voice 0 modulator -> voice 1 carrier)
+;   Phase 2: NON hardware 15-bit LFSR noise (rate 28) + EDL=0 static high-pass FIR
+;   Phase 3: EDL=2 stereo delay echo (ESA=$20, EFB=$30, FIR7=$7F) on short voice 0 pulse
+; Directory at $0500 (samples 0 and 1 at $0520 and $0530).
+clrp
+mov $f2,#$2c
+mov $f3,#$00
+mov $f2,#$3c
+mov $f3,#$00
+mov $f2,#$7d
+mov $f3,#$00
+mov $f2,#$6c
+mov $f3,#$60
+mov $f2,#$0c
+mov $f3,#$60
+mov $f2,#$1c
+mov $f3,#$60
+mov $f2,#$5d
+mov $f3,#$05
+mov $f2,#$2d
+mov $f3,#$00
+mov $f2,#$3d
+mov $f3,#$00
+mov $f2,#$4d
+mov $f3,#$00
+mov $f2,#$5c
+mov $f3,#$ff
+
+; Clear echo ring $2000..$2fff while muted with echo writes off (random power-on safe).
+mov $02,#$00
+mov $03,#$20
+mov a,#$00
+mov y,#$00
+clr_echo:
+mov [$02]+y,a
+inc y
+bne clr_echo
+inc $03
+mov x,$03
+cmp x,#$30
+bne clr_echo
+
+; Unmute DSP (keep echo writes off until Phase 2).
+mov $f2,#$6c
+mov $f3,#$20
+
+; Configure Voice 0 (fundamental tone / modulator, ADSR active).
+mov $f2,#$00
+mov $f3,#$58
+mov $f2,#$01
+mov $f3,#$58
+mov $f2,#$02
+mov $f3,#$00
+mov $f2,#$03
+mov $f3,#$04
+mov $f2,#$04
+mov $f3,#$00
+mov $f2,#$05
+mov $f3,#$ef
+mov $f2,#$06
+mov $f3,#$e0
+
+; Configure Voice 1 (PMON carrier).
+mov $f2,#$10
+mov $f3,#$58
+mov $f2,#$11
+mov $f3,#$58
+mov $f2,#$12
+mov $f3,#$00
+mov $f2,#$13
+mov $f3,#$08
+mov $f2,#$14
+mov $f3,#$00
+mov $f2,#$15
+mov $f3,#$00
+mov $f2,#$17
+mov $f3,#$60
+
+; Configure Voice 2 (NON hardware noise + EDL=0 FIR fricative shaper).
+mov $f2,#$20
+mov $f3,#$40
+mov $f2,#$21
+mov $f3,#$40
+mov $f2,#$22
+mov $f3,#$00
+mov $f2,#$23
+mov $f3,#$04
+mov $f2,#$24
+mov $f3,#$00
+mov $f2,#$25
+mov $f3,#$00
+mov $f2,#$27
+mov $f3,#$58
+
+; Start Phase 0 immediately: key on voice 0 with SRCN=0.
+mov $f2,#$5c
+mov $f3,#$00
+mov $f2,#$4c
+mov $f3,#$01
+
+; Timer 0 at 64 Hz (8 kHz / 125). $00 holds elapsed ticks 0..64.
+mov $00,#$00
+mov $fa,#$7d
+mov $f1,#$01
+mov $f7,#$a5
+
+loop:
+mov a,$fd
+beq loop
+clrc
+adc a,$00
+mov $00,a
+cmp a,#$08
+bne chk10
+jmp phase0_srcn
+chk10:
+cmp a,#$10
+bne chk20
+jmp phase1_pmon
+chk20:
+cmp a,#$20
+bne chk30
+jmp phase2_noise_fir
+chk30:
+cmp a,#$30
+bne chk34
+jmp phase3_echo
+chk34:
+cmp a,#$34
+bne chk40
+jmp phase3_koff
+chk40:
+cmp a,#$40
+bne loop
+jmp finish
+
+phase0_srcn:
+; Switch SRCN from 0 to 1 without re-keying KON (takes effect at next BRR loop).
+mov $f2,#$04
+mov $f3,#$01
+jmp loop
+
+phase1_pmon:
+; Voice 0 silent modulator ($00/$01=0, pitch $0200, GAIN $70) -> PMON voice 1 ($02).
+mov $f2,#$5c
+mov $f3,#$07
+mov $f2,#$00
+mov $f3,#$00
+mov $f2,#$01
+mov $f3,#$00
+mov $f2,#$03
+mov $f3,#$02
+mov $f2,#$04
+mov $f3,#$00
+mov $f2,#$05
+mov $f3,#$00
+mov $f2,#$07
+mov $f3,#$70
+mov $f2,#$2d
+mov $f3,#$02
+mov $f2,#$5c
+mov $f3,#$00
+mov $f2,#$4c
+mov $f3,#$03
+jmp loop
+
+phase2_noise_fir:
+; Hardware LFSR noise (FLG=$1C: echo writes enabled + noise rate 28) + EDL=0 high-pass FIR.
+mov $f2,#$5c
+mov $f3,#$07
+mov $f2,#$2d
+mov $f3,#$00
+mov $f2,#$6d
+mov $f3,#$20
+mov $f2,#$7d
+mov $f3,#$00
+mov $f2,#$0d
+mov $f3,#$00
+mov $f2,#$0f
+mov $f3,#$00
+mov $f2,#$1f
+mov $f3,#$00
+mov $f2,#$2f
+mov $f3,#$00
+mov $f2,#$3f
+mov $f3,#$00
+mov $f2,#$4f
+mov $f3,#$00
+mov $f2,#$5f
+mov $f3,#$00
+mov $f2,#$6f
+mov $f3,#$e8
+mov $f2,#$7f
+mov $f3,#$a6
+mov $f2,#$2c
+mov $f3,#$50
+mov $f2,#$3c
+mov $f3,#$50
+mov $f2,#$3d
+mov $f3,#$04
+mov $f2,#$4d
+mov $f3,#$04
+mov $f2,#$6c
+mov $f3,#$1c
+mov $f2,#$5c
+mov $f3,#$00
+mov $f2,#$4c
+mov $f3,#$04
+jmp loop
+
+phase3_echo:
+; Short pulse on voice 0 through EDL=2 (32 ms) stereo echo ring with EFB=$30, FIR7=$7F.
+mov $f2,#$5c
+mov $f3,#$07
+mov $f2,#$3d
+mov $f3,#$00
+mov $f2,#$00
+mov $f3,#$58
+mov $f2,#$01
+mov $f3,#$58
+mov $f2,#$03
+mov $f3,#$05
+mov $f2,#$04
+mov $f3,#$00
+mov $f2,#$07
+mov $f3,#$60
+mov $f2,#$6f
+mov $f3,#$00
+mov $f2,#$7f
+mov $f3,#$7f
+mov $f2,#$0d
+mov $f3,#$30
+mov $f2,#$2c
+mov $f3,#$40
+mov $f2,#$3c
+mov $f3,#$40
+mov $f2,#$7d
+mov $f3,#$02
+mov $f2,#$4d
+mov $f3,#$01
+mov $f2,#$6c
+mov $f3,#$00
+mov $f2,#$5c
+mov $f3,#$00
+mov $f2,#$4c
+mov $f3,#$01
+jmp loop
+
+phase3_koff:
+mov $f2,#$5c
+mov $f3,#$01
+jmp loop
+
+finish:
+mov $f2,#$5c
+mov $f3,#$ff
+mov $f2,#$2c
+mov $f3,#$00
+mov $f2,#$3c
+mov $f3,#$00
+mov $f6,#$01
+halt:
+bra halt

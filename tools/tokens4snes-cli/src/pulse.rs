@@ -228,6 +228,10 @@ pub(crate) fn put(rom: &mut [u8], marker: &[u8], payload: &[u8]) -> Result<(), S
         .copy_from_slice(payload);
     Ok(())
 }
+pub(crate) fn image_bytes(repo: &Path, echo: bool) -> Result<Vec<u8>, String> {
+    image(repo, echo, false).map(|(rom, _)| rom)
+}
+
 fn image(repo: &Path, echo: bool, duet: bool) -> Result<(Vec<u8>, usize), String> {
     let apu = if duet {
         arrange(false, true)?

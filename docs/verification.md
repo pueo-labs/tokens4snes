@@ -1128,4 +1128,18 @@ Run `parlor-check --core <libretro.so>` on Snes9x and Mesen-S (wired into both C
 - **1-pad It Draws and Fix It replay:** both boards verified identical on **Snes9x 1.63 and Mesen-S**: period parlor wallpaper green / charcoal-on-cream / gilt-frame Mode 1 UI, hardware `MOSAIC` staged reveal (`$F3 -> $73 -> $33 -> $00`), 6-choice buzzing across Scene Composer captions with early-buzz scoring (`+200` on Round 1 Stage 2, `+300` on Round 2 Stage 1), exact `40,960/40,960` picture viewport pixel match (`256 x 160` including Wren's signature) against `composer::render` on both revealed scenes, Wren's `#75` critic-clue **Fix It** repair (`+250`, final score `750`), and 32 KiB battery SRAM persistence (`$B0:6000`) across cold reboot. Playtest recognizability (`>= 60%`) and sketch recognizer training (pending owner Quick Draw approval in `#171`) remain open under `#168`.
 - **Cross-console lessons (`#72`):** documented in [docs/models/text-to-console-graphics-lessons.md](models/text-to-console-graphics-lessons.md) covering what failed, what worked, budgets/work-count parity, evaluations, and 2A03/2C02 NES translation.
 
+### Independent Rust S-DSP audio model cross-check (#99)
+
+Run `sdsp-check --core <libretro.so>` on Snes9x and Mesen-S (wired into both CI core jobs, zero weight files required; parity tier: emulator cross-check, not hardware). `tools/tokens4snes-cli/src/sdsp.rs` renders four complete SPC700 audio programs independently at 32 kHz stereo PCM (analytical Apache-2.0 Gaussian table, zero copied LGPL tables per `speech.md` T11) and checks every clip against pre-registered objective tolerances (`env r >= 0.85`, `LSD <= 6.0 dB` over `125..4000 Hz`, dominant pitch error `<= 2.5%`, RMS ratio `0.65..1.55`):
+
+| Audio target | Logged DSP writes | Snes9x 1.63 (`env r` / `LSD`) | Mesen-S (`env r` / `LSD`) | Coverage |
+| --- | ---: | ---: | ---: | --- |
+| `bench_sdsp_prim.s` (`772d993b8744...`) | 87 | `0.996` / `3.80 dB` | `0.990` / `4.05 dB` | ADSR, BRR loop, live `SRCN` switch `500 -> 1000 Hz` without `KON`, `PMON` (`3.33 / 3.45 dB`), `NON + EDL=0` FIR (`1.96 / 1.96 dB`), `EDL=2` echo decay |
+| Super Pulse Deck (`--echo`) | 175 | `0.991` / `3.35 dB` | `0.990` / `4.56 dB` | 4-voice arrangement + Glass Echo (`EDL=2`, `ESA=$20`, `FIR7=$7F`) |
+| Afterimage Sessions (Take 1) | 99 | `0.993` / `2.16 dB` | `0.993` / `2.57 dB` | ADSR electric-piano tine attack into single-period BRR loop + rhythm |
+| A Good Measure (Studio Tape) | 1,880 | `0.980` / `3.94 dB` | `0.981` / `5.15 dB` | 8-voice Karplus-Strong guitar/bass/melody/drums + 64 ms stereo echo (`EDL=4`, 4-tap FIR, pitch glide, staggered strums) |
+
+- **Planted-defect negative controls (`3/3` caught on both cores):** disabling `SRCN` loop-point reread, scaling pitch by `+10%`, and muting echo return each fail their pre-registered thresholds against live emulator captures; host unit tests also verify envelope inversion rejection.
+- **Emulator-free `SongRecipe` WAV export (`#82` + `#99`):** `saves export` now renders saved `SongRecipe` slots directly to 32 kHz stereo `slot-NN.wav` alongside `slot-NN.mid` using `sdsp::render_song_recipe_wav` with zero emulator core required (`save-slots-check` verifies `slot-02.wav`).
+
 Parity tier: emulator. These times are emulator field counts on Snes9x and Mesen-S, not hardware measurements. No real-hardware run has been recorded.

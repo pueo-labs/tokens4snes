@@ -68,6 +68,7 @@ tokens4snes-cli saves import exported-dir/slot-01.srm shared-copy.srm
 
 - `slots.t4s` contains both journal pages plus a SHA-256 integrity digest and is kept private.
 - `slot-NN.srm` contains only that single slot at generation 1 on Page 0 with zero leaked sibling slots or Page 1 history.
+- `SongRecipe` slots export both standard MIDI (`slot-NN.mid`) and an emulator-free 32 kHz stereo S-DSP audio render (`slot-NN.wav`) via the independent Rust S-DSP synthesizer (`#99`).
 - Both `save` and `saves` are accepted as CLI verbs; neither ever overwrites an existing output file or directory.
 - Flash carts (such as FXPak Pro or Everdrive) expose `.srm` files directly on SD; real cartridges can be dumped with open-source cart readers once real-hardware verification is recorded under `#68`.
 
