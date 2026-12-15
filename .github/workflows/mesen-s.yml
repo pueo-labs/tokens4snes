@@ -24,6 +24,23 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Select current stable Rust and record the build host
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustc --version --verbose
+          cargo --version
+
+      - name: Cache Rust cargo dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-sources-v1-${{ runner.os }}-${{ hashFiles('tools/tokens4snes-cli/Cargo.lock') }}
+
+      - name: Build release CLI
+        run: cargo build --release --locked --manifest-path tools/tokens4snes-cli/Cargo.toml
+
       - name: Restore pinned assembler and emulator binaries
         id: tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -31,101 +48,20 @@ jobs:
           path: ~/.local/tokens4snes-verification
           key: mesen-s-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.CC65_COMMIT }}-${{ env.MESEN_COMMIT }}
 
-      - name: Build assembler and emulator from their source commits
-        if: steps.tools.outputs.cache-hit != 'true'
+      - name: Fetch or verify pinned cc65 and Mesen-S
         run: |
-          fetch_commit() {
-            git init -q "$3"
-            git -C "$3" fetch --depth 1 "$1" "$2"
-            git -C "$3" checkout --detach FETCH_HEAD
-            test "$(git -C "$3" rev-parse HEAD)" = "$2"
-          }
-          fetch_commit https://github.com/cc65/cc65.git "$CC65_COMMIT" "$RUNNER_TEMP/cc65"
-          fetch_commit https://github.com/libretro/Mesen-S.git "$MESEN_COMMIT" "$RUNNER_TEMP/mesen-s"
-          make -C "$RUNNER_TEMP/cc65" -j"$(nproc)" ca65 ld65
-          make -C "$RUNNER_TEMP/mesen-s/Libretro" -j"$(nproc)"
           prefix="$HOME/.local/tokens4snes-verification"
-          install -d "$prefix/bin"
-          install -m755 "$RUNNER_TEMP/cc65/bin/"{ca65,ld65} "$prefix/bin/"
-          install -m755 "$RUNNER_TEMP/mesen-s/Libretro/mesen-s_libretro.so" "$prefix/"
+          tools/tokens4snes-cli/target/release/tokens4snes-cli ci fetch \
+            --cc65-dir "$prefix/bin" \
+            --mesen-s "$prefix/mesen-s_libretro.so" \
+            --jobs 4
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          "$prefix/bin/ca65" --version
+          "$prefix/bin/ld65" --version
 
-      - name: Compare Mesen-S cartridge output with the Rust reference
+      - name: Run Mesen-S verification stage
         run: |
           prefix="$HOME/.local/tokens4snes-verification"
-          export PATH="$prefix/bin:$PATH"
-          rustup toolchain install stable --profile minimal --no-self-update
-          rustc --version --verbose
-          cargo --version
-          ca65 --version
-          ld65 --version
-          echo "cc65 $CC65_COMMIT, Mesen-S $MESEN_COMMIT"
-          sha256sum "$prefix/bin/"{ca65,ld65} "$prefix/mesen-s_libretro.so"
-          cargo run --locked --release --manifest-path tools/tokens4snes-cli/Cargo.toml -- mesen-s-check --core "$prefix/mesen-s_libretro.so"
-
-      - name: Replay published Mesen-S screens
-        run: |
-          prefix="$HOME/.local/tokens4snes-verification"
-          export PATH="$prefix/bin:$PATH"
-          core="$prefix/mesen-s_libretro.so"
-          cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
-          cargo run --locked --release --manifest-path tools/tokens4snes-train/Cargo.toml -- decide stage > "$RUNNER_TEMP/volunteers.md"
-          policy=$(awk '$1 == "playable_policy" {print $2}' "$RUNNER_TEMP/volunteers.md")
-          "$cli" stage-trial --core "$core" --policy "$policy"
-          "$cli" lifecycle --core "$core" --capture "$RUNNER_TEMP/fragment-card.png"
-          cmp "$RUNNER_TEMP/fragment-card.png" docs/screens/fragment-card.png
-          "$cli" museum-check --core "$core"
-          "$cli" console-bench --suite picture --prompt "A PINE TREE AND A SAILBOAT at dusk" --core "$core"
-          "$cli" console-bench --suite picture --prints test/painter/wharf.txt --prompt "lamp at the wharf" --core "$core"
-          "$cli" console-bench --suite picture --prints test/painter/gatehouses.txt --prompt "domed roof over barred door" --core "$core"
-          "$cli" console-bench --suite picture --turntable --core "$core"
-          "$cli" console-bench --suite picture --ordered-features --prints test/painter/signal-flags.txt --prompt "the diamond flag over the bars flag" --core "$core"
-          "$cli" pulse-check --core "$core"
-          "$cli" pulse-check --echo --core "$core"
-          "$cli" pulse-check --jam --core "$core"
-          "$cli" composer-check --core "$core"
-          "$cli" night-bus-check --core "$core"
-          "$cli" afterimage-check --core "$core"
-          "$cli" ferry-check --night-crossing --core "$core"
-          "$cli" console-bench --suite intermission --core "$core"
-          "$cli" console-bench --suite intermission --fixture-model --core "$core"
-          "$cli" console-bench --suite intermission --fixture-model --long-set --core "$core"
-          "$cli" console-bench --suite turtle --fixture-model --core "$core"
-          "$cli" console-bench --suite turtle --core "$core"
-          "$cli" console-bench --suite stage --core "$core"
-          "$cli" console-bench --suite comet --core "$core"
-          "$cli" console-bench --suite comet --fixture-model --core "$core"
-          "$cli" museum-check --fixture-model --core "$core"
-          "$cli" ci gallery-mesen --core "$core"
-          "$cli" watch-check --target turtle --fields 900 --core "$core"
-          "$cli" watch-check --target good-measure --fields 16000 --core "$core"
-          "$cli" playtest-kit --authored-only --out-dir "$RUNNER_TEMP/playtest"
-          "$cli" playtest-check --authored-only --out-dir "$RUNNER_TEMP/playtest" --core "$core"
-          "$cli" voice-pronounce --core "$core"
-          "$cli" voice-duration --listen --fixture --core "$core"
-          "$cli" console-bench --suite measure --core "$core"
-          "$cli" console-bench --suite measure --composition --core "$core"
-          "$cli" notice-check --fixture-model --core "$core"
-          "$cli" layout --sliced --fixture-model --core "$core"
-          "$cli" mac-check --bus-split --fixture-model --core "$core"
-          "$cli" mac-check --row-costs --fixture-model --core "$core"
-          "$cli" audit --native-names --core "$core"
-          "$cli" voice-compose --core "$core" --screenshot "$RUNNER_TEMP/voice-portrait.png"
-          cmp "$RUNNER_TEMP/voice-portrait.png" docs/screens/voice-portrait.png
-
-      - name: Play an edited game from its public screen
-        run: |
-          prefix="$HOME/.local/tokens4snes-verification"
-          export PATH="$prefix/bin:$PATH"
-          core="$prefix/mesen-s_libretro.so"
-          cli="$GITHUB_WORKSPACE/tools/tokens4snes-cli/target/release/tokens4snes-cli"
-          "$cli" game-maker self-test --core "$core"
-          cd "$RUNNER_TEMP"
-          "$cli" game-maker scaffold --project edited-village --with-pin
-          printf 'SPOTTED\nBORROWED\n' > edited-village/test/notice/pin-action.txt
-          sed -i 's/MIRA LOST A COPPER KETTLE/MIRA NEEDS HER COPPER KETTLE/' edited-village/examples/notice_board/notice.s edited-village/test/notice/captions.txt
-          sed -i 's/Mira and the lamp/Mira at dusk/' edited-village/test/notice/rumor-context.txt
-          "$cli" game-maker verify --project edited-village --repo-root "$GITHUB_WORKSPACE" --core "$core" --fixture-model --out village-receipt
-          grep -F 'Mira at dusk [' village-receipt/receipt.txt
-          grep -F 'visible pin "PINNED  SPOTTED"' village-receipt/receipt.txt
-          cmp village-receipt/pin-kept.png "$GITHUB_WORKSPACE/docs/screens/notice-pin.png"
-          "$cli" rom-check village-receipt/notice-live.sfc
+          tools/tokens4snes-cli/target/release/tokens4snes-cli ci mesen-s \
+            --core "$prefix/mesen-s_libretro.so" \
+            --jobs 4

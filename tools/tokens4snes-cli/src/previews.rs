@@ -8,7 +8,7 @@ const CAP: usize = 4 * 1024 * 1024;
 
 // Accept only our encoder's RGB8, noninterlaced, filter-zero, one-IDAT format.
 // Rebuilding the envelope checks every fixed field, length and CRC.
-fn decode(bytes: &[u8]) -> Result<RgbImage, String> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<RgbImage, String> {
     if !(58..=CAP).contains(&bytes.len()) {
         return Err("invalid PNG size".into());
     }
