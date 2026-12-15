@@ -1,0 +1,116 @@
+; Original SPC700 return-visit bell motif driver for The Bell Below (#222).
+; Entry $0200, directory $0300, looping bronze bell BRR at $0310 (<= 256 B driver).
+; Port 1 ($f5) events:
+;   0: immediate mute (KOFF)
+;   1: opening dusk mystery bell (descending minor: $05 -> $04)
+;   2: return-visit dawn chime after RESTORE MARTA (bright rising fifth: $06 -> $08)
+;   3: return-visit shuttered toll after SEAL REGISTER (deep solemn toll: $02 -> $02)
+clrp
+mov $f2,#$2c
+mov $f3,#$00
+mov $f2,#$3c
+mov $f3,#$00
+mov $f2,#$7d
+mov $f3,#$00
+mov $f2,#$6c
+mov $f3,#$20
+mov $f2,#$0c
+mov $f3,#$60
+mov $f2,#$1c
+mov $f3,#$60
+mov $f2,#$5d
+mov $f3,#$03
+mov $f2,#$00
+mov $f3,#$4e
+mov $f2,#$01
+mov $f3,#$4e
+mov $f2,#$02
+mov $f3,#$00
+mov $f2,#$04
+mov $f3,#$00
+mov $f2,#$05
+mov $f3,#$df
+mov $f2,#$06
+mov $f3,#$2e
+mov $f2,#$07
+mov $f3,#$00
+mov $f2,#$2d
+mov $f3,#$00
+mov $f2,#$3d
+mov $f3,#$00
+mov $f2,#$4d
+mov $f3,#$00
+mov $f2,#$5c
+mov $f3,#$ff
+mov $01,#$00
+mov $03,#$00
+mov $fa,#$7d
+mov $f1,#$01
+mov a,$f4
+mov $00,a
+mov $f4,a
+mov $f7,#$a5
+idle:
+mov a,$fd
+beq poll
+mov $02,a
+mov a,$01
+beq poll
+setc
+sbc a,$02
+bcc expired
+beq expired
+mov $01,a
+bra poll
+expired:
+mov a,$03
+bne step2
+mov $01,#$00
+mov $f2,#$5c
+mov $f3,#$01
+bra poll
+step2:
+mov $03,#$00
+mov $01,#$0e
+bra play_a
+poll:
+mov a,$f4
+cmp a,$00
+beq idle
+mov $00,a
+mov $01,#$00
+mov $03,#$00
+mov a,$f5
+cmp a,#$01
+beq m_open
+cmp a,#$02
+beq m_dawn
+cmp a,#$03
+beq m_seal
+mov $f2,#$5c
+mov $f3,#$01
+bra ack
+m_open:
+mov $03,#$04
+mov a,#$05
+bra m_go
+m_dawn:
+mov $03,#$08
+mov a,#$06
+bra m_go
+m_seal:
+mov $03,#$02
+mov a,#$02
+m_go:
+mov $01,#$0a
+play_a:
+mov $f2,#$03
+mov $f3,a
+mov $f2,#$5c
+mov $f3,#$00
+mov $f2,#$4c
+mov $f3,#$01
+ack:
+mov a,$00
+mov $f4,a
+bra idle
