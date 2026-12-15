@@ -27,7 +27,67 @@ use std::time::{Duration, Instant};
 /// different grammar is refused.
 pub const GRAMMAR: &str = "t4s-scenes-5";
 /// Version of the keep/reject rules applied to teacher output.
-pub const FILTER: &str = "t4s-filter-2";
+pub const FILTER: &str = "t4s-filter-3";
+
+/// Exact layout and glyph budget of an existing English cartridge dialogue box.
+/// Kept separate from #80 Japanese kana screens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DialogueBox {
+    pub name: &'static str,
+    /// Visible tile columns per row (30 cells in src/terminal_output.inc).
+    pub cols: usize,
+    /// Maximum wrapped rows in the short reply box (4 rows in src/chat_desk.inc CHAT_REPLY_MAP).
+    pub rows: usize,
+}
+
+impl DialogueBox {
+    /// T4S Chat v1 short reply box (`CHAT_REPLY_MAP` in src/chat_desk.inc,
+    /// `reading_wrap` in src/transcript.inc, `chat_font` in tools/tokens4snes-cli/src/chat_font.rs).
+    pub const CHAT_REPLY_BOX: Self = Self {
+        name: "chat-reply-30x4",
+        cols: 30,
+        rows: 4,
+    };
+
+    /// Matches tools/tokens4snes-cli/src/chat_font.rs `tile()`.
+    /// Characters outside this set collapse to the fallback `?` glyph on the SNES.
+    pub fn supports_glyph(ch: char) -> bool {
+        matches!(
+            ch.to_ascii_uppercase(),
+            ' ' | 'A'..='Z' | '0'..='9' | ',' | '.' | '\'' | ':' | '!' | '?'
+        )
+    }
+
+    /// Runs one English dialogue line through the cartridge 30-column word wrap
+    /// (`reading_wrap` / `chat_wrap`) and glyph-set check. Returns wrapped rows.
+    pub fn check_line(&self, line: &str) -> Result<usize, &'static str> {
+        for ch in line.chars() {
+            if !Self::supports_glyph(ch) {
+                return Err("box-glyph");
+            }
+        }
+        let mut rows_used = 1usize;
+        let mut col = 0usize;
+        for word in line.split_whitespace() {
+            let wlen = word.len();
+            if wlen > self.cols {
+                return Err("box-overflow");
+            }
+            if col == 0 {
+                col = wlen;
+            } else if col + 1 + wlen <= self.cols {
+                col += 1 + wlen;
+            } else {
+                rows_used += 1;
+                if rows_used > self.rows {
+                    return Err("box-overflow");
+                }
+                col = wlen;
+            }
+        }
+        Ok(rows_used)
+    }
+}
 
 struct Rng(u64);
 impl Rng {
@@ -191,6 +251,15 @@ pub struct Spec {
     /// For line-based kinds: exact line count and a per-line word cap (0 = unchecked).
     pub lines: usize,
     pub max_words: usize,
+    /// Exact closing question line for paired-fact briefs.
+    pub expected_question: Option<String>,
+    /// Exact closing answer line for paired-fact briefs.
+    /// Exact answer matching does not prove prose support; audit support separately.
+    pub expected_answer: Option<String>,
+    /// Exact first-line title for item-menu briefs.
+    pub expected_title: Option<String>,
+    /// Existing English cartridge dialogue box for wrapping and glyph-budget checks.
+    pub dialogue_box: Option<DialogueBox>,
 }
 
 const RULES: &str = "Use plain ASCII text only: straight quotes, no dashes longer than a hyphen, no emoji, \
@@ -238,7 +307,18 @@ pub fn spec(seed: u64, index: u64) -> Spec {
             r.pick(FEATURES),
             r.pick(ENDINGS),
         );
-        Spec { kind: "story", family, prompt, need: "", lines: 0, max_words: 0 }
+        Spec {
+            kind: "story",
+            family,
+            prompt,
+            need: "",
+            lines: 0,
+            max_words: 0,
+            expected_question: None,
+            expected_answer: None,
+            expected_title: None,
+            dialogue_box: None,
+        }
     } else if roll < 60 {
         let role = r.pick(ROLES);
         let name = r.pick(NAMES);
@@ -254,7 +334,18 @@ pub fn spec(seed: u64, index: u64) -> Spec {
             r.pick(SETTINGS),
             r.pick(SITUATIONS),
         );
-        Spec { kind: "dialogue", family, prompt, need: "", lines, max_words: 15 }
+        Spec {
+            kind: "dialogue",
+            family,
+            prompt,
+            need: "",
+            lines,
+            max_words: 15,
+            expected_question: None,
+            expected_answer: None,
+            expected_title: None,
+            dialogue_box: Some(DialogueBox::CHAT_REPLY_BOX),
+        }
     } else if roll < 92 {
         let n = 2 + r.below(3);
         // Three different things: two placed objects and one counted kind.
@@ -280,7 +371,18 @@ pub fn spec(seed: u64, index: u64) -> Spec {
             r.pick(RELATIONS),
             tc,
         );
-        Spec { kind: "caption", family, prompt, need: count, lines: 0, max_words: 0 }
+        Spec {
+            kind: "caption",
+            family,
+            prompt,
+            need: count,
+            lines: 0,
+            max_words: 0,
+            expected_question: None,
+            expected_answer: None,
+            expected_title: None,
+            dialogue_box: None,
+        }
     } else {
         let station = r.pick(STATIONS);
         let entries = 3 + r.below(4);
@@ -293,7 +395,18 @@ pub fn spec(seed: u64, index: u64) -> Spec {
             r.pick(EVENTS),
             r.pick(EVENTS),
         );
-        Spec { kind: "log", family, prompt, need: "", lines: 0, max_words: 0 }
+        Spec {
+            kind: "log",
+            family,
+            prompt,
+            need: "",
+            lines: 0,
+            max_words: 0,
+            expected_question: None,
+            expected_answer: None,
+            expected_title: None,
+            dialogue_box: None,
+        }
     }
 }
 
@@ -311,7 +424,18 @@ fn game_text(roll: usize, family: u64, r: &mut Rng) -> Spec {
              character a clear personality and mention one concrete detail of the place: {}. {RULES}",
             r.pick(EVENTS),
         );
-        Spec { kind: "townsfolk", family, prompt, need: "", lines, max_words: 14 }
+        Spec {
+            kind: "townsfolk",
+            family,
+            prompt,
+            need: "",
+            lines,
+            max_words: 14,
+            expected_question: None,
+            expected_answer: None,
+            expected_title: None,
+            dialogue_box: Some(DialogueBox::CHAT_REPLY_BOX),
+        }
     } else if roll < 74 {
         let item = r.pick(ITEMS);
         let prompt = format!(
@@ -319,14 +443,36 @@ fn game_text(roll: usize, family: u64, r: &mut Rng) -> Spec {
              exactly \"{item}\". Then one or two short sentences, at most 24 words in total, saying what it is and \
              hinting at a use, with a little charm. {RULES}"
         );
-        Spec { kind: "item", family, prompt, need: item, lines: 0, max_words: 0 }
+        Spec {
+            kind: "item",
+            family,
+            prompt,
+            need: item,
+            lines: 0,
+            max_words: 0,
+            expected_question: None,
+            expected_answer: None,
+            expected_title: Some(item.to_string()),
+            dialogue_box: None,
+        }
     } else if roll < 78 {
         let prompt = format!(
             "Write the text of a sign, note or notice the player reads in {setting} in a friendly console adventure \
              game. Two to four short lines. It should be useful or funny and fit the place, for example {}. {RULES}",
             r.pick(SITUATIONS),
         );
-        Spec { kind: "sign", family, prompt, need: "", lines: 0, max_words: 0 }
+        Spec {
+            kind: "sign",
+            family,
+            prompt,
+            need: "",
+            lines: 0,
+            max_words: 0,
+            expected_question: None,
+            expected_answer: None,
+            expected_title: None,
+            dialogue_box: None,
+        }
     } else {
         let name = r.pick(NAMES);
         let prompt = format!(
@@ -337,7 +483,18 @@ fn game_text(roll: usize, family: u64, r: &mut Rng) -> Spec {
             r.pick(OBJECTS),
             r.pick(PLACES),
         );
-        Spec { kind: "quest", family, prompt, need: "", lines: 0, max_words: 0 }
+        Spec {
+            kind: "quest",
+            family,
+            prompt,
+            need: "",
+            lines: 0,
+            max_words: 0,
+            expected_question: None,
+            expected_answer: None,
+            expected_title: None,
+            dialogue_box: None,
+        }
     }
 }
 
@@ -356,13 +513,25 @@ fn facts(seed: u64, index: u64) -> Spec {
     let place = PLACES[if index.is_multiple_of(2) { a } else { b }];
     let setting = r.pick(SETTINGS);
     let words = [80, 120, 160][r.below(3)];
+    let expected_question = format!("Q: Where is the {item}?");
+    let expected_answer = format!("A: {}.", capitalize(place));
     let prompt = format!(
         "Write a short passage of about {words} words for a young reader. Setting: {setting}. {name} puts the \
          {item} {place} early in the passage, then other small things happen. Mention where the {item} is only \
-         once. End with these two lines exactly:\nQ: Where is the {item}?\nA: {cap}.\n{RULES}",
-        cap = capitalize(place),
+         once. End with these two lines exactly:\n{expected_question}\n{expected_answer}\n{RULES}",
     );
-    Spec { kind: "facts", family: family | (1 << 63), prompt, need: "", lines: 0, max_words: 0 }
+    Spec {
+        kind: "facts",
+        family: family | (1 << 63),
+        prompt,
+        need: "",
+        lines: 0,
+        max_words: 0,
+        expected_question: Some(expected_question),
+        expected_answer: Some(expected_answer),
+        expected_title: None,
+        dialogue_box: None,
+    }
 }
 
 fn capitalize(s: &str) -> String {
@@ -401,40 +570,112 @@ pub fn clean(text: &str) -> Result<String, &'static str> {
     Ok(out)
 }
 
-/// Format checks, plus exact line count and per-line word cap when given.
-/// Word counts exclude the "Name:" speaker prefix.
-pub fn check_lines(kind: &str, need: &str, text: &str, lines: usize, max_words: usize) -> Result<(), &'static str> {
+/// Full `t4s-filter-3` specification check: format, line count, word cap,
+/// exact typed Q/A and item-title expectations, and English dialogue-box fit.
+/// Note: exact Q/A checking does not verify that the prose body is internally
+/// consistent with the answer; audit prose support separately.
+pub fn check_spec(spec: &Spec, text: &str) -> Result<(), &'static str> {
     let body: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-    if lines > 0 && body.len() != lines {
+    if spec.lines > 0 && body.len() != spec.lines {
         return Err("line-count");
     }
-    if max_words > 0 && body.iter().any(|l| l.split_once(": ").map_or(*l, |(_, t)| t).split_whitespace().count() > max_words) {
+    if spec.max_words > 0
+        && body
+            .iter()
+            .any(|l| l.split_once(": ").map_or(*l, |(_, t)| t).split_whitespace().count() > spec.max_words)
+    {
         return Err("line-too-long");
     }
+    if !spec.need.is_empty() && !text.to_ascii_lowercase().contains(&spec.need.to_ascii_lowercase()) {
+        return Err("missing-need");
+    }
+    match spec.kind {
+        "dialogue" => {
+            if !body.iter().all(|l| l.contains(": ")) {
+                return Err("dialogue-format");
+            }
+        }
+        "log" => {
+            if !text.starts_with("Night ") {
+                return Err("log-format");
+            }
+        }
+        "townsfolk" => {
+            if !body.iter().all(|l| l.contains(": ")) {
+                return Err("townsfolk-format");
+            }
+        }
+        "quest" => {
+            if !text.starts_with("Quest: ") {
+                return Err("quest-format");
+            }
+        }
+        "item" => {
+            if body.len() < 2 {
+                return Err("item-format");
+            }
+            if let Some(title) = &spec.expected_title
+                && body[0].trim() != title.as_str()
+            {
+                return Err("item-title");
+            }
+        }
+        "facts" => {
+            let n = body.len();
+            if n < 3 || !body[n - 2].starts_with("Q: ") || !body[n - 1].starts_with("A: ") {
+                return Err("facts-format");
+            }
+            if let Some(expected_q) = &spec.expected_question
+                && body[n - 2].trim() != expected_q.as_str()
+            {
+                return Err("facts-question");
+            }
+            if let Some(expected_a) = &spec.expected_answer
+                && body[n - 1].trim() != expected_a.as_str()
+            {
+                return Err("facts-answer");
+            }
+        }
+        _ => {}
+    }
+    if let Some(dialogue_box) = spec.dialogue_box {
+        for line in &body {
+            dialogue_box.check_line(line)?;
+        }
+    }
+    Ok(())
+}
+
+/// Legacy signature helper for format checks without typed spec expectations.
+#[cfg(test)]
+pub fn check_lines(kind: &str, need: &str, text: &str, lines: usize, max_words: usize) -> Result<(), &'static str> {
+    let sp = Spec {
+        kind: match kind {
+            "story" => "story",
+            "dialogue" => "dialogue",
+            "caption" => "caption",
+            "log" => "log",
+            "townsfolk" => "townsfolk",
+            "item" => "item",
+            "sign" => "sign",
+            "quest" => "quest",
+            "facts" => "facts",
+            _ => "other",
+        },
+        family: 0,
+        prompt: String::new(),
+        need: "",
+        lines,
+        max_words,
+        expected_question: None,
+        expected_answer: None,
+        expected_title: None,
+        dialogue_box: matches!(kind, "dialogue" | "townsfolk").then_some(DialogueBox::CHAT_REPLY_BOX),
+    };
     if !need.is_empty() && !text.to_ascii_lowercase().contains(&need.to_ascii_lowercase()) {
         return Err("missing-need");
     }
-    match kind {
-        "dialogue" => {
-            if text.lines().filter(|l| !l.trim().is_empty()).all(|l| l.contains(": ")) {
-                Ok(())
-            } else {
-                Err("dialogue-format")
-            }
-        }
-        "log" => if text.starts_with("Night ") { Ok(()) } else { Err("log-format") },
-        "townsfolk" => {
-            if text.lines().filter(|l| !l.trim().is_empty()).all(|l| l.contains(": ")) { Ok(()) } else { Err("townsfolk-format") }
-        }
-        "quest" => if text.starts_with("Quest: ") { Ok(()) } else { Err("quest-format") },
-        "item" => if text.lines().count() >= 2 { Ok(()) } else { Err("item-format") },
-        "facts" => {
-            let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-            let n = lines.len();
-            if n >= 3 && lines[n - 2].starts_with("Q: ") && lines[n - 1].starts_with("A: ") { Ok(()) } else { Err("facts-format") }
-        }
-        _ => Ok(()),
-    }
+    check_spec(&sp, text)
 }
 
 pub fn escape(s: &str) -> String {
@@ -619,6 +860,47 @@ pub fn done_indices(path: &Path) -> HashSet<u64> {
     set
 }
 
+fn static_manifest_lines(content: &str) -> String {
+    let mut out = String::new();
+    for line in content.lines() {
+        if line.starts_with("kept\t")
+            || line.starts_with("rejected\t")
+            || line.starts_with("reject_reason.")
+        {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
+/// Scans `gen.tsv` and `rejects.tsv` and appends deterministic kept/rejected
+/// totals and per-reason counts to `manifest.tsv` without altering the static
+/// provenance lines checked on resume.
+fn write_manifest_counts(dir: &Path, base_manifest: &str) -> Result<(), String> {
+    let kept = std::fs::File::open(dir.join("gen.tsv"))
+        .map(|f| BufReader::new(f).lines().map_while(Result::ok).count())
+        .unwrap_or(0);
+    let mut rejected = 0usize;
+    let mut reasons = std::collections::BTreeMap::<String, usize>::new();
+    if let Ok(f) = std::fs::File::open(dir.join("rejects.tsv")) {
+        for line in BufReader::new(f).lines().map_while(Result::ok) {
+            let cols: Vec<&str> = line.splitn(5, '\t').collect();
+            if cols.len() >= 4 {
+                rejected += 1;
+                *reasons.entry(cols[3].to_string()).or_insert(0) += 1;
+            }
+        }
+    }
+    let mut full = static_manifest_lines(base_manifest);
+    full.push_str(&format!("kept\t{kept}\nrejected\t{rejected}\n"));
+    for (reason, count) in reasons {
+        full.push_str(&format!("reject_reason.{reason}\t{count}\n"));
+    }
+    std::fs::write(dir.join("manifest.tsv"), full).map_err(|e| e.to_string())
+}
+
 pub fn run(args: &[String]) -> Result<String, String> {
     let out = PathBuf::from(flag(args, "--out").ok_or("--out <dir> is required")?);
     let host = flag(args, "--server").unwrap_or("127.0.0.1:1234".into());
@@ -641,7 +923,9 @@ pub fn run(args: &[String]) -> Result<String, String> {
     let man = manifest(args, seed, &srv)?;
     let man_path = out.join("manifest.tsv");
     match std::fs::read_to_string(&man_path) {
-        Ok(old) if old != man => return Err(format!("{} differs from this run's settings; use a new --out", man_path.display())),
+        Ok(old) if static_manifest_lines(&old) != man => {
+            return Err(format!("{} differs from this run's settings; use a new --out", man_path.display()));
+        }
         Ok(_) => {}
         Err(_) => std::fs::write(&man_path, &man).map_err(|e| e.to_string())?,
     }
@@ -679,7 +963,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
                     }
                 };
                 let (row, sink, ok, toks) = match result {
-                    Ok((raw, toks)) => match clean(&raw).and_then(|t| check_lines(sp.kind, sp.need, &t, sp.lines, sp.max_words).map(|_| t)) {
+                    Ok((raw, toks)) => match clean(&raw).and_then(|t| check_spec(&sp, &t).map(|_| t)) {
                         Ok(text) => (format!("{index}\t{}\t{}\t{digest}\t{}\n", sp.kind, sp.family, escape(&text)), &keep, true, toks),
                         Err(why) => (format!("{index}\t{}\t{}\t{why}\t{}\n", sp.kind, sp.family, escape(&raw)), &rej, false, toks),
                     },
@@ -705,6 +989,9 @@ pub fn run(args: &[String]) -> Result<String, String> {
     for h in handles {
         h.join().map_err(|_| "worker panicked")??;
     }
+    drop(keep);
+    drop(rej);
+    write_manifest_counts(&out, &man)?;
     let s = stats.lock().unwrap();
     Ok(format!("{}: kept {} rejected {} in {:.0}s ({} completion tokens)", out.display(), s.0, s.1, t0.elapsed().as_secs_f64(), s.2))
 }
@@ -729,12 +1016,23 @@ pub fn specs(args: &[String]) -> Result<String, String> {
 
 /// Join the kept documents of one or more runs into a plain-text file with
 /// `<|endoftext|>` separators, the input `corpus --text` reads.
+///
+/// Runs made with an older filter revision (`filter != FILTER`) are refused as
+/// ineligible for the strict lane unless `--revalidate` is supplied, in which
+/// case every row is rechecked against `spec(seed, index)` under `FILTER` and
+/// failing rows are dropped with reason counts reported.
 pub fn export(args: &[String]) -> Result<String, String> {
     let out = PathBuf::from(flag(args, "--out").ok_or("--out <file> is required")?);
-    let runs: Vec<&String> = args.iter().skip_while(|a| *a != "--runs").skip(1).take_while(|a| !a.starts_with("--")).collect();
+    let runs: Vec<&String> = args
+        .iter()
+        .skip_while(|a| *a != "--runs")
+        .skip(1)
+        .take_while(|a| !a.starts_with("--"))
+        .collect();
     if runs.is_empty() {
         return Err("--runs <dir>... is required".into());
     }
+    let revalidate = args.iter().any(|a| a == "--revalidate");
     // --split dev|train writes plain documents of that split only, without
     // family tags, for `tokens4snes-cli eval --corpus`. The sealed test split
     // is never exported.
@@ -745,35 +1043,122 @@ pub fn export(args: &[String]) -> Result<String, String> {
         Some("train") => Some(|b| b >= 2),
         Some(other) => return Err(format!("--split {other}: expected dev or train (test stays sealed)")),
     };
-    let mut f = std::fs::File::create(&out).map_err(|e| e.to_string())?;
-    let mut n = 0u64;
+    let mut exported = Vec::<String>::new();
+    let mut dropped_reasons = std::collections::BTreeMap::<&'static str, u64>::new();
+    let mut revalidated_runs = 0u64;
     for run in runs {
-        let man = std::fs::read_to_string(Path::new(run).join("manifest.tsv")).map_err(|e| format!("{run}: {e}"))?;
-        let seed = man.lines().find_map(|l| l.strip_prefix("seed\t")).ok_or("manifest has no seed")?;
-        let grammar = man.lines().find_map(|l| l.strip_prefix("grammar\t")).ok_or("manifest has no grammar")?;
-        let run_key = format!("{grammar}/{seed}");
-        let kept = std::fs::File::open(Path::new(run).join("gen.tsv")).map_err(|e| format!("{run}: {e}"))?;
+        let man = std::fs::read_to_string(Path::new(run).join("manifest.tsv"))
+            .map_err(|e| format!("{run}: {e}"))?;
+        let seed_str = man
+            .lines()
+            .find_map(|l| l.strip_prefix("seed\t"))
+            .ok_or("manifest has no seed")?;
+        let seed: u64 = seed_str.parse().map_err(|_| format!("{run}: invalid manifest seed"))?;
+        let grammar = man
+            .lines()
+            .find_map(|l| l.strip_prefix("grammar\t"))
+            .ok_or("manifest has no grammar")?;
+        let run_filter = man
+            .lines()
+            .find_map(|l| l.strip_prefix("filter\t"))
+            .unwrap_or("legacy-unversioned");
+        let needs_recheck = run_filter != FILTER;
+        if needs_recheck {
+            if !revalidate {
+                return Err(format!(
+                    "{run}: filter {run_filter:?} is ineligible for the strict {FILTER} lane; pass --revalidate to recheck every row"
+                ));
+            }
+            if grammar != GRAMMAR {
+                return Err(format!(
+                    "{run}: cannot revalidate grammar {grammar:?} with current build grammar {GRAMMAR:?}"
+                ));
+            }
+            revalidated_runs += 1;
+        }
+        let run_key = format!("{grammar}/{seed_str}");
+        let kept = std::fs::File::open(Path::new(run).join("gen.tsv"))
+            .map_err(|e| format!("{run}: {e}"))?;
         for line in BufReader::new(kept).lines() {
             let line = line.map_err(|e| e.to_string())?;
             let cols: Vec<&str> = line.splitn(5, '\t').collect();
-            let [_, _, family, _, text] = cols[..] else { return Err("short gen.tsv row".into()) };
+            let [index_str, _, family, spec_digest, text] = cols[..] else {
+                return Err("short gen.tsv row".into());
+            };
+            let decoded = unescape(text);
+            let final_text = if needs_recheck {
+                let index: u64 = index_str
+                    .parse()
+                    .map_err(|_| format!("{run}: bad gen.tsv index {index_str:?}"))?;
+                let sp = spec(seed, index);
+                if crate::ckpt::sha256_hex(sp.prompt.as_bytes()) != spec_digest {
+                    return Err(format!(
+                        "{run}: index {index} spec digest disagrees with {GRAMMAR} seed {seed}"
+                    ));
+                }
+                match clean(&decoded).and_then(|c| check_spec(&sp, &c).map(|_| c)) {
+                    Ok(c) => c,
+                    Err(reason) => {
+                        *dropped_reasons.entry(reason).or_insert(0) += 1;
+                        continue;
+                    }
+                }
+            } else {
+                decoded
+            };
             // The family key carries the run and the seed, so two runs never share one by accident.
             let key = format!("{run_key}/{family}");
             match want {
-                None => write!(f, "<|family:{key}|>\n{}\n<|endoftext|>\n", unescape(text)),
-                Some(keep) if keep(crate::corpus::family_bucket(&key)) => write!(f, "{}\n<|endoftext|>\n", unescape(text)),
+                None => exported.push(format!("<|family:{key}|>\n{final_text}\n<|endoftext|>\n")),
+                Some(keep) if keep(crate::corpus::family_bucket(&key)) => {
+                    exported.push(format!("{final_text}\n<|endoftext|>\n"));
+                }
                 Some(_) => continue,
             }
-            .map_err(|e| e.to_string())?;
-            n += 1;
         }
     }
-    Ok(format!("{}: {n} documents", out.display()))
+    let mut f = std::fs::File::create(&out).map_err(|e| e.to_string())?;
+    for entry in &exported {
+        f.write_all(entry.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    let n = exported.len();
+    if revalidated_runs > 0 {
+        let dropped: u64 = dropped_reasons.values().sum();
+        let detail = if dropped_reasons.is_empty() {
+            "none".to_string()
+        } else {
+            dropped_reasons
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        Ok(format!(
+            "{}: {n} documents (revalidated {revalidated_runs} legacy run(s) under {FILTER}, dropped {dropped}: {detail})",
+            out.display()
+        ))
+    } else {
+        Ok(format!("{}: {n} documents", out.display()))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fmt::Write as _;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "t4s-teach-{tag}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
 
     #[test]
     fn specs_are_deterministic_and_pairs_share_a_family() {
@@ -785,29 +1170,203 @@ mod tests {
                 assert_eq!(twin.kind, "facts");
                 assert_eq!(twin.family, s.family);
                 assert_ne!(twin.prompt, s.prompt);
+                assert_eq!(s.expected_question, twin.expected_question);
+                assert_ne!(s.expected_answer, twin.expected_answer);
             }
         }
     }
 
     #[test]
-    fn captions_must_state_their_count() {
+    fn captions_and_items_enforce_typed_expectations() {
         let cap = (0..400).map(|i| spec(7, i)).find(|s| s.kind == "caption").unwrap();
         assert!(!cap.need.is_empty() && cap.prompt.contains(cap.need));
         let ok = format!("A red kite sits by a blue door. There are {} shells on the sand.", cap.need);
-        assert_eq!(check_lines("caption", cap.need, &ok, 0, 0), Ok(()));
-        assert_eq!(check_lines("caption", cap.need, "A red kite sits by a blue door.", 0, 0), Err("missing-need"));
+        assert_eq!(check_spec(&cap, &ok), Ok(()));
+        assert_eq!(check_spec(&cap, "A red kite sits by a blue door."), Err("missing-need"));
         assert!((0..400).map(|i| spec(7, i)).filter(|s| !matches!(s.kind, "caption" | "item")).all(|s| s.need.is_empty()));
+
         let item = (0..400).map(|i| spec(7, i)).find(|s| s.kind == "item").unwrap();
-        assert_eq!(check_lines("item", item.need, &format!("{}\nA fine thing.", item.need.to_uppercase()), 0, 0), Ok(()));
+        let title = item.expected_title.as_deref().unwrap();
+        // Exact first-line title passes.
+        assert_eq!(
+            check_spec(&item, &format!("{title}\nA sturdy brass tool kept near the pier gate.")),
+            Ok(())
+        );
+        // Item name appearing only in the description must be rejected.
+        assert_eq!(
+            check_spec(&item, &format!("Harbor Tool\nThis {title} helps guide the night boat.")),
+            Err("item-title")
+        );
+        // Wrong case on the title line must also be rejected.
+        assert_eq!(
+            check_spec(&item, &format!("{}\nA sturdy tool kept near the pier.", title.to_uppercase())),
+            Err("item-title")
+        );
     }
 
     #[test]
-    fn line_kinds_enforce_count_and_width() {
+    fn paired_facts_accept_valid_twins_and_reject_swapped_or_wrong_answers() {
+        let even = (0..400u64)
+            .step_by(2)
+            .find(|&i| spec(7, i).kind == "facts")
+            .unwrap();
+        let sp_a = spec(7, even);
+        let sp_b = spec(7, even + 1);
+        let q = sp_a.expected_question.as_deref().unwrap();
+        let ans_a = sp_a.expected_answer.as_deref().unwrap();
+        let ans_b = sp_b.expected_answer.as_deref().unwrap();
+        assert_ne!(ans_a, ans_b);
+
+        let doc_a = format!("Mara walked across the quiet pier before dawn and set the item down.\n{q}\n{ans_a}");
+        let doc_b = format!("Mara walked across the quiet pier before dawn and set the item down.\n{q}\n{ans_b}");
+        assert_eq!(check_spec(&sp_a, &doc_a), Ok(()));
+        assert_eq!(check_spec(&sp_b, &doc_b), Ok(()));
+        // Swapped twin answer fails closed even though the Q:/A: prefixes are valid.
+        assert_eq!(check_spec(&sp_a, &doc_b), Err("facts-answer"));
+        assert_eq!(check_spec(&sp_b, &doc_a), Err("facts-answer"));
+        // Wrong question fails closed.
+        let bad_q = format!("Mara walked across the quiet pier.\nQ: Where is the other item?\n{ans_a}");
+        assert_eq!(check_spec(&sp_a, &bad_q), Err("facts-question"));
+    }
+
+    #[test]
+    fn dialogue_box_enforces_actual_wrapping_and_glyph_budget() {
         let ok = "Ada: The lamp is lit.\nTraveler: Thank you, Ada.";
         assert_eq!(check_lines("dialogue", "", ok, 2, 15), Ok(()));
         assert_eq!(check_lines("dialogue", "", ok, 3, 15), Err("line-count"));
         assert_eq!(check_lines("dialogue", "", ok, 2, 3), Err("line-too-long"));
         assert_eq!(check_lines("dialogue", "", "Ada: one two three four", 1, 4), Ok(()));
+
+        // 9 long words pass max_words=15 easily, yet wrap to 5 rows in the
+        // 30-column CHAT_REPLY_BOX (4-row budget) and must be rejected.
+        let long_words = "Ada: uncharacteristically miscommunication straightforwardly counterclockwise misunderstanding troubleshooting disproportionately enthusiastically acknowledgements";
+        let words_after_speaker = long_words.split_once(": ").unwrap().1.split_whitespace().count();
+        assert!(words_after_speaker <= 15, "word count {words_after_speaker} must pass the word cap");
+        assert_eq!(
+            check_lines("dialogue", "", long_words, 1, 15),
+            Err("box-overflow")
+        );
+
+        // Single word wider than 30 cells forces a hard break in reading_wrap.
+        assert_eq!(
+            check_lines("townsfolk", "", "Ada: supercalifragilisticexpialidocious", 1, 14),
+            Err("box-overflow")
+        );
+
+        // Characters outside chat_font (like brackets or semicolons) collapse to `?`.
+        assert_eq!(
+            check_lines("dialogue", "", "Ada: Check the gate; it opens soon.", 1, 15),
+            Err("box-glyph")
+        );
+        assert_eq!(
+            check_lines("townsfolk", "", "Ada: Look at [this] lamp.", 1, 14),
+            Err("box-glyph")
+        );
+    }
+
+    #[test]
+    fn export_guards_legacy_filter_and_revalidates_with_reason_counts() {
+        let root = temp_dir("legacy-export");
+        let run_dir = root.join("run-legacy");
+        std::fs::create_dir_all(&run_dir).unwrap();
+        let seed = 7u64;
+
+        let fact_idx = (0..400u64).step_by(2).find(|&i| spec(seed, i).kind == "facts").unwrap();
+        let item_idx = (0..400u64).find(|&i| spec(seed, i).kind == "item").unwrap();
+        let dial_idx = (0..400u64).find(|&i| spec(seed, i).kind == "dialogue").unwrap();
+
+        let sp_fact_ok = spec(seed, fact_idx);
+        let sp_fact_bad = spec(seed, fact_idx + 1);
+        let sp_item_bad = spec(seed, item_idx);
+        let sp_dial_bad = spec(seed, dial_idx);
+
+        let good_fact = format!(
+            "The keeper walked across the harbor wall before dusk and hid it safely.\n{}\n{}",
+            sp_fact_ok.expected_question.as_deref().unwrap(),
+            sp_fact_ok.expected_answer.as_deref().unwrap(),
+        );
+        // Swapped answer for the odd twin.
+        let swapped_fact = format!(
+            "The keeper walked across the harbor wall before dusk and hid it safely.\n{}\n{}",
+            sp_fact_bad.expected_question.as_deref().unwrap(),
+            sp_fact_ok.expected_answer.as_deref().unwrap(),
+        );
+        // Item title placed only in description.
+        let bad_item = format!(
+            "Harbor Gear\nThis {} is kept dry in the stone shed near the pier.",
+            sp_item_bad.expected_title.as_deref().unwrap()
+        );
+        // Dialogue with exact line count and <= 15 words/line, but line 0 overflows 30x4 box.
+        let mut bad_dial = String::from(
+            "Ada: uncharacteristically miscommunication straightforwardly counterclockwise misunderstanding troubleshooting disproportionately enthusiastically acknowledgements",
+        );
+        for _ in 1..sp_dial_bad.lines {
+            bad_dial.push_str("\nTraveler: Understood, I will check the pier right away.");
+        }
+
+        std::fs::write(
+            run_dir.join("manifest.tsv"),
+            format!("grammar\t{GRAMMAR}\nfilter\tt4s-filter-2\nseed\t{seed}\n"),
+        )
+        .unwrap();
+        let mut gen_rows = String::new();
+        for (idx, sp, text) in [
+            (fact_idx, &sp_fact_ok, &good_fact),
+            (fact_idx + 1, &sp_fact_bad, &swapped_fact),
+            (item_idx, &sp_item_bad, &bad_item),
+            (dial_idx, &sp_dial_bad, &bad_dial),
+        ] {
+            let digest = crate::ckpt::sha256_hex(sp.prompt.as_bytes());
+            writeln!(gen_rows, "{idx}\t{}\t{}\t{digest}\t{}", sp.kind, sp.family, escape(text)).unwrap();
+        }
+        std::fs::write(run_dir.join("gen.tsv"), gen_rows).unwrap();
+
+        let out_file = root.join("export.txt");
+        // Without --revalidate, the legacy run is explicitly refused as ineligible.
+        let err = export(&[
+            "--out".into(),
+            out_file.to_string_lossy().into_owned(),
+            "--runs".into(),
+            run_dir.to_string_lossy().into_owned(),
+        ])
+        .unwrap_err();
+        assert!(err.contains("ineligible") && err.contains("t4s-filter-2"), "{err}");
+        assert!(!out_file.exists());
+
+        // With --revalidate, only the valid row survives and all 3 rejection reasons are reported.
+        let msg = export(&[
+            "--out".into(),
+            out_file.to_string_lossy().into_owned(),
+            "--revalidate".into(),
+            "--runs".into(),
+            run_dir.to_string_lossy().into_owned(),
+        ])
+        .unwrap();
+        assert!(msg.contains("1 documents"), "{msg}");
+        assert!(msg.contains("dropped 3"), "{msg}");
+        assert!(msg.contains("box-overflow=1"), "{msg}");
+        assert!(msg.contains("facts-answer=1"), "{msg}");
+        assert!(msg.contains("item-title=1"), "{msg}");
+        let exported = std::fs::read_to_string(&out_file).unwrap();
+        assert!(exported.contains(sp_fact_ok.expected_answer.as_deref().unwrap()));
+        assert!(!exported.contains("Harbor Gear"));
+
+        // Manifest counts helper writes deterministic totals and reason counts.
+        std::fs::write(
+            run_dir.join("rejects.tsv"),
+            "10\tfacts\t5\tfacts-answer\tbad\n11\titem\t6\titem-title\tbad\n12\titem\t7\titem-title\tbad\n",
+        )
+        .unwrap();
+        let base_man = format!("grammar\t{GRAMMAR}\nfilter\t{FILTER}\nseed\t{seed}\n");
+        write_manifest_counts(&run_dir, &base_man).unwrap();
+        let updated = std::fs::read_to_string(run_dir.join("manifest.tsv")).unwrap();
+        assert!(updated.contains("filter\tt4s-filter-3\n"), "{updated}");
+        assert!(updated.contains("kept\t4\nrejected\t3\n"), "{updated}");
+        assert!(updated.contains("reject_reason.facts-answer\t1\n"), "{updated}");
+        assert!(updated.contains("reject_reason.item-title\t2\n"), "{updated}");
+        assert_eq!(static_manifest_lines(&updated), base_man);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

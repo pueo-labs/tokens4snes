@@ -1,0 +1,73 @@
+id	family	scene	speaker	kana_line	gloss_en
+ja-001	ja-fam-01	harbor_gate	バンニン	きたの もんは ゆうがたに しまるよ。	The north gate closes in the evening.
+ja-002	ja-fam-01	harbor_gate	タビビト	つぎの ふねまで ここで まてる？	Can I wait here until the next boat?
+ja-003	ja-fam-01	harbor_gate	バンニン	ベンチが あるから ゆっくり やすんで。	There is a bench so take your time resting.
+ja-004	ja-fam-02	tea_stall	テンシュ	あたたかい ほうじちゃが いれたて だよ。	Fresh warm roasted tea is just brewed.
+ja-005	ja-fam-02	tea_stall	タビビト	あめが つめたいから いっぱい ください。	The rain is cold so please give me a cup.
+ja-006	ja-fam-02	tea_stall	テンシュ	おゆのみは あついから きをつけてね。	The teacup is hot so please be careful.
+ja-007	ja-fam-03	bell_shop	ショクニン	しんちゅうの すずを みがいて いるんだ。	I am polishing the brass bell.
+ja-008	ja-fam-03	bell_shop	タビビト	きりの よるにも とおくまで ひびくの？	Does it carry far even on foggy nights?
+ja-009	ja-fam-03	bell_shop	ショクニン	みさきの はしまで きれいに とどくよ。	It reaches clearly all the way to the cape.
+ja-010	ja-fam-04	rain_pier	フナモリ	あめあしが つよくなって きたね。	The rain has started coming down harder.
+ja-011	ja-fam-04	rain_pier	タビビト	ロープの むすびめは だいじょうぶ？	Are the rope knots holding fine?
+ja-012	ja-fam-04	rain_pier	フナモリ	にじゅうに しばったから あんしん して。	I tied them twice so do not worry.
+ja-013	ja-fam-05	clock_loft	トケイヤ	おおきな はぐるまに あぶらを さした。	I oiled the large gear.
+ja-014	ja-fam-05	clock_loft	タビビト	なんじに かねが なる よてい？	What hour is the bell scheduled to chime?
+ja-015	ja-fam-05	clock_loft	トケイヤ	ちょうど ろくじに いっかい なるよ。	It will chime once right at six.
+ja-016	ja-fam-06	bakery_lane	パンヤ	くるみ パンが いま やきあがったよ。	Walnut bread just finished baking.
+ja-017	ja-fam-06	bakery_lane	タビビト	こうばしい にほいが ろじまで きたよ。	The toasted aroma reached down the alley.
+ja-018	ja-fam-06	bakery_lane	パンヤ	かみぶくろに ふたつ いれて おくね。	I will put two in a paper bag for you.
+ja-019	ja-fam-07	ferry_ticket	カカリイン	にしぎし ゆきの きっぷは こちら。	Tickets for the west bank are right here.
+ja-020	ja-fam-07	ferry_ticket	タビビト	にもつが おおきくても のれるかな？	Can I board even with large luggage?
+ja-021	ja-fam-07	ferry_ticket	カカリイン	せんびの おきばに おけば だいじょうぶ。	Place it in the stern rack and it is fine.
+ja-022	ja-fam-08	signal_desk	ツウシンシ	かぜの つよさを ノートに かいたよ。	I wrote the wind strength in the notebook.
+ja-023	ja-fam-08	signal_desk	タビビト	みなみの しまから れんらくは きた？	Did any report arrive from the south island?
+ja-024	ja-fam-08	signal_desk	ツウシンシ	はれまが みえたと ほうこくが あった。	They reported a break in the clouds.
+ja-025	ja-fam-09	greenhouse	エンゲイカ	ガラスの やねが あさひで ひかるね。	The glass roof shines in the morning sun.
+ja-026	ja-fam-09	greenhouse	タビビト	ちいさな トマトが もう あかいよ。	The small tomatoes are already red.
+ja-027	ja-fam-09	greenhouse	エンゲイカ	みずやりが おわったら いっこ たべて。	Have one once the watering is done.
+ja-028	ja-fam-10	library_roof	シショ	あまもり バケツを まどぎわに おいた。	I placed the leak bucket by the window.
+ja-029	ja-fam-10	library_roof	タビビト	ふるい ちずの たなは ぬれて ない？	Are the old map shelves still dry?
+ja-030	ja-fam-10	library_roof	シショ	ぬのを かけたから ぶじ だったよ。	I covered them with cloth so they are safe.
+ja-031	ja-fam-11	canal_lock	スイモンモリ	すいもんを ゆっくり ひらく あいずだ。	That is the signal to open the lock slowly.
+ja-032	ja-fam-11	canal_lock	タビビト	みずかさが そろうまで どれくらい？	How long until the water levels match?
+ja-033	ja-fam-11	canal_lock	スイモンモリ	あと さんぷんで ふねが とおれるよ。	The boat can pass through in three more minutes.
+ja-034	ja-fam-12	post_boat	ユウビンヤ	しまの てがみを かわかばんに しまった。	I packed the island letters in the leather satchel.
+ja-035	ja-fam-12	post_boat	タビビト	こづつみも いっしょに はこべる？	Can you carry small parcels too?
+ja-036	ja-fam-12	post_boat	ユウビンヤ	かるい はこなら まえの かごに のるよ。	Light boxes fit in the front basket.
+ja-037	ja-fam-13	orchard_wall	ノウカ	りんごの かごを にぐるまに つんだよ。	I loaded the apple baskets onto the handcart.
+ja-038	ja-fam-13	orchard_wall	タビビト	いちばまで さかみちを のぼるの？	Do you pull it up the slope to the market?
+ja-039	ja-fam-13	orchard_wall	ノウカ	ふたりで おせば すぐにつくよ。	If two of us push we arrive right away.
+ja-040	ja-fam-14	wind_mill	コナヒキ	おか の うえは いい かぜが ふくね。	A steady breeze blows atop the hill.
+ja-041	ja-fam-14	wind_mill	タビビト	はねの ぬのは きのう はりかえたの？	Did you replace the sail cloth yesterday?
+ja-042	ja-fam-14	wind_mill	コナヒキ	あたらしい ほで まわりが かるいよ。	With fresh cloth it turns effortlessly.
+ja-043	ja-fam-15	puppet_hall	ザチョウ	まくが あがる まえに いとを たしかめよう。	Let us check the strings before the curtain rises.
+ja-044	ja-fam-15	puppet_hall	タビビト	こどもの せきは まえから にれつ？	Are the children seats the front two rows?
+ja-045	ja-fam-15	puppet_hall	ザチョウ	そう だよ。ランプも すこし しぼろう。	Yes indeed. Let us dim the lamps a little too.
+ja-046	ja-fam-16	star_dome	カンソクイン	こよいは そらが すんで ほしが みえるよ。	Tonight the sky is clear and the stars are visible.
+ja-047	ja-fam-16	star_dome	タビビト	ぼうえんきょうは きたに むいて るの？	Is the telescope aimed toward the north?
+ja-048	ja-fam-16	star_dome	カンソクイン	ほっきょくせいを いま あわせた ところ。	I just aligned it on the north star.
+ja-049	ja-fam-17	rail_siding	エキイン	ゆきかき れっしゃが もうすぐ つくよ。	The snowplow train arrives very soon.
+ja-050	ja-fam-17	rail_siding	タビビト	ホームの すなばこは たりて いる？	Is the sand box on the platform full enough?
+ja-051	ja-fam-17	rail_siding	エキイン	あさの うちに しっかり たして おいた。	I refilled it thoroughly earlier this morning.
+ja-052	ja-fam-18	salt_marsh	シホヤキ	ひきしおの うちに みちが あらわれる。	The path appears while the tide is low.
+ja-053	ja-fam-18	salt_marsh	タビビト	ながぐつが あれば わたれる かな？	Can I cross if I wear tall boots?
+ja-054	ja-fam-18	salt_marsh	シホヤキ	くいの めじるしに そって あるいてね。	Walk right along the wooden marker posts.
+ja-055	ja-fam-19	lantern_maker	ランタンヤ	ほやの ガラスを きれいに ふいたよ。	I wiped the lantern chimney glass clean.
+ja-056	ja-fam-19	lantern_maker	タビビト	あおい いろの ホヤも つくれるの？	Can you make blue chimneys as well?
+ja-057	ja-fam-19	lantern_maker	ランタンヤ	うみべの あいずように ふたつ あるよ。	I keep two for seaside signaling.
+ja-058	ja-fam-20	stone_bridge	イシク	はしの らんかんを ていねいに なおした。	I carefully repaired the bridge railing.
+ja-059	ja-fam-20	stone_bridge	タビビト	にばしゃが とおっても ゆれないね。	It does not wobble even when wagons cross.
+ja-060	ja-fam-20	stone_bridge	イシク	かなめの いしを かたく いれたからさ。	Because I set the keystone tight.
+ja-061	ja-fam-21	music_shop	チョウリツシ	もくきん の おとが すこし ひくかった。	The xylophone pitch was a touch flat.
+ja-062	ja-fam-21	music_shop	タビビト	ばちを かえると ねいろも かわるね。	Changing the mallets changes the tone too.
+ja-063	ja-fam-21	music_shop	チョウリツシ	やわらかい フェルトが よるに あうよ。	Soft felt suits the evening best.
+ja-064	ja-fam-22	kite_dunes	タコヤ	すなはまの かぜに たこが まいあがる。	The kite rises into the beach wind.
+ja-065	ja-fam-22	kite_dunes	タビビト	いとまきは りょうてで もった ほうが いい？	Should I hold the spool with both hands?
+ja-066	ja-fam-22	kite_dunes	タコヤ	かぜが つよい ときは ゆっくり のばそう。	Let out line slowly when the gusts pick up.
+ja-067	ja-fam-23	well_square	ムラビト	いどの つるべが きしむ おとが する。	The well bucket makes a creaking sound.
+ja-068	ja-fam-23	well_square	タビビト	かっしゃに すこし ろうを ぬろうか？	Shall I rub a little wax onto the pulley?
+ja-069	ja-fam-23	well_square	ムラビト	たすかるよ。これで みずくみが らくになる。	Much obliged. That makes drawing water easy.
+ja-070	ja-fam-24	inn_hearth	ヤドヤ	だんろの まきを もう いっぽん たすね。	I will add one more log to the hearth.
+ja-071	ja-fam-24	inn_hearth	タビビト	あすは はやく みなとへ でる つもり。	Tomorrow I plan to leave early for the harbor.
+ja-072	ja-fam-24	inn_hearth	ヤドヤ	よあけまえに あさごはんを ようい するよ。	I will prepare breakfast before dawn.

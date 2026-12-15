@@ -642,6 +642,7 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
         return Ok(format!("{line}\ncompleted and verified at update {}", state.step));
     }
     let dev = device(&backend)?;
+    let parent_sha256 = (config.init == "parent").then(|| sha256_hex(&template.raw));
     let mut flat: Vec<Flat> = upload(&state.params, &dev).into_iter().map(|t| t.require_grad()).collect();
     let inner_dev = dev.clone().without_autodiff();
     let mut m = upload(&state.m, &inner_dev);
@@ -651,6 +652,9 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
     if replay_rows != 0 {
         seen = sampler.transitions_before(state.step, &train_w)?;
     }
+    let segment_start_step = state.step;
+    let mut segment_tokens = 0u64;
+    let segment_clock = Instant::now();
     let mut clock = Instant::now();
     let mut window_tokens = 0usize;
     let mut summary = String::new();
@@ -662,6 +666,16 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
             state.m = model::download(&m);
             state.v = model::download(&v);
             save_state(&state_path, &line, &state)?;
+            crate::runs::record_segment(
+                &run_dir,
+                segment_start_step,
+                state.step,
+                segment_tokens,
+                segment_clock.elapsed().as_secs_f64(),
+                &backend,
+                parent_sha256.as_deref(),
+                "paused",
+            )?;
             return Ok(format!("paused after update {}; state saved", state.step));
         }
         let step = state.step;
@@ -726,6 +740,9 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
         acc_loss += loss_value;
         acc_steps += 1;
         seen = seen.checked_add(scored as u64).ok_or("training transition count overflow")?;
+        segment_tokens = segment_tokens
+            .checked_add(scored as u64)
+            .ok_or("segment transition count overflow")?;
         window_tokens += scored;
         if state.step % config.eval_every == 0 || state.step == config.steps {
             let (all, replies) = evaluate(
@@ -771,7 +788,17 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
             clock = Instant::now();
         }
     }
-    crate::runs::finish(&run_dir, &backend, &manifest)?;
+    crate::runs::record_segment(
+        &run_dir,
+        segment_start_step,
+        state.step,
+        segment_tokens,
+        segment_clock.elapsed().as_secs_f64(),
+        &backend,
+        parent_sha256.as_deref(),
+        "completed",
+    )?;
+    crate::runs::finish(&run_dir, &backend, &manifest, parent_sha256.as_deref())?;
     let mut out = format!("{line}\n{} train windows, {} dev windows\n", train_w.len(), dev_w.len());
     writeln!(out, "last: {summary}").unwrap();
     Ok(out)

@@ -76,7 +76,7 @@ Priority: P0 is shared infrastructure, P1 starts first, P5 starts last. "Ready" 
 | [#39](https://github.com/pueo-labs/tokens4snes/issues/39) | Model maker | Rust `model` verbs (recipe, fit, data, train, quant, eval, pack, verify), multithreaded CPU trainer with QAT and distillation | P0 | none | Ready. The existing stock-shape trainer (`student-warmup`, `student-train`, `student-refine`) is the starting point. |
 | [#71](https://github.com/pueo-labs/tokens4snes/issues/71) | GPU training | Burn and CubeCL backends as optional cargo features; the Windows RTX 4090 runbook | P0 | #39 trainer for the runbook commands | Ready for the feature scaffolding and CI compile checks. Runbook commands blocked on #39. |
 | [#87](https://github.com/pueo-labs/tokens4snes/issues/87) | Kernel receipts (H1, H2) | Measured cost of a T0-exact ternary group-of-3 row kernel, a static-scale attention head and a recurrent channel update | P0 | none | [Native builds and rows at T0](../verification.md#native-ternary-projections). Full projections under live system load and recurrent updates remain open. |
-| [#88](https://github.com/pueo-labs/tokens4snes/issues/88) | Sealed eval sets | The owner's 22 held-out picture prompts (`test/painter/held-out-prompts.txt`), generated caption strata, 60 paired-fact families, a recall probe, a recent-concepts list | P0 | none | Ready. The 22-prompt set is committed and sealed in `test/painter/held-out-prompts.txt`. |
+| [#88](https://github.com/pueo-labs/tokens4snes/issues/88) | Sealed eval sets | Owner 22-prompt picture showcase (`test/painter/held-out-prompts.txt`), 1,040 stratified painter captions, 240 out-of-library and Wikidata CC0 shape concepts, 60 paired-fact families, 500-item recall probe, 25.9 KiB sealed domain text, 24 Japanese kana families, 80 speech eval items, 84 decision eval items, pinned in `test/sealed-manifest.tsv` and guarded by `sealed-check` and `corpus` | P0 | none | Sealed, digested, and enforced in CI (`sealed-check`). |
 | [#73](https://github.com/pueo-labs/tokens4snes/issues/73) | Fast picture planner | Caption to complete scene plan in one pass, for the composer | P1 | composer (PR #84), #39, sealed caption sets; kernel receipts for the cartridge build | Ready on the host: data pipeline, baseline, sealed sets. Cartridge build blocked on PR #84 and the kernel receipts. |
 | [#75](https://github.com/pueo-labs/tokens4snes/issues/75) | Picture critic | Score a scene against its caption, name the worst problem | P1 | #73 plan format; composer (PR #84) | Ready for the exact checklist critic (no training). Learned critic blocked on #73. |
 | [#77](https://github.com/pueo-labs/tokens4snes/issues/77) | Speech front end | Words to phones, stress and timing for the SPC700 voice | P2 | none | Ready: lexicon coverage test (speech H5) and the Japanese timing refit without JSUT. |
@@ -89,6 +89,22 @@ Priority: P0 is shared infrastructure, P1 starts first, P5 starts last. "Ready" 
 | [#90](https://github.com/pueo-labs/tokens4snes/issues/90), #149 | General assistant (flagship, D25) | Typed requests, tools, notes and ROM facts, on 4 MiB and 6 MiB boards | P3 | kernel receipts (#87); trainer foundation (#121, #122); the sealed agent benchmark (#139) | Host work ready now: data and fine-tuning (#134, #142), the turn machine reference and benchmark (#139). Shape locked only after #87 and the routing bake-off (#131). Plan: [model-program.md](model-program.md). |
 
 Related issues: rights manifest and release gate #49, save slots #82, picture cartridge #7, voice #8, A Good Measure #40 to #43, Idea Machine #69.
+
+## Sealed evaluation sets (`test/sealed-manifest.tsv`)
+
+Every file under `test/` is classified in [test/sealed-manifest.tsv](../../test/sealed-manifest.tsv) as `sealed`, `sealed-showcase`, `regression`, `regression-no-train`, or `dev` with its pinned SHA-256. Run `tokens4snes-train sealed-check` to verify all 43 digests, structural invariants, zero unclassified files, and zero overlap; `tokens4snes-train corpus` automatically loads the manifest and fails closed if any training input matches a sealed set or `test/assist/probes.tsv`.
+
+| Set | Model family | Split rule | Items | SHA-256 |
+| --- | --- | --- | ---: | --- |
+| [test/painter/held-out-prompts.txt](../../test/painter/held-out-prompts.txt) | Pictures (#73, #74, #75) | owner-showcase | 22 | `2df5b54fc8471da39eca195a643da109b526fd606968725bbdca6700b09adb41` |
+| [test/sealed/painter-captions-v1.tsv](../../test/sealed/painter-captions-v1.tsv) | Pictures (#73, #75) | compositional-strata | 1,040 | `0b954e7d353d77f13a000ff7479701b802526b4965ac064a61ccfc58fa26a51d` |
+| [test/sealed/shape-concepts-v1.tsv](../../test/sealed/shape-concepts-v1.tsv) | Shape programs (#74) | concept-stratum | 240 | `32b3b9e4d0b4bf6b6564a1757a9a234c346c752d2a1e06ec82d5b258a539f6d7` |
+| [test/sealed/harbor-fact-families-v1.tsv](../../test/sealed/harbor-fact-families-v1.tsv) | Harbor-2 (#76) | family-split (60 pairs) | 120 | `06a05ffcdb9ccedac3ff764fcc47892851163d799da562444429161316aac53c` |
+| [test/sealed/recall-probe-500-v1.tsv](../../test/sealed/recall-probe-500-v1.tsv) | Harbor-2 (#76) | family-distance-split | 500 | `2d6514844dc04c3e478558f3f892364dca098f5085ed9c4f774cd248e80b1bca` |
+| [test/sealed/domain-text-v1.txt](../../test/sealed/domain-text-v1.txt) | Harbor-2 (#76) | family-split (25,995 B) | 36 | `ebe9ede18a45a1fa489988532a1414e155f233f4f37f7da989a5e4d1dc90aa62` |
+| [test/sealed/ja-kana-families-v1.tsv](../../test/sealed/ja-kana-families-v1.tsv) | Japanese (#80) | family-split (24 families) | 72 | `8cd2cc2a743ec0a728757e7ba09e1425c5e0161ced1d766675046f948a2107a3` |
+| [test/sealed/speech-eval-v1.tsv](../../test/sealed/speech-eval-v1.tsv) | Speech (#77) | disjoint-seed-timing | 80 | `4abf7dc32e2668abdacf917926fe7b0e550912fbcafdb61645b79ecbbc42e8b9` |
+| [test/sealed/decisions-eval-v1.tsv](../../test/sealed/decisions-eval-v1.tsv) | Decisions (#78) | family-split | 84 | `3d632effabe9120137fe2ceaa636ff2be663949af1f8125d76935acf15746456` |
 
 ## Recommended order
 

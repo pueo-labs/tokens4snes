@@ -1,0 +1,44 @@
+path	role	model_family	split_rule	items	sha256	license	notes
+test/abi/lifecycle-v1.txt	regression	story-kit	fixed-contract	11	240cfcab95ff281955f720399a761f9d15562309f5dd27ed1bb57e9275383e22	Apache-2.0	Relocatable story-kit lifecycle fixture
+test/assist/chat-cast-compare.tsv	regression	assistant	exposed-panel	112	3de31ddc0c09b2923f61bfdc582c96ce07b08c949d00e0bc688553d0e2ff02b8	Apache-2.0	Exposed cast comparison panel; regression only
+test/assist/chat-cast-eval.tsv	regression	assistant	exposed-panel	76	f36a059654489c4ecde5693d11157c3fa12ea975b0175438a1987ecdb84624a8	Apache-2.0	Exposed cast evaluation panel; regression only
+test/assist/chat-cast-extra.tsv	regression	assistant	exposed-panel	259	f31741ec630d7e88b506c61a98389f2bacaec4e3244ef0caf66001462e425b27	Apache-2.0	Exposed cast extra prompts; regression only
+test/assist/chat-cast.tsv	regression	assistant	exposed-panel	35	e508f49e326d746a1d0fc1b38b093d7851c29bf1e34401a5c701611acb9f914e	Apache-2.0	Cast contact replies fixture; regression only
+test/assist/chat-pad.tsv	regression	assistant	exposed-panel	20	ef82dcb1ad235ebda77946bded067780a0925e7492ae614b24990f25689f10a0	Apache-2.0	Exposed 20-prompt controller panel; regression only
+test/assist/intent-dev.tsv	dev	assistant	family-dev	60	4404dd3e9ab7f27635fa64c31689a97d84f948479629bbba569b1b42fc5ad46f	Apache-2.0	Development split for tool-intent router
+test/assist/probes.tsv	regression-no-train	assistant	exposed-probe	26	1b7e52779024e0753a5e5950cb2ea5b54b3cde6b5ae6719b28b043fd9080d06e	Apache-2.0	Exposed assistant probes; regression only, excluded from training
+test/assist/quick-cards.tsv	regression	assistant	fixed-deck	64	18eece7c34ceb4f9d6f37f8817f281d1a7bca6c25c95da3615bb4dce64dabfc7	Apache-2.0	Reference 64-card quick deck
+test/assist/quick-math.tsv	regression	assistant	exposed-panel	40	2339aaac5346d4185b94c1280b372ead65517bd3780b7d754730ef47d3e62a94	Apache-2.0	Quick calculator regression panel
+test/assist/quick-questions.tsv	regression	assistant	exposed-panel	64	0535a0f1d71fa86e853662a29684025d3f58f32808de4575663e994aee0067a0	Apache-2.0	Exposed quick card natural-question study panel
+test/assist/quick-search.tsv	regression	assistant	exposed-panel	82	2f1f03b7bbb91641f9e255c843c2fecd31e68cec45575cda583b3b9416738245	Apache-2.0	Quick search regression panel
+test/corpus/tokens4nes-eval1.txt	regression	language	exposed-fixture	8	9153df6219061d114ed7be2c5263ede76b63465a58bfac44897de7993054db68	Apache-2.0	Exposed BPB parity regression fixture
+test/dialogue/answer-row-holdout.tsv	regression	dialogue	exposed-fixture	4	bf8d821451c3e4efe9ab8755fbdb2ef2f177176762699b752f8ce2bc4257d76a	Apache-2.0	Exposed answer-row regression fixture
+test/dialogue/attention-clues.tsv	regression	dialogue	exposed-fixture	4	d89728e541727374c204a2c3c5dd721db93ee8073d0dd759a7bd77db27012d52	Apache-2.0	Exposed attention clue regression fixture
+test/dialogue/fact-pairs.tsv	regression	dialogue	exposed-fixture	4	0c35311abf9a38152834f1abd23901fc575b910d60b637c6ba691c366e46a1fc	Apache-2.0	Exposed 4-pair dialogue regression fixture
+test/dialogue/gain-families.tsv	regression	dialogue	exposed-fixture	12	db88e5a73eab19f87fd48aedff8838306e8737a4731fa4bd70fe78837998b29a	Apache-2.0	Exposed gain-family regression fixture
+test/dialogue/harbor-facts.tsv	regression	dialogue	exposed-fixture	8	03ea9a0047e8481debae4a3f7069d0cc0f27bd91e74e470160d52c043befe332	Apache-2.0	Exposed 8-pair harbor-facts regression fixture
+test/dialogue/refinement-dev.tsv	dev	dialogue	dev-split	3	48728d6bb512b29e222649b2b6fa8ea5652f7e9b83785026251c3ac8f03f6306	Apache-2.0	Dialogue refinement dev split
+test/dialogue/refinement-train.tsv	dev	dialogue	train-fixture	4	b2f2146cfa0fe275a951ef09f2927b6e4daae5849dfa6b95ef051491b10ddd3e	Apache-2.0	Dialogue refinement tiny train fixture
+test/dialogue/station-actions.tsv	regression	decisions	exposed-fixture	10	472fd0dca744a392885904c884bbd63f5a5325fc465c9d73a3cd41dac1748bcd	Apache-2.0	Exposed station action regression fixture
+test/measure/edits.tsv	regression	music	exposed-fixture	21	c3784b8e10865a41a0321f2936cc8b3ff8209695b3ed4f7eeff7e5507f471a5e	Apache-2.0	A Good Measure edit regression fixture
+test/notice/captions.txt	regression	story-kit	exposed-fixture	5	e57c8f81f728c3fee13103163bcb4003f6983ae1d8747d2ea076950d258ca5c2	Apache-2.0	Notice Board caption fixture
+test/notice/mode7.s	regression	story-kit	exposed-fixture	100	e6629012691b616d807aff58ec9b1d427d8f9b8b0f0ba3c5ed6c2b4d65e8d791	Apache-2.0	Notice Board Mode 7 fixture
+test/notice/rumor-context.txt	regression	story-kit	exposed-fixture	2	11a87adcaf9b7e8424cdce5a4e5e8020f91b5b56f16ac63babe6602ef0d9fb03	Apache-2.0	Notice Board rumor context fixture
+test/painter/gatehouses-eval.txt	regression	pictures	exposed-eval	39	c9059cac64b0e68558738d8e29268663dd791c6dd01e87f7da3e37faee7e21be	Apache-2.0	Exposed Picture Letters gatehouses regression
+test/painter/gatehouses.txt	regression	pictures	exposed-train	78	f399ab1217b9c622fb546045e520d9da5a2819cbafa051377194a69941eb89f6	Apache-2.0	Exposed Picture Letters gatehouses fixture
+test/painter/held-out-prompts.txt	sealed-showcase	pictures	owner-showcase	22	2df5b54fc8471da39eca195a643da109b526fd606968725bbdca6700b09adb41	Apache-2.0	Owner 22-prompt sealed showcase (#85, #88); never train or select on it
+test/painter/prints.txt	regression	pictures	exposed-fixture	52	070effae9feb486dc5e12ba18f2853d893f6886b1767c61cadda46b9919683e7	Apache-2.0	Exposed Picture Letters prints fixture
+test/painter/signal-flags-eval.txt	regression	pictures	exposed-eval	52	7d3be872481bd7b8e8848e7be52f82bacbd5d5450afbadac531fe0ff073f08cd	Apache-2.0	Exposed Picture Letters signal-flags regression
+test/painter/signal-flags.txt	regression	pictures	exposed-train	104	d37854e80ace7fa6cebfe9a27226fe3a80cde20b7043ed9c2aec0645deaf9d3c	Apache-2.0	Exposed Picture Letters signal-flags fixture
+test/painter/unseen.txt	regression	pictures	exposed-eval	26	5f373b326e284156de3ba13a2981c69c3bfe2f4076872ca91f81cb2de6113ea8	Apache-2.0	Exposed Picture Letters unseen regression
+test/painter/wharf-eval.txt	regression	pictures	exposed-eval	39	6f58403fd1afccd6beea31316f6009f9ec7b5f52b586e9de79216af848a233ea	Apache-2.0	Exposed Picture Letters wharf regression
+test/painter/wharf.txt	regression	pictures	exposed-train	26	7b5099885bf27f9dd343dee37ffb64b212d323d2185590df9e52ff3839dba238	Apache-2.0	Exposed Picture Letters wharf fixture
+test/qwen2/once-logits.tsv	regression	research	exposed-fixture	5	2e0a5b86df07179c8850da9086bc1fc3e4220a2ae3d3b945343997650c491a16	Apache-2.0	Host-only Qwen2 single-step reference logits
+test/sealed/decisions-eval-v1.tsv	sealed	decisions	family-split	84	3d632effabe9120137fe2ceaa636ff2be663949af1f8125d76935acf15746456	Apache-2.0	Sealed family-split station requests and counterfactual state probes (#78, #88)
+test/sealed/domain-text-v1.txt	sealed	harbor-2	family-split	36	ebe9ede18a45a1fa489988532a1414e155f233f4f37f7da989a5e4d1dc90aa62	Apache-2.0	Sealed 25,995-byte project-authored domain text (#76, #88)
+test/sealed/harbor-fact-families-v1.tsv	sealed	harbor-2	family-split	120	06a05ffcdb9ccedac3ff764fcc47892851163d799da562444429161316aac53c	Apache-2.0	Sealed 60 paired-fact families (120 twins) (#76, #88)
+test/sealed/ja-kana-families-v1.tsv	sealed	japanese	family-split	72	8cd2cc2a743ec0a728757e7ba09e1425c5e0161ced1d766675046f948a2107a3	Apache-2.0	Sealed 24 kana-only wakachigaki line families (#80, #88)
+test/sealed/painter-captions-v1.tsv	sealed	pictures	compositional-strata	1040	0b954e7d353d77f13a000ff7479701b802526b4965ac064a61ccfc58fa26a51d	Apache-2.0	Sealed 1,040 captions across seen, novel-combo, novel-concept, recent strata (#73, #75, #88)
+test/sealed/recall-probe-500-v1.tsv	sealed	harbor-2	family-distance-split	500	2d6514844dc04c3e478558f3f892364dca098f5085ed9c4f774cd248e80b1bca	Apache-2.0	Sealed 500-item long-range recall probe across 100 families and 5 distances (#76, #88)
+test/sealed/shape-concepts-v1.tsv	sealed	shape-programs	concept-stratum	240	32b3b9e4d0b4bf6b6564a1757a9a234c346c752d2a1e06ec82d5b258a539f6d7	Apache-2.0	Sealed 200 out-of-library concepts plus 40 Wikidata CC0 recent concepts (#74, #88)
+test/sealed/speech-eval-v1.tsv	sealed	speech	disjoint-seed-timing	80	4abf7dc32e2668abdacf917926fe7b0e550912fbcafdb61645b79ecbbc42e8b9	Apache-2.0	Sealed 60 disjoint-seed utterances plus 20 second-speaker timing prompts (#77, #88)

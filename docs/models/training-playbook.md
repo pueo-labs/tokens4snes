@@ -45,12 +45,13 @@ The assistant verbs (`text-export`, `assist-export`, `assist-teach`, `probe`, `h
 | `tokens4snes-train tool-traces` | Execute bounded host calls and replay deterministic training examples (#138, #141) | `--seed`, `--recipe`, `--exclude-export`, `--exclude-typed`, `--probes`, `--families`, `--tokenizer`, `--out` or `--verify` | Paired conversations, split counts, input, state and output digests |
 | `tokens4snes-cli tool-intent` | Fit and [audit an integer tool selector](tool-intent.md) on synthetic traces | `fit`, `check`, `ask`, optional `--ranged` and `--varied` on fit and check, `--core` on check | Refitted model digest, collision floor, typed controls, optional native feature and score receipts |
 | `tokens4snes-train assist-teach` | Local teacher shortens over-long reference answers to console length; resumable | `--candidates`, `--out`, `--count`, `--start`, `--parallel`, `--server`, `--temperature`, `--max-doc-tokens` (256), and the teacher's provenance, all required: `--teacher`, `--teacher-revision`, `--teacher-license`, `--runtime`, `--quant`, `--role`; `--export FILE --runs DIR...` | `gen.tsv`, `rejects.tsv` and a manifest per run, or one conversation file |
-| `tokens4snes-train specs`, `teach`, `teach-export` | Deterministic briefs from a committed grammar and seed; teacher generation with a form filter; export | `--seed`, `--start`, `--count`, `--parallel`, `--teacher`, `--teacher-revision`, `--teacher-license`, `--runtime`, `--quant`, `--role`, `--server`; export: `--out`, `--runs`, `--split dev` | `gen.tsv`, `rejects.tsv`, `manifest.tsv`; text file |
-| `tokens4snes-train judge`, `judge-report` | Local judge scores each teacher document against its brief, 1 to 5 on four axes | `--run`, `--judge`, `--judge-revision`, `--judge-license`, `--runtime`, `--quant`, `--parallel`; report: `--runs` | `judge.tsv`, `judge-manifest.tsv`, means per kind |
-| `tokens4snes-train corpus` | Tokenize, dedupe, split by content hash, write provenance | `--input` (text file or parquet directory), `--out`, `--source`, `--revision`, `--license`, `--teacher`, `--teacher-license`, `--role`, `--exclude`, `--max-docs`, `--formats` | token splits and `manifest.tsv` |
-| `tokens4snes-train train` | AdamW with pause and resume | `--corpus`, `--run`, `--init` (`scratch` or `parent`), `--parent`, `--shape`, `--context`, `--seed`, `--steps`, `--batch`, `--seq`, `--lr`, `--wd`, `--eval-every`, `--eval-docs`, `--pause-after`, `--backend`, `--loss-on`, `--prompt-weight`, `--replay-corpus`, `--replay-rows` | `config.txt`, `log.tsv`, one checkpoint per eval, `state.t4s`, final `run.json` |
-| `tokens4snes-train queue` | Strict FIFO with [resource checks](queue-preflight.md) | `--dir PATH add [requirements] -- <verb and args>`, `--dir PATH list [--requirements]`, `--dir PATH cancel ID`, `--dir PATH run` | `queue.tsv`, `jobs/ID.log`, saved working directory and arguments |
-| `tokens4snes-train runs`, `model-card` | [Verify receipts](run-receipts.md) and summarize local checkpoints | `runs --dir PATH [--json]`, `runs --verify RUN`, `runs --backfill RUN`, `model-card --run RUN` | TSV or JSON inventory, development card |
+| `tokens4snes-train specs`, `teach`, `teach-export` | Deterministic briefs from a committed grammar and seed; strict `t4s-filter-3` filter (exact Q/A, exact item title, 30x4 `CHAT_REPLY_BOX` wrapping and `chat_font` glyph check); strict export with explicit `--revalidate` for older filter runs | `--seed`, `--start`, `--count`, `--parallel`, `--teacher`, `--teacher-revision`, `--teacher-license`, `--runtime`, `--quant`, `--role`, `--server`; export: `--out`, `--runs`, `--split dev`, `--revalidate` | `gen.tsv`, `rejects.tsv`, `manifest.tsv` (with filter revision and reject reason counts); text file |
+| `tokens4snes-train judge`, `judge-report` | Local judge scores each teacher document against its brief, 1 to 5 on four axes, strictly requiring two lines (`SCORES:` and nonempty `WHY:`), pinning `model_id` and `text_sha256` per row | `--run`, `--model`, `--judge`, `--judge-revision`, `--judge-license`, `--runtime`, `--quant`, `--parallel`; report: `--runs` | `judge.tsv` (`t4s-judge-tsv-2`), `judge-manifest.tsv`, attempted/valid/unparsed counts and axis means per kind |
+| `tokens4snes-train sealed-check` | Verify `test/sealed-manifest.tsv` digests, zero unclassified files under `test/`, sealed set structural invariants, zero dev/regression overlap, and scan training inputs for leaks | `[--manifest FILE]`, `[--check-input FILE...]` | pass or fail leak and digest report |
+| `tokens4snes-train corpus` | Tokenize, dedupe, split by content hash, check training inputs against `test/sealed-manifest.tsv` automatically, write provenance | `--input` (text file or parquet directory), `--out`, `--source`, `--revision`, `--license`, `--teacher`, `--teacher-license`, `--role`, `--exclude`, `--sealed-manifest`, `--max-docs`, `--formats` | token splits and `manifest.tsv` |
+| `tokens4snes-train train` | AdamW with pause, resume, evaluation journal, and per-invocation segment log | `--corpus`, `--run`, `--init` (`scratch` or `parent`), `--parent`, `--shape`, `--context`, `--seed`, `--steps`, `--batch`, `--seq`, `--lr`, `--wd`, `--eval-every`, `--eval-docs`, `--pause-after`, `--backend`, `--loss-on`, `--prompt-weight`, `--replay-corpus`, `--replay-rows` | `config.txt`, `log.tsv`, `segments.tsv`, one checkpoint per eval, `state.t4s`, final `run.json` |
+| `tokens4snes-train queue` | Strict FIFO with [resource checks](queue-preflight.md) and explicit recovery | `--dir PATH add [requirements] -- <verb and args>`, `--dir PATH list [--requirements]`, `--dir PATH cancel ID`, `--dir PATH retry ID`, `--dir PATH run` | `queue.tsv`, `jobs/ID.log`, saved working directory and arguments |
+| `tokens4snes-train runs`, `model-card` | [Verify receipts](run-receipts.md), segment provenance, `#49` rights templates, and summarize local checkpoints | `runs --dir PATH [--json]`, `runs --verify RUN`, `runs --backfill RUN`, `model-card --run RUN [--eval FILE] [--sealed FILE] [--parity FILE] [--baseline TEXT] [--rights-out FILE]` | TSV or JSON inventory, development card, `#49` rights TSV |
 | `tokens4snes-train score` | Float dev bits per byte for any checkpoints on one corpus, same windows as `train` | `--corpus`, `--models`, `--seq`, `--eval-docs`, `--backend`; `--loss-on replies` also prints the score on reply tokens alone | table |
 | `tokens4snes-train sample` | Float sampling for reading only | `--model`, `--prompt`, `--tokens`, `--temperature`, `--seed`, `--count` | text |
 | `tokens4snes-train probe` | Greedy float decode on `test/assist/probes.tsv`, stopped where the runtime would stop | `--models`, `--probes`, `--tokens` (120), `--positions` (256, the cartridge cache), `--show`, `--backend` | form and pass counts per kind |
@@ -134,11 +135,14 @@ Each stage lists its purpose, the default, the command, the check that must pass
 - **Purpose.** Choose the vocabulary once, because a change invalidates every checkpoint, teacher, anchor state and memo table.
 - **Default today.** The pinned `models/tok512.bin`. `corpus` and `train` refuse any other tokenizer digest, and `tok-train` writes 512 pieces only.
 - **What the study found.** A 512-piece vocabulary trained on our text (`chatmix512-c0.99`) gives 13.5% more bytes per token on `Bot:` replies and 16% to 20% on prose and chat, at the same head cost. A swap needs a retrained model and touches about 25 places ([tokenizer-study.md](tokenizer-study.md)). 259 of the 512 slots are specials and byte fallback. The wire format in agent 3.2 would reserve about 63 IDs.
-- **Commands (today).**
+- **Commands (today, queued).** Set `QUEUE=E:/ML/queue` on the training machine so every heavy verb runs serially through one FIFO lock:
 
 ```sh
-tokens4snes-train tok-train --input mix.txt sft.txt --vocab 512 --coverage 0.99 --out new512.bin
-tokens4snes-train tok-eval --tokenizer models/tok512.bin new512.bin --input mix.txt sft.txt
+tokens4snes-train queue --dir "$QUEUE" add --min-ram-mib 4096 --min-commit-mib 4096 -- \
+  tok-train --input mix.txt sft.txt --vocab 512 --coverage 0.99 --out new512.bin
+tokens4snes-train queue --dir "$QUEUE" add -- \
+  tok-eval --tokenizer models/tok512.bin new512.bin --input mix.txt sft.txt
+tokens4snes-train queue --dir "$QUEUE" run
 ```
 
 - **Check.** Every held-out text decodes back to itself byte for byte.
@@ -156,8 +160,9 @@ tokens4snes-train tok-eval --tokenizer models/tok512.bin new512.bin --input mix.
 **Generate tool traces from execution.** Use a fresh output file outside the repository. Supply the frozen assistant export for exclusions. The probe file defaults to `test/assist/probes.tsv`. If adding probes, pass a combined TSV containing the originals as well. Keep the receipt and both input digests with the output.
 
 ```sh
-tokens4snes-train tool-traces --seed 138 --families 500 --exclude-export assist.txt --out traces.txt
-tokens4snes-train tool-traces --seed 138 --families 500 --exclude-export assist.txt --verify traces.txt
+tokens4snes-train queue --dir "$QUEUE" add -- tool-traces --seed 138 --families 500 --exclude-export assist.txt --out traces.txt
+tokens4snes-train queue --dir "$QUEUE" add -- tool-traces --seed 138 --families 500 --exclude-export assist.txt --verify traces.txt
+tokens4snes-train queue --dir "$QUEUE" run
 ```
 
 The development recipe `tool-traces-v1` ranks distinct calls by a seeded SHA-256 digest per tool. It draws families in rotation, two phrasings each, up to 1,500 families. The family digest covers the canonical typed call with sorted multiplication arguments. Reversing the operands, changing the wording or drawing a new dice state cannot move that family between splits. The existing family bucket rule assigns 0 to dev and 1 to test. It keeps the rest for training. Exclude every user turn from both sources, including wrapped text. Block normalized exact matches and recognized variants of the same call. This finite grammar cannot detect arbitrary semantic overlap. Run the broader decontamination checks before mixing in the output (#88).
@@ -169,8 +174,9 @@ These are positive examples with six question templates and one singular dice va
 **Train against near misses.** The optional `tool-contrast-v2` recipe adds two user and bot exchanges per family. These cover missing information, unsupported operations, invalid ranges and ordinary questions about the same quantities. They contain no call or result. Each stays in its parent's split. The generator rejects a family if any candidate control overlaps an excluded prompt, including variants it would have skipped for this seed.
 
 ```text
-tokens4snes-train tool-traces --seed 138 --families 500 --recipe tool-contrast-v2 --exclude-export assist.txt --exclude-typed development.tsv --out mixed.txt
-tokens4snes-train tool-traces --seed 138 --families 500 --recipe tool-contrast-v2 --exclude-export assist.txt --exclude-typed development.tsv --verify mixed.txt
+tokens4snes-train queue --dir "$QUEUE" add -- tool-traces --seed 138 --families 500 --recipe tool-contrast-v2 --exclude-export assist.txt --exclude-typed development.tsv --out mixed.txt
+tokens4snes-train queue --dir "$QUEUE" add -- tool-traces --seed 138 --families 500 --recipe tool-contrast-v2 --exclude-export assist.txt --exclude-typed development.tsv --verify mixed.txt
+tokens4snes-train queue --dir "$QUEUE" run
 ```
 
 The typed development file below is required for the mixed recipe and optional for the original one. Both commands validate its labels with the scorer's parser. They exclude every normalized request and the canonical argument family of every labeled call, including requests in words. The parser rejects contradictory labels for recognized positive templates. Review other paraphrases independently. Use the same exclusion file for both arms, compare their positive records and state digests, and record any change of families. Fix updates, batch, initialization and seed across arms. The mixed arm sees fewer repeats of each positive. Report both exact dispatch and false attempts on independent prompts. A well-formed no-call reply can still be wrong.
@@ -186,17 +192,24 @@ The scorer supplies `User: ` and a trailing newline. Only a standalone canonical
 
 **Rules-only control.** Before opening a new development panel, fix the parser revision. Run `tokens4snes-cli tool-rules --probes tool-dev.tsv --show` with the same seven-column file. Compare the input digest, ordered arguments and effect, missed calls and false attempts with the integer student. The host rules use the entire printable ASCII request up to 256 bytes. They accept explicit products, metre to centimetre conversions and dice expressions, including decimal integers and simple English numbers through ninety-nine. Unrecognized requests abstain. The parser sees only the request. No checkpoint is loaded and no state is persisted. This control measures dispatch. It earns no credit for writing a reply, reasoning over multiple turns or running on the cartridge.
 
-**Commands for external text and assistant sources**
+**Commands for external text and assistant sources (queued)**
 
 ```sh
-tokens4snes-train text-export --out mix.txt --licenses cc-by-4.0,cc0-1.0 --sources a.parquet b.parquet
-tokens4snes-train assist-export --out assist.txt --max-tokens 256 --too-long candidates.tsv \
-  --sources chat.jsonl tool_calling.jsonl
-tokens4snes-train assist-teach --candidates candidates.tsv --out runs/rewrite-1 --count 50000 --parallel 16 \
+tokens4snes-train queue --dir "$QUEUE" add --min-ram-mib 4096 -- \
+  text-export --out mix.txt --licenses cc-by-4.0,cc0-1.0 --sources a.parquet b.parquet
+tokens4snes-train queue --dir "$QUEUE" add --min-ram-mib 4096 -- \
+  assist-export --out assist.txt --max-tokens 256 --too-long candidates.tsv --sources chat.jsonl tool_calling.jsonl
+tokens4snes-train queue --dir "$QUEUE" add --require-server 127.0.0.1:1234 -- \
+  assist-teach --candidates candidates.tsv --out runs/rewrite-1 --count 50000 --parallel 16 \
   --teacher "..." --teacher-revision "..." --teacher-license "..." --runtime "..." --quant "..." --role train
-tokens4snes-train assist-teach --export rewrites.txt --runs runs/rewrite-1
-tokens4snes-train corpus --input assist.txt --out corpora/assist --source "..." --revision "..." \
+tokens4snes-train queue --dir "$QUEUE" add -- \
+  assist-teach --export rewrites.txt --runs runs/rewrite-1
+tokens4snes-train queue --dir "$QUEUE" add -- \
+  sealed-check --check-input assist.txt
+tokens4snes-train queue --dir "$QUEUE" add --min-ram-mib 4096 --min-commit-mib 4096 --require-idle-server 127.0.0.1:1234 -- \
+  corpus --input assist.txt --out corpora/assist --source "..." --revision "..." \
   --license "..." --teacher "none" --teacher-license "n/a" --role train --exclude sealed-texts.txt
+tokens4snes-train queue --dir "$QUEUE" run
 ```
 
 - **Defaults.**
@@ -215,13 +228,18 @@ tokens4snes-train corpus --input assist.txt --out corpora/assist --source "..." 
 - **Purpose.** Give each console shape as much general language as the data supports. Model size is fixed by console cycles, so the question is how long to train, not how big (pre 0.1).
 - **Target.** 3 to 4 passes of the 3.535B-token corpus, 10B to 14B tokens seen (pre 6.1). The spec's 100 to 300 tokens per active parameter (spec 4.1.5) is superseded: at the measured rate a student sees thousands of tokens per parameter in a day, and the over-training evidence says that is safe. PRE-E2 tests the repetition limit at our size.
 - **Measured host training rate (not a console speed).** At batch 256 x 256 on the RTX 4090 with the GPU to itself: about 143K tokens per second for the 1.1M shape and about 129K for the 3.5M shape, which is about 12.4B and 11.1B tokens per GPU-day.
-- **Command (today).** This is the first run as it was made: 15,000 steps is about a quarter of one pass. A step at this batch sees about 61,000 tokens, so one pass is about 58,000 steps and the 3 to 4 pass target is about 175,000 to 230,000 steps.
+- **Command (today, queued).** This is the first run as it was made: 15,000 steps is about a quarter of one pass. A step at this batch sees about 61,000 tokens, so one pass is about 58,000 steps and the 3 to 4 pass target is about 175,000 to 230,000 steps.
 
 ```sh
-tokens4snes-train check --backend cuda && tokens4snes-train smoke --backend cuda
-tokens4snes-train train --backend cuda --corpus corpora/pre-mix1 --run runs/pre1-s1 \
+tokens4snes-train queue --dir "$QUEUE" add --min-ram-mib 4096 --min-commit-mib 4096 --min-vram-mib 4096 --gpu 0 -- \
+  check --backend cuda
+tokens4snes-train queue --dir "$QUEUE" add --min-ram-mib 4096 --min-commit-mib 4096 --min-vram-mib 4096 --gpu 0 -- \
+  smoke --backend cuda
+tokens4snes-train queue --dir "$QUEUE" add --min-ram-mib 4096 --min-commit-mib 4096 --min-vram-mib 4096 --gpu 0 --require-idle-server 127.0.0.1:1234 -- \
+  train --backend cuda --corpus corpora/pre-mix1 --run runs/pre1-s1 \
   --init scratch --shape 128,344,6,8,2 --seed 1 --steps 15000 --batch 256 --seq 256 \
   --lr 0.002 --eval-every 1000
+tokens4snes-train queue --dir "$QUEUE" run
 ```
 
 - **Schedule today.** Fixed in the trainer: AdamW betas 0.9 and 0.95, weight decay 0.01 on matrices only, clip 1.0, linear warmup over 5% of updates, cosine to 10% of peak.
@@ -251,14 +269,18 @@ tokens4snes-train train --backend cuda --corpus corpora/pre-mix1 --run runs/pre1
   2. Fine-tune from the pretrained checkpoint with reply-only loss, at most about 4 passes of the SFT set (post 1.3, 1.11). `--loss-on replies` scores `Bot:` and `Call:` lines and the closing EOS, so `User:`, `System:` and `Result:` lines are already unscored.
   3. Order the data: general chat first, then tool and question-answer traces, as two consecutive runs (post 1.7).
   4. Include no-tool requests, out-of-catalog requests, error results, and counterfactual, distractor and empty results at about 20%, 10% and 5% of result-bearing examples (post 6.7, 6.8, POST-E3).
-- **Command (today).** Windows are document-aligned, one per conversation, so one pass of the first `sft2` build (101,422 conversations) was about 390 updates at batch 256 and four passes about 1,560 [derived]; recount after the rebuild. The commands below assume the rebuilt corpus is `corpora/assist`, made from `assist.txt` as in stage 1. A reply-only run logs the usual all-token dev score and appends `dev_reply_nats` and `dev_reply_bpb`.
+- **Command (today, queued).** Windows are document-aligned, one per conversation, so one pass of the first `sft2` build (101,422 conversations) was about 390 updates at batch 256 and four passes about 1,560 [derived]; recount after the rebuild. The commands below assume the rebuilt corpus is `corpora/assist`, made from `assist.txt` as in stage 1. A reply-only run logs the usual all-token dev score and appends `dev_reply_nats` and `dev_reply_bpb`.
 
 ```sh
-tokens4snes-train train --backend cuda --corpus corpora/assist --run runs/sft-s1 \
+tokens4snes-train queue --dir "$QUEUE" add --min-ram-mib 4096 --min-commit-mib 4096 --min-vram-mib 4096 --gpu 0 --require-idle-server 127.0.0.1:1234 -- \
+  train --backend cuda --corpus corpora/assist --run runs/sft-s1 \
   --init parent --parent runs/pre1-s1/step0015000.bin --loss-on replies \
   --seed 1 --steps 1500 --batch 256 --seq 256 --lr 0.0005 --eval-every 250
-tokens4snes-train probe --models runs/sft-s1/step0001500.bin --show
-tokens4snes-train heldout --conversations assist.txt --models runs/sft-s1/step0001500.bin --limit 600
+tokens4snes-train queue --dir "$QUEUE" add -- \
+  probe --models runs/sft-s1/step0001500.bin --show
+tokens4snes-train queue --dir "$QUEUE" add -- \
+  heldout --conversations assist.txt --models runs/sft-s1/step0001500.bin --limit 600
+tokens4snes-train queue --dir "$QUEUE" run
 ```
 
 - **Learning rate.** 0.0005 is the starting point (the make-your-own setting for a parent start, and the rate the closest published micro models used; post 1.1). Sweep one step either side.
@@ -450,7 +472,7 @@ tokens4snes-train queue --dir E:/ML/queue list
 tokens4snes-train queue --dir E:/ML/queue run
 ```
 
-Each job runs from the directory where it was added. The worker keeps the execution lock if the coordinator exits. A later run marks a job interrupted when its worker has gone without recording a result. Inspect its log and any outputs before adding a replacement. Use `cancel ID` for a pending job. Before running the queue, check free RAM and VRAM and finish any external download, teacher server or emulator bench. Automated preflight and recovery remain tracked in #124.
+Each job runs from the directory where it was added. The worker keeps `worker.lock` if the coordinator exits, blocking any new `queue run` or `queue retry` until the surviving worker exits. Once the lock is free, the next `queue run` marks an abandoned `running` row as `interrupted` without duplicating work. Inspect its log and run directory, then call `queue --dir "$QUEUE" retry ID` explicitly to transition an `interrupted` or `failed` job back to `pending` (for `train`, `retry` also confirms `train.lock` is free and reports any pending evaluation journal that will reconcile on restart). Use `cancel ID` for a pending job. Set `--min-ram-mib`, `--min-commit-mib`, `--min-vram-mib`, `--gpu` and `--require-idle-server` on heavy jobs so preflight stops the drain if memory or a local server is busy.
 
 IDs keep their page numbers with a prefix: PRE is pre 7, POST is post 7, QA is quant 8, X is agent 10, P is the packing pair from [capacity-math.md](capacity-math.md) section 1.4. Cost is GPU-hours for all arms and seeds, derived at the measured 1.1M or 3.5M rate; rates for recurrent and routed models are unmeasured, so those rows are estimates. "Today" says whether the current trainer can run it and names any other tool it waits on. Order is value per GPU-hour.
 

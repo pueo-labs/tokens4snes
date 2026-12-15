@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-mod preflight;
+pub(crate) mod preflight;
 use preflight::Requirements;
 
-const USAGE: &str = "usage: queue --dir PATH add [preflight flags] -- <trainer verb and args> | list [--requirements] | cancel ID | run\n\
+const USAGE: &str = "usage: queue --dir PATH add [preflight flags] -- <trainer verb and args> | list [--requirements] | cancel ID | retry ID | run\n\
      preflight flags: --min-ram-mib N --min-commit-mib N --min-vram-mib N --gpu INDEX\n\
      --require-server LOOPBACK:PORT or --require-idle-server LOOPBACK:PORT";
 
@@ -172,6 +172,7 @@ fn replay(jobs: &mut Vec<Job>, row: &str) -> Result<(), String> {
         (State::Running, "done") => State::Done,
         (State::Running, "failed") => State::Failed,
         (State::Running, "interrupted") => State::Interrupted,
+        (State::Interrupted | State::Failed, "retried") => State::Pending,
         _ => {
             return Err(format!(
                 "job {id} is {}, cannot record {kind}",
@@ -197,18 +198,26 @@ fn approved(args: &[String]) -> bool {
                 | "corpus"
                 | "stats"
                 | "train"
+                | "runs"
+                | "model-card"
+                | "teach"
                 | "teach-export"
+                | "judge"
+                | "judge-report"
                 | "assist-export"
+                | "assist-teach"
+                | "tool-traces"
                 | "probe"
                 | "heldout"
                 | "heldout-compare"
                 | "text-export"
                 | "planner"
                 | "g2p"
-                | "judge-report"
                 | "decide"
                 | "tok-train"
                 | "tok-eval"
+                | "tok-fallback"
+                | "sealed-check"
         )
     )
 }
@@ -308,9 +317,62 @@ pub fn run(args: &[String]) -> Result<String, String> {
             Ledger::open(&dir)?.record(&format!("cancelled\t{id}\t"))?;
             Ok(format!("cancelled job {id}"))
         }
+        ("retry", [id]) => {
+            let id: usize = id.parse().map_err(|_| "invalid job ID")?;
+            retry(&dir, id)
+        }
         ("run", []) => drain(&dir),
         _ => Err(USAGE.into()),
     }
+}
+
+/// Explicitly re-queues an interrupted or failed job after verifying that no
+/// coordinator or surviving child worker owns the queue or run lock.
+fn retry(dir: &Path, id: usize) -> Result<String, String> {
+    let _coordinator = lock(dir, "runner.lock", false)?;
+    let _execution = lock(dir, "worker.lock", false)?;
+    let mut ledger = Ledger::open(dir)?;
+    let abandoned: Vec<_> = ledger
+        .jobs
+        .iter()
+        .filter(|j| j.state == State::Running)
+        .map(|j| j.id)
+        .collect();
+    for running_id in abandoned {
+        ledger.record(&format!(
+            "interrupted\t{running_id}\tworker exited without a result"
+        ))?;
+    }
+    let Some(job) = id.checked_sub(1).and_then(|i| ledger.jobs.get(i)) else {
+        return Err(format!("unknown job ID {id}"));
+    };
+    if !matches!(job.state, State::Interrupted | State::Failed) {
+        return Err(format!(
+            "job {id} is {}, only interrupted or failed jobs can be retried",
+            job.state.name()
+        ));
+    }
+    let mut note = String::new();
+    if job.args.first().map(String::as_str) == Some("train")
+        && let Some(run_arg) = crate::flag(&job.args, "--run")
+    {
+        let run_dir = Path::new(&job.cwd).join(&run_arg);
+        let train_lock = run_dir.join("train.lock");
+        if train_lock.is_file() {
+            let file = OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(&train_lock)
+                .map_err(|e| format!("open {}: {e}", train_lock.display()))?;
+            file.try_lock()
+                .map_err(|e| format!("run lock still held in {}: {e}", run_dir.display()))?;
+        }
+        if run_dir.join("eval.pending").is_file() {
+            note.push_str(" (pending evaluation journal will reconcile on next run)");
+        }
+    }
+    ledger.record(&format!("retried\t{id}\texplicit retry"))?;
+    Ok(format!("retried job {id}{note}"))
 }
 
 fn next_job(dir: &Path) -> Result<(Option<usize>, usize), String> {

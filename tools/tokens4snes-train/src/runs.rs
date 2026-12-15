@@ -19,7 +19,10 @@ const HEADER: &str =
     "step\tlr\ttrain_nats\tdev_nats\tdev_bpb\ttokens\tseconds\ttokens_per_s\tcheckpoint";
 const REPLY_COLUMNS: &str = "\tdev_reply_nats\tdev_reply_bpb";
 const RUN_JSON: &str = "run.json";
+const SEGMENTS_TSV: &str = "segments.tsv";
+const SEGMENTS_HEADER: &str = "segment\tstart_step\tend_step\tsegment_tokens\telapsed_seconds\tbackend\ttrainer_revision\texecutable_sha256\tgpu_model\tdriver_version\tparent_sha256\toutcome";
 const RECEIPT_CAP: u64 = 32 * 1024 * 1024;
+const TRAINER_REVISION: &str = env!("T4S_TRAINER_REVISION");
 
 fn open(path: &Path) -> Result<Option<File>, String> {
     let metadata = match fs::symlink_metadata(path) {
@@ -387,6 +390,261 @@ fn optional_run_lock(dir: &Path, create: bool) -> Result<Option<File>, String> {
     Ok(Some(file))
 }
 
+fn valid_backend(value: &str) -> bool {
+    matches!(value, "cpu" | "cuda" | "vulkan" | "rocm" | "metal")
+}
+
+fn non_empty_printable(value: &str) -> bool {
+    !value.is_empty() && value.bytes().all(|b| (0x20..=0x7e).contains(&b))
+}
+
+fn current_executable_sha256() -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let (binary, _) = hash_stream(
+        File::open(&exe).map_err(|e| format!("read trainer executable: {e}"))?,
+        &[],
+    )?;
+    Ok(binary)
+}
+
+fn observed_revision() -> Option<String> {
+    let rev = TRAINER_REVISION.trim();
+    if rev.is_empty() || rev == "unknown" {
+        None
+    } else {
+        Some(rev.to_string())
+    }
+}
+
+fn observed_gpu(backend: &str) -> (Option<String>, Option<String>) {
+    if backend == "cuda" {
+        match crate::queue::preflight::gpu_identity(0) {
+            Some((name, driver)) => (Some(name), Some(driver)),
+            None => (None, None),
+        }
+    } else {
+        (None, None)
+    }
+}
+
+fn license_rom_eligible(license: &str) -> bool {
+    let lower = license.trim().to_ascii_lowercase();
+    if lower.is_empty() || lower == "unknown" || lower == "none" {
+        return false;
+    }
+    let blocked = [
+        "by-sa",
+        "share-alike",
+        "sharealike",
+        "cdla-sharing",
+        "gpl",
+        "lgpl",
+        "agpl",
+        "gfdl",
+        "-nc",
+        "non-commercial",
+        "noncommercial",
+        "-nd",
+        "no-derivatives",
+    ];
+    !blocked.iter().any(|pat| lower.contains(pat))
+}
+
+fn teacher_license_eligible(teacher: &str, teacher_license: &str) -> bool {
+    let t = teacher.trim().to_ascii_lowercase();
+    let tl = teacher_license.trim().to_ascii_lowercase();
+    if matches!(t.as_str(), "" | "none" | "n/a") {
+        return true;
+    }
+    matches!(
+        tl.as_str(),
+        "apache-2.0" | "mit" | "bsd-2-clause" | "bsd-3-clause" | "cc0-1.0" | "cc0" | "unlicense" | "n/a"
+    )
+}
+
+/// Builds structured `#49` rights manifest entries from an embedded corpus `manifest.tsv`.
+/// Engineering diligence only; final release clearance belongs to the owner (#49, #171).
+pub(crate) fn rights_manifest_entries(corpus_manifest: &str) -> Vec<Value> {
+    let mut kv = BTreeMap::<String, String>::new();
+    let mut files = Vec::<(String, String)>::new();
+    let mut in_files = false;
+    for line in corpus_manifest.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            in_files = false;
+            continue;
+        }
+        if trimmed.starts_with("file\tsha256\t") {
+            in_files = true;
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        if in_files && cols.len() >= 2 && is_sha(cols[1]) {
+            files.push((cols[0].to_string(), cols[1].to_string()));
+        } else if cols.len() == 2 {
+            kv.insert(cols[0].to_string(), cols[1].to_string());
+        }
+    }
+    let source = kv.get("source").cloned().unwrap_or_else(|| "unknown".into());
+    let revision = kv.get("revision").cloned().unwrap_or_else(|| "unknown".into());
+    let license = kv.get("license").cloned().unwrap_or_else(|| "unknown".into());
+    let teacher = kv.get("teacher").cloned().unwrap_or_else(|| "none".into());
+    let teacher_license = kv.get("teacher_license").cloned().unwrap_or_else(|| "n/a".into());
+    let role = kv.get("role").cloned().unwrap_or_else(|| "unknown".into());
+    let manifest_sha = sha256_hex(corpus_manifest.as_bytes());
+    let rom_eligible = license_rom_eligible(&license) && teacher_license_eligible(&teacher, &teacher_license);
+    let obligations = if !rom_eligible {
+        "host-only pending #171 rights decision or replacement with eligible source"
+    } else if license.to_ascii_lowercase().contains("cc-by") || license.to_ascii_lowercase().contains("cc by") {
+        "keep attribution notice and license link in release credits (#49)"
+    } else {
+        "record source digest and verify license before release (#49)"
+    };
+    let attribution = if teacher != "none" && teacher != "n/a" {
+        format!("{source} ({revision}); teacher {teacher} ({teacher_license})")
+    } else {
+        format!("{source} ({revision})")
+    };
+    if files.is_empty() {
+        vec![json!({
+            "source": source,
+            "revision": revision,
+            "sha256": manifest_sha,
+            "license": license,
+            "teacher": teacher,
+            "teacher_license": teacher_license,
+            "role": role,
+            "obligations": obligations,
+            "attribution": attribution,
+            "rom_eligible": rom_eligible,
+        })]
+    } else {
+        files
+            .into_iter()
+            .map(|(file, digest)| {
+                json!({
+                    "source": format!("{source} ({file})"),
+                    "revision": revision,
+                    "sha256": digest,
+                    "license": license,
+                    "teacher": teacher,
+                    "teacher_license": teacher_license,
+                    "role": role,
+                    "obligations": obligations,
+                    "attribution": attribution,
+                    "rom_eligible": rom_eligible,
+                })
+            })
+            .collect()
+    }
+}
+
+/// Appends one completed or paused training invocation segment to `segments.tsv`
+/// while the caller owns `train.lock`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn record_segment(
+    dir: &Path,
+    start_step: usize,
+    end_step: usize,
+    segment_tokens: u64,
+    elapsed_seconds: f64,
+    backend: &str,
+    parent_sha256: Option<&str>,
+    outcome: &str,
+) -> Result<(), String> {
+    if !valid_backend(backend) || !matches!(outcome, "paused" | "completed") {
+        return Err("invalid segment backend or outcome".into());
+    }
+    let path = dir.join(SEGMENTS_TSV);
+    let existing = read(&path, RECEIPT_CAP)?;
+    let next_id = match &existing {
+        None => 1usize,
+        Some(bytes) => {
+            let content = text(bytes)?;
+            let mut lines = content.lines();
+            if lines.next() != Some(SEGMENTS_HEADER) {
+                return Err("segments.tsv header mismatch".into());
+            }
+            lines.count() + 1
+        }
+    };
+    let exe_sha = current_executable_sha256()?;
+    let rev = observed_revision().unwrap_or_else(|| "-".into());
+    let (gpu, driver) = observed_gpu(backend);
+    let gpu = gpu.unwrap_or_else(|| "-".into());
+    let driver = driver.unwrap_or_else(|| "-".into());
+    let parent = parent_sha256.unwrap_or("-");
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|e| format!("open {}: {e}", path.display()))?;
+    if existing.is_none() {
+        writeln!(file, "{SEGMENTS_HEADER}").map_err(|e| format!("write {}: {e}", path.display()))?;
+    }
+    writeln!(
+        file,
+        "{next_id}\t{start_step}\t{end_step}\t{segment_tokens}\t{elapsed_seconds:.3}\t{backend}\t{rev}\t{exe_sha}\t{gpu}\t{driver}\t{parent}\t{outcome}"
+    )
+    .and_then(|()| file.sync_all())
+    .map_err(|e| format!("write {}: {e}", path.display()))
+}
+
+fn load_segments(dir: &Path) -> Result<Option<Vec<Value>>, String> {
+    let Some(bytes) = read(&dir.join(SEGMENTS_TSV), RECEIPT_CAP)? else {
+        return Ok(None);
+    };
+    let content = text(&bytes)?;
+    let mut lines = content.lines();
+    if lines.next() != Some(SEGMENTS_HEADER) {
+        return Err("segments.tsv header mismatch".into());
+    }
+    let mut segments = Vec::new();
+    let mut expected_start = 0usize;
+    for (idx, line) in lines.enumerate() {
+        let expected_id = idx + 1;
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() != 12 {
+            return Err(format!("segments.tsv line {}: expected 12 columns", idx + 2));
+        }
+        let seg_id: usize = field(cols[0], "segment id")?;
+        let start_step: usize = field(cols[1], "segment start_step")?;
+        let end_step: usize = field(cols[2], "segment end_step")?;
+        let seg_tokens: u64 = field(cols[3], "segment_tokens")?;
+        let elapsed = metric(cols[4], "segment elapsed_seconds")?;
+        if seg_id != expected_id || start_step > end_step || start_step != expected_start {
+            return Err(format!("segments.tsv line {}: non-contiguous segment steps", idx + 2));
+        }
+        if !valid_backend(cols[5]) || !is_sha(cols[7]) || !matches!(cols[11], "paused" | "completed") {
+            return Err(format!("segments.tsv line {}: invalid backend, executable digest, or outcome", idx + 2));
+        }
+        let opt_str = |s: &str| if s == "-" { Value::Null } else { json!(s) };
+        let parent = if cols[10] == "-" {
+            Value::Null
+        } else if is_sha(cols[10]) {
+            json!(cols[10])
+        } else {
+            return Err(format!("segments.tsv line {}: invalid parent digest", idx + 2));
+        };
+        segments.push(json!({
+            "segment": seg_id,
+            "start_step": start_step,
+            "end_step": end_step,
+            "segment_tokens": seg_tokens,
+            "elapsed_seconds": elapsed,
+            "backend": cols[5],
+            "trainer_revision": opt_str(cols[6]),
+            "executable_sha256": cols[7],
+            "gpu_model": opt_str(cols[8]),
+            "driver_version": opt_str(cols[9]),
+            "parent_checkpoint_sha256": parent,
+            "outcome": cols[11],
+        }));
+        expected_start = end_step;
+    }
+    Ok(Some(segments))
+}
+
 fn evidence(corpus: Option<&[u8]>, observed: Option<(&str, String)>) -> Result<Value, String> {
     let (backend, binary) = observed.map_or((None, None), |(b, sha)| (Some(b), Some(sha)));
     Ok(json!({
@@ -398,30 +656,164 @@ fn evidence(corpus: Option<&[u8]>, observed: Option<(&str, String)>) -> Result<V
     }))
 }
 
-fn validate_evidence(receipt: &Value, proof: &Value) -> Result<(), String> {
-    if let Some(corpus) = proof["corpus_manifest_utf8"].as_str()
-        && receipt["config_fields"]["corpus"] != sha256_hex(corpus.as_bytes())
-    {
-        return Err("supplied corpus manifest differs from logged digest".into());
+#[allow(clippy::too_many_arguments)]
+fn rich_evidence(
+    receipt: &Value,
+    corpus: Option<&[u8]>,
+    observed: Option<(&str, String)>,
+    trainer_revision: Option<String>,
+    gpu_model: Option<String>,
+    driver_version: Option<String>,
+    parent_sha256: Option<String>,
+    segments: Option<Vec<Value>>,
+) -> Result<Value, String> {
+    let mut proof = evidence(corpus, observed)?;
+    let obj = proof.as_object_mut().unwrap();
+    if let Some(rev) = trainer_revision {
+        obj.insert("trainer_revision".into(), json!(rev));
     }
-    let observed = match (
-        proof["final_invocation_backend"].as_str(),
-        proof["final_invocation_executable_sha256"].as_str(),
+    if let Some(gpu) = gpu_model {
+        obj.insert("gpu_model".into(), json!(gpu));
+    }
+    if let Some(driver) = driver_version {
+        obj.insert("driver_version".into(), json!(driver));
+    }
+    if let Some(parent) = parent_sha256 {
+        obj.insert("parent_checkpoint_sha256".into(), json!(parent));
+    }
+    if let Some(segs) = segments {
+        let total_tokens: u64 = segs
+            .iter()
+            .filter_map(|s| s["segment_tokens"].as_u64())
+            .sum();
+        let wall_seconds: f64 = segs
+            .iter()
+            .filter_map(|s| s["elapsed_seconds"].as_f64())
+            .sum();
+        obj.insert("segments".into(), json!(segs));
+        obj.insert("actual_tokens_seen".into(), json!(total_tokens));
+        obj.insert("wall_seconds".into(), json!((wall_seconds * 1000.0).round() / 1000.0));
+    }
+    if let (Some(steps), Some(every), Some(expected_rows)) = (
+        receipt["config_fields"]["steps"].as_str().and_then(|s| s.parse::<u64>().ok()),
+        receipt["config_fields"]["eval_every"].as_str().and_then(|s| s.parse::<u64>().ok()),
+        receipt["expected_log_rows"].as_u64(),
     ) {
-        (None, None) => None,
-        (Some(backend @ ("cpu" | "cuda" | "vulkan" | "rocm" | "metal")), Some(sha))
-            if is_sha(sha) =>
-        {
-            Some((backend, sha.to_owned()))
+        obj.insert(
+            "checkpoint_schedule".into(),
+            json!({ "steps": steps, "eval_every": every, "expected_rows": expected_rows }),
+        );
+    }
+    if let Some(raw) = corpus {
+        let manifest_utf8 = text(raw)?;
+        obj.insert(
+            "rights_manifest".into(),
+            json!(rights_manifest_entries(manifest_utf8)),
+        );
+    }
+    Ok(proof)
+}
+
+fn validate_evidence(receipt: &Value, proof: &Value) -> Result<(), String> {
+    let obj = proof.as_object().ok_or("evidence must be a JSON object")?;
+    const ALLOWED_KEYS: &[&str] = &[
+        "corpus_manifest_utf8",
+        "final_invocation_backend",
+        "final_invocation_executable_sha256",
+        "trainer_revision",
+        "driver_version",
+        "gpu_model",
+        "parent_checkpoint_sha256",
+        "segments",
+        "actual_tokens_seen",
+        "wall_seconds",
+        "checkpoint_schedule",
+        "rights_manifest",
+    ];
+    for key in obj.keys() {
+        if !ALLOWED_KEYS.contains(&key.as_str()) {
+            return Err(format!("unexpected run evidence field {key:?}"));
         }
+    }
+    for required in &ALLOWED_KEYS[..7] {
+        if !obj.contains_key(*required) {
+            return Err(format!("missing run evidence field {required:?}"));
+        }
+    }
+    if let Some(corpus) = proof["corpus_manifest_utf8"].as_str() {
+        if receipt["config_fields"]["corpus"] != sha256_hex(corpus.as_bytes()) {
+            return Err("supplied corpus manifest differs from logged digest".into());
+        }
+    } else if !proof["corpus_manifest_utf8"].is_null() {
+        return Err("invalid corpus_manifest_utf8 field".into());
+    }
+    match (
+        &proof["final_invocation_backend"],
+        &proof["final_invocation_executable_sha256"],
+    ) {
+        (Value::Null, Value::Null) => {}
+        (Value::String(backend), Value::String(sha)) if valid_backend(backend) && is_sha(sha) => {}
         _ => return Err("invalid final invocation evidence".into()),
-    };
-    if evidence(
-        proof["corpus_manifest_utf8"].as_str().map(str::as_bytes),
-        observed,
-    )? != *proof
-    {
-        return Err("invalid run evidence fields".into());
+    }
+    for field_name in ["trainer_revision", "driver_version", "gpu_model"] {
+        match &proof[field_name] {
+            Value::Null => {}
+            Value::String(s) if non_empty_printable(s) => {}
+            _ => return Err(format!("invalid run evidence field {field_name}")),
+        }
+    }
+    match &proof["parent_checkpoint_sha256"] {
+        Value::Null => {}
+        Value::String(sha) if is_sha(sha) => {}
+        _ => return Err("invalid parent_checkpoint_sha256 evidence".into()),
+    }
+    if let Some(segs) = obj.get("segments") {
+        let arr = segs.as_array().ok_or("segments must be an array")?;
+        let mut expected_start = 0u64;
+        let mut sum_tokens = 0u64;
+        let mut sum_seconds = 0.0f64;
+        for (i, seg) in arr.iter().enumerate() {
+            let start = seg["start_step"].as_u64().ok_or("invalid segment start_step")?;
+            let end = seg["end_step"].as_u64().ok_or("invalid segment end_step")?;
+            let toks = seg["segment_tokens"].as_u64().ok_or("invalid segment_tokens")?;
+            let secs = seg["elapsed_seconds"].as_f64().ok_or("invalid segment elapsed_seconds")?;
+            let backend = seg["backend"].as_str().ok_or("invalid segment backend")?;
+            let exe = seg["executable_sha256"].as_str().ok_or("invalid segment executable_sha256")?;
+            if seg["segment"].as_u64() != Some((i + 1) as u64)
+                || start > end
+                || start != expected_start
+                || !secs.is_finite()
+                || secs < 0.0
+                || !valid_backend(backend)
+                || !is_sha(exe)
+            {
+                return Err(format!("invalid segment entry {}", i + 1));
+            }
+            expected_start = end;
+            sum_tokens = sum_tokens.saturating_add(toks);
+            sum_seconds += secs;
+        }
+        if let Some(actual) = obj.get("actual_tokens_seen")
+            && actual.as_u64() != Some(sum_tokens)
+        {
+            return Err("actual_tokens_seen disagrees with segment sum".into());
+        }
+        if let Some(wall) = obj.get("wall_seconds") {
+            let Some(w) = wall.as_f64() else {
+                return Err("invalid wall_seconds".into());
+            };
+            if !w.is_finite() || (w - sum_seconds).abs() > 0.01 {
+                return Err("wall_seconds disagrees with segment sum".into());
+            }
+        }
+    }
+    if let Some(rights) = obj.get("rights_manifest") {
+        let Some(corpus) = proof["corpus_manifest_utf8"].as_str() else {
+            return Err("rights_manifest requires corpus_manifest_utf8".into());
+        };
+        if *rights != json!(rights_manifest_entries(corpus)) {
+            return Err("rights_manifest differs from embedded corpus manifest".into());
+        }
     }
     Ok(())
 }
@@ -499,17 +891,27 @@ pub(crate) fn confirm_complete(dir: &Path) -> Result<(), String> {
 }
 
 /// Called after the final log append while the trainer still owns train.lock.
-pub(crate) fn finish(dir: &Path, backend: &str, corpus_manifest: &[u8]) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let (binary, _) = hash_stream(
-        File::open(&exe).map_err(|e| format!("read trainer executable: {e}"))?,
-        &[],
+pub(crate) fn finish(
+    dir: &Path,
+    backend: &str,
+    corpus_manifest: &[u8],
+    parent_sha256: Option<&str>,
+) -> Result<(), String> {
+    let binary = current_executable_sha256()?;
+    let receipt = collect(dir)?;
+    let (gpu_model, driver_version) = observed_gpu(backend);
+    let segments = load_segments(dir)?;
+    let proof = rich_evidence(
+        &receipt,
+        Some(corpus_manifest),
+        Some((backend, binary)),
+        observed_revision(),
+        gpu_model,
+        driver_version,
+        parent_sha256.map(str::to_owned),
+        segments,
     )?;
-    publish(
-        dir,
-        collect(dir)?,
-        evidence(Some(corpus_manifest), Some((backend, binary)))?,
-    )?;
+    publish(dir, receipt, proof)?;
     Ok(())
 }
 
@@ -520,7 +922,7 @@ fn summary(root: &Path, json_output: bool) -> Result<String, String> {
         .map_err(|e| e.to_string())?;
     paths.sort_by_key(|entry| entry.file_name());
     let mut out = String::from(
-        "run\tstatus\treceipt\tshape\tlogged_step\ttokens_as_logged\tdev_float_bpb\tdev_reply_bpb\tdetails\n",
+        "run\tstatus\treceipt\tshape\tlogged_step\ttokens_as_logged\tactual_tokens\twall_s\tdev_float_bpb\tdev_reply_bpb\trom_eligible\tdetails\n",
     );
     let mut entries = Vec::new();
     for entry in paths {
@@ -532,38 +934,61 @@ fn summary(root: &Path, json_output: bool) -> Result<String, String> {
         let scanned = (|| {
             let _lock = optional_run_lock(&dir, false)?;
             let receipt = collect(&dir)?;
-            let manifest = if open(&dir.join(RUN_JSON))?.is_some() {
-                verify(&dir, &receipt)?;
-                "verified"
+            let (manifest, verified) = if open(&dir.join(RUN_JSON))?.is_some() {
+                ("verified", Some(verify(&dir, &receipt)?))
             } else {
-                "missing"
+                ("missing", None)
             };
-            Ok::<_, String>((receipt, manifest))
+            Ok::<_, String>((receipt, manifest, verified))
         })();
         match scanned {
-            Ok((receipt, manifest)) => {
+            Ok((receipt, manifest, verified)) => {
                 let last = receipt["rows"]
                     .as_array()
                     .and_then(|rows| rows.last())
                     .unwrap_or(&Value::Null);
+                let evidence = verified.as_ref().map(|v| &v["evidence"]);
+                let actual_tokens = evidence
+                    .and_then(|e| e.get("actual_tokens_seen"))
+                    .unwrap_or(&Value::Null);
+                let wall_s = evidence
+                    .and_then(|e| e.get("wall_seconds"))
+                    .unwrap_or(&Value::Null);
+                let rom_eligible = evidence
+                    .and_then(|e| e.get("rights_manifest"))
+                    .and_then(Value::as_array)
+                    .map(|entries| {
+                        if entries.iter().all(|e| e["rom_eligible"].as_bool() == Some(true)) {
+                            "yes"
+                        } else {
+                            "no"
+                        }
+                    })
+                    .unwrap_or("unknown");
                 writeln!(
                     out,
-                    "{}\t{}\t{manifest}\t{}\t{}\t{}\t{}\t{}\t",
+                    "{}\t{}\t{manifest}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{rom_eligible}\t",
                     json!(name),
                     receipt["status"].as_str().unwrap(),
                     receipt["shape"],
                     receipt["last_logged_step"],
                     last["tokens_as_logged"],
+                    actual_tokens,
+                    wall_s,
                     last["dev_float_bpb"],
                     last["dev_reply_bpb"]
                 )
                 .unwrap();
-                entries.push(json!({"run": name, "run_json": manifest, "artifacts": receipt}));
+                entries.push(json!({
+                    "run": name,
+                    "run_json": manifest,
+                    "artifacts": verified.unwrap_or(receipt)
+                }));
             }
             Err(error) => {
                 writeln!(
                     out,
-                    "{}\tunavailable\tunknown\tnull\tnull\tnull\tnull\tnull\t{}",
+                    "{}\tunavailable\tunknown\tnull\tnull\tnull\tnull\tnull\tnull\tnull\tunknown\t{}",
                     json!(name),
                     json!(error)
                 )
@@ -604,13 +1029,63 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
     }
 }
 
-pub(crate) fn model_card(args: &[String]) -> Result<String, String> {
-    let [flag, path] = args else {
-        return Err("usage: model-card --run RUN".into());
+fn linked_receipt_line(label: &str, path: Option<&str>) -> Result<String, String> {
+    let Some(path) = path else {
+        return Ok(format!("- {label}: pending"));
     };
-    if flag != "--run" {
-        return Err("usage: model-card --run RUN".into());
+    let bytes = read(Path::new(path), RECEIPT_CAP)?
+        .ok_or_else(|| format!("missing {label} receipt file {path}"))?;
+    Ok(format!("- {label}: `{path}` (SHA-256 `{}`)", sha256_hex(&bytes)))
+}
+
+fn format_rights_tsv(entries: &[Value]) -> String {
+    let mut out = String::from(
+        "source\trevision\tsha256\tlicense\tteacher\tteacher_license\trole\trom_eligible\tobligations\tattribution\n",
+    );
+    for e in entries {
+        writeln!(
+            out,
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            e["source"].as_str().unwrap_or("unknown"),
+            e["revision"].as_str().unwrap_or("unknown"),
+            e["sha256"].as_str().unwrap_or("unknown"),
+            e["license"].as_str().unwrap_or("unknown"),
+            e["teacher"].as_str().unwrap_or("none"),
+            e["teacher_license"].as_str().unwrap_or("n/a"),
+            e["role"].as_str().unwrap_or("unknown"),
+            if e["rom_eligible"].as_bool() == Some(true) { "yes" } else { "no" },
+            e["obligations"].as_str().unwrap_or(""),
+            e["attribution"].as_str().unwrap_or(""),
+        )
+        .unwrap();
     }
+    out
+}
+
+pub(crate) fn model_card(args: &[String]) -> Result<String, String> {
+    let usage = "usage: model-card --run RUN [--eval FILE] [--sealed FILE] [--parity FILE] [--baseline TEXT] [--rights-out FILE]";
+    let mut run_dir: Option<&str> = None;
+    let mut eval_file: Option<&str> = None;
+    let mut sealed_file: Option<&str> = None;
+    let mut parity_file: Option<&str> = None;
+    let mut baseline: Option<&str> = None;
+    let mut rights_out: Option<&str> = None;
+    let mut idx = 0;
+    while idx < args.len() {
+        let flag = args[idx].as_str();
+        let val = args.get(idx + 1).map(String::as_str).ok_or(usage)?;
+        match flag {
+            "--run" => run_dir = Some(val),
+            "--eval" => eval_file = Some(val),
+            "--sealed" => sealed_file = Some(val),
+            "--parity" => parity_file = Some(val),
+            "--baseline" => baseline = Some(val),
+            "--rights-out" => rights_out = Some(val),
+            _ => return Err(usage.into()),
+        }
+        idx += 2;
+    }
+    let path = run_dir.ok_or(usage)?;
     let dir = Path::new(path);
     let _lock = optional_run_lock(dir, false)?;
     let receipt = verify(dir, &collect(dir)?)?;
@@ -629,13 +1104,57 @@ pub(crate) fn model_card(args: &[String]) -> Result<String, String> {
         )
         .unwrap();
     }
-    let parent = if config["init"] == "parent" {
+    let parent = if let Some(sha) = proof["parent_checkpoint_sha256"].as_str() {
+        sha.to_owned()
+    } else if config["init"] == "parent" {
         field(&config["replay_template"])
     } else {
         "none (scratch)".into()
     };
+    let gpu_line = match (proof["gpu_model"].as_str(), proof["driver_version"].as_str()) {
+        (Some(gpu), Some(driver)) => format!("- GPU {gpu}, driver {driver}"),
+        (Some(gpu), None) => format!("- GPU {gpu}, driver unknown"),
+        _ => "- GPU and driver unknown".into(),
+    };
+    let schedule_line = format!(
+        "- Checkpoint schedule: {} updates, eval every {} ({} scheduled checkpoints)",
+        field(&config["steps"]),
+        field(&config["eval_every"]),
+        receipt["expected_log_rows"]
+    );
+    let segment_totals = match (
+        proof.get("actual_tokens_seen").and_then(Value::as_u64),
+        proof.get("wall_seconds").and_then(Value::as_f64),
+    ) {
+        (Some(tokens), Some(wall)) => format!("- Actual segment tokens seen {tokens} in {wall:.3} s elapsed"),
+        _ => "- Actual segment tokens and elapsed wall time unknown (legacy log)".into(),
+    };
+    let baseline_line = match baseline {
+        Some(name) => format!("- Named baseline: {name}"),
+        None => "- Named baseline: pending".into(),
+    };
+    let eval_line = linked_receipt_line("Integer and dev eval receipt", eval_file)?;
+    let sealed_line = linked_receipt_line("Sealed eval receipt", sealed_file)?;
+    let parity_line = linked_receipt_line("Two-core native parity receipt", parity_file)?;
+
+    let rights_entries: Option<Vec<Value>> = proof
+        .get("rights_manifest")
+        .and_then(Value::as_array)
+        .cloned()
+        .or_else(|| {
+            proof["corpus_manifest_utf8"]
+                .as_str()
+                .map(rights_manifest_entries)
+        });
+    if let Some(out_path) = rights_out {
+        let entries = rights_entries
+            .as_deref()
+            .ok_or("cannot write --rights-out without an embedded corpus manifest")?;
+        crate::write_new(out_path, format_rights_tsv(entries).as_bytes())?;
+    }
+
     let mut card = format!(
-        "# Development model card\n\n- Checkpoint SHA-256 {}\n- Shape `{}`\n- Tokenizer contract SHA-256 {}\n- Corpus manifest SHA-256 {}\n- Seed {}\n- Loss {}\n- Trainer revision {}\n- Final invocation backend {}\n- Final invocation executable SHA-256 {}\n- Parent checkpoint SHA-256 {parent}\n{provenance}- GPU and driver unknown\n- Rights review pending\n- Integer quality, sealed confirmation and native parity pending\n\n| Update | Tokens as logged | Float dev bits per byte | Float reply bits per byte | Checkpoint SHA-256 |\n| ---: | ---: | ---: | ---: | --- |\n",
+        "# Development model card\n\n- Checkpoint SHA-256 {}\n- Shape `{}`\n- Tokenizer contract SHA-256 {}\n- Corpus manifest SHA-256 {}\n- Seed {}\n- Loss {}\n{schedule_line}\n- Trainer revision {}\n- Final invocation backend {}\n- Final invocation executable SHA-256 {}\n- Parent checkpoint SHA-256 {parent}\n{provenance}{gpu_line}\n{segment_totals}\n{baseline_line}\n{eval_line}\n{sealed_line}\n{parity_line}\n- Rights review pending (#49, #171)\n\n| Update | Tokens as logged | Float dev bits per byte | Float reply bits per byte | Checkpoint SHA-256 |\n| ---: | ---: | ---: | ---: | --- |\n",
         field(&latest["checkpoint_sha256"]),
         receipt["shape"],
         EXPECTED_SHA256,
@@ -658,7 +1177,45 @@ pub(crate) fn model_card(args: &[String]) -> Result<String, String> {
         )
         .unwrap();
     }
-    card.push_str("\nThe logged token count can restart on resume. No elapsed wall time or publication conclusion is inferred.\n");
+    if let Some(segs) = proof.get("segments").and_then(Value::as_array)
+        && !segs.is_empty()
+    {
+        card.push_str("\n## Invocation segments\n\n| Segment | Steps | Segment tokens | Elapsed s | Backend | Revision | Outcome |\n| ---: | --- | ---: | ---: | --- | --- | --- |\n");
+        for seg in segs {
+            writeln!(
+                card,
+                "| {} | {}..{} | {} | {} | {} | {} | {} |",
+                seg["segment"],
+                seg["start_step"],
+                seg["end_step"],
+                seg["segment_tokens"],
+                seg["elapsed_seconds"],
+                field(&seg["backend"]),
+                field(&seg["trainer_revision"]),
+                field(&seg["outcome"]),
+            )
+            .unwrap();
+        }
+    }
+    if let Some(entries) = rights_entries {
+        card.push_str("\n## Rights manifest template (#49)\n\n| Source | Revision | License | Teacher | ROM eligible | SHA-256 | Obligations |\n| --- | --- | --- | --- | --- | --- | --- |\n");
+        for e in entries {
+            writeln!(
+                card,
+                "| {} | {} | {} | {} ({}) | {} | {} | {} |",
+                field(&e["source"]),
+                field(&e["revision"]),
+                field(&e["license"]),
+                field(&e["teacher"]),
+                field(&e["teacher_license"]),
+                if e["rom_eligible"].as_bool() == Some(true) { "yes" } else { "no" },
+                field(&e["sha256"]),
+                field(&e["obligations"]),
+            )
+            .unwrap();
+        }
+    }
+    card.push_str("\nThe logged token count can restart on resume. No publication or redistribution conclusion is inferred.\n");
     Ok(card)
 }
 
@@ -877,13 +1434,16 @@ mod tests {
     }
 
     #[test]
-    fn end_of_run_records_only_observed_invocation() {
+    fn end_of_run_records_observed_invocation_segments_and_rights() {
         let fixture = Fixture::new();
         fixture.complete(false);
         let dir = &fixture.0;
         let lock = optional_run_lock(dir, true).unwrap().unwrap();
         assert!(optional_run_lock(dir, false).is_err());
-        finish(dir, "cpu", CORPUS).unwrap();
+        let parent_sha = "a".repeat(64);
+        record_segment(dir, 0, 2, 81, 0.5, "cpu", Some(&parent_sha), "paused").unwrap();
+        record_segment(dir, 2, 3, 48, 0.25, "cpu", Some(&parent_sha), "completed").unwrap();
+        finish(dir, "cpu", CORPUS, Some(&parent_sha)).unwrap();
         let receipt = verify(dir, &collect(dir).unwrap()).unwrap();
         assert_eq!(receipt["evidence"]["final_invocation_backend"], "cpu");
         assert!(is_sha(
@@ -891,11 +1451,54 @@ mod tests {
                 .as_str()
                 .unwrap()
         ));
-        assert!(receipt["evidence"]["trainer_revision"].is_null());
-        assert!(receipt["evidence"]["parent_checkpoint_sha256"].is_null());
+        assert_eq!(receipt["evidence"]["parent_checkpoint_sha256"], parent_sha);
+        assert_eq!(receipt["evidence"]["actual_tokens_seen"], 129);
+        assert_eq!(receipt["evidence"]["wall_seconds"], 0.75);
+        assert_eq!(receipt["evidence"]["segments"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            receipt["evidence"]["rights_manifest"][0]["rom_eligible"],
+            true
+        );
         drop(lock);
-        let card = model_card(&["--run".into(), dir.to_string_lossy().into_owned()]).unwrap();
+
+        let eval_path = dir.join("eval-receipt.txt");
+        fs::write(&eval_path, "integer_bpb=0.90\n").unwrap();
+        let rights_out = dir.join("rights.tsv");
+        let card = model_card(&[
+            "--run".into(),
+            dir.to_string_lossy().into_owned(),
+            "--eval".into(),
+            eval_path.to_string_lossy().into_owned(),
+            "--baseline".into(),
+            "stories260K".into(),
+            "--rights-out".into(),
+            rights_out.to_string_lossy().into_owned(),
+        ])
+        .unwrap();
         assert!(card.contains("| 3 | 48 | 0.91234 | null |"));
         assert!(card.contains("Final invocation backend cpu"));
+        assert!(card.contains("Actual segment tokens seen 129 in 0.750 s elapsed"));
+        assert!(card.contains("## Invocation segments"));
+        assert!(card.contains("## Rights manifest template (#49)"));
+        assert!(card.contains("Named baseline: stories260K"));
+        assert!(card.contains(&sha256_hex(b"integer_bpb=0.90\n")));
+        let rights_tsv = fs::read_to_string(&rights_out).unwrap();
+        assert!(rights_tsv.contains("fixture\tunknown\t") && rights_tsv.contains("\tCC0\t"));
+    }
+
+    #[test]
+    fn rights_manifest_flags_share_alike_as_not_rom_eligible() {
+        let sa = "file\tsha256\tstories\nwiki.txt\t".to_string()
+            + &"b".repeat(64)
+            + "\t10\n\nsource\twiki-mix\nrevision\t2026-12\nlicense\tCC-BY-SA-4.0\nteacher\tnone\nteacher_license\tn/a\nrole\tpretrain\n";
+        let entries = rights_manifest_entries(&sa);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["rom_eligible"], false);
+        assert!(
+            entries[0]["obligations"]
+                .as_str()
+                .unwrap()
+                .contains("#171")
+        );
     }
 }
