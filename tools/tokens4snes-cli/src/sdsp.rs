@@ -681,13 +681,13 @@ impl Spc700Runner {
     fn write(&mut self, addr: u16, val: u8) {
         match addr {
             0x00f1 => {
-                for i in 0..3 {
+                for (i, timer) in self.timers.iter_mut().enumerate() {
                     let en = val & (1 << i) != 0;
-                    if en && !self.timers[i].enabled {
-                        self.timers[i].stage2 = 0;
-                        self.timers[i].out = 0;
+                    if en && !timer.enabled {
+                        timer.stage2 = 0;
+                        timer.out = 0;
                     }
-                    self.timers[i].enabled = en;
+                    timer.enabled = en;
                 }
                 if val & 0x10 != 0 {
                     self.in_ports[0] = 0;
@@ -2346,8 +2346,10 @@ mod tests {
         let rate = u32::from_le_bytes(wav[24..28].try_into().unwrap());
         assert_eq!(rate, DSP_HZ);
         let pcm: Vec<i16> = wav[44..]
-            .chunks_exact(2)
-            .map(|c| i16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&c| i16::from_le_bytes(c))
             .collect();
         let peak = pcm.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
         assert!(peak > 1000 && peak < 32_000, "unexpected WAV peak {peak}");
