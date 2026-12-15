@@ -30,6 +30,7 @@ mod planner;
 mod qat;
 mod quality;
 mod queue;
+mod recurrent;
 mod runs;
 mod sealed;
 mod sweep;
@@ -546,6 +547,11 @@ fn dispatch(args: &[String]) -> Result<String, String> {
         Some("tok-fallback") => fallback::run(args),
         Some("tok-v2") => tok_v2::run(args),
         Some("qat-check") => qat::run_check(args),
+        Some("recurrent-check") => recurrent::run_check(args),
+        Some("recurrent-e4") => recurrent::run_e4(args),
+        Some("moe-bakeoff") => recurrent::run_moe_bakeoff(args),
+        Some("pack-study") => recurrent::run_pack_study(args),
+        Some("rom-capacity-study") => recurrent::run_rom_capacity_study(args),
         Some("sealed-check") => sealed::run(args),
         _ => Err("usage: tokens4snes-train check|smoke|bench|train|packed-train|sweep|fit-curve|model-fit|quality-fit|quality-score|diff-score|logit-cache|judge-export|judge-agree|tok-v2|qat-check|decide|tok-train|tok-eval|sealed-check|queue [--backend cuda|cpu] [--parent models/stories260K.bin] [--out file]".into()),
     }

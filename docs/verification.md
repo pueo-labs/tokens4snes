@@ -1077,4 +1077,10 @@ Run `lowrank-screen` (no weights required). On the `192 x 96` FFN matrix (SVD cu
 
 Stop-rule verdict (`#180`): **STOP** (keep measured ternary; do not build a 2-pass low-rank binary 65816 kernel).
 
+### Recurrent ternary trainer, MoE routing, lookup memory, and P1/P2 packing (#130, #131, #132, #133)
+
+Run the CPU verification commands in `tools/tokens4snes-train` (`recurrent-check`, `recurrent-e4`, `moe-bakeoff`, `pack-study`, `rom-capacity-study`; zero weight files required, tested in `Optional GPU trainer (D21, D22)` CI):
+- **`recurrent-check` (`#130`, `#104`):** 7-probe central finite-difference gradient check across `emb`, `l0_mu` token-shift, `l0_canon_mix` 3-tap Canon conv, `l0_wz`/`l0_wv` minGRU, `l1_rec_q` gated-delta recall head, and untied `whead` passes with `max_err = 0.000352 <= 0.003`. Fixed-size `T4SRST01` state export/import (`1,044 B`) matches chunked vs unchunked logits and `h` with `max_diff = 0.00e0`. Exact checkpoint resume (`2 + 2 == 4` steps) matches loss `2.707700` and all 6,012 parameters (`max_param_diff = 0.00e0`). Direct `t4s-pkg-v1` export passes `model_pkg::check_package` (`24` tensors, `3,313 B`, `manifest_sha256 = eec04ade9a65d595...`).
+- **`recurrent-e4`, `moe-bakeoff`, `pack-study`, `rom-capacity-study`:** verified end-to-end on CPU across all E4 recall arms (`none`, `gated-delta-6`, `window-attn-16`), X1/X2 MoE arms (`dense`, `hash-bigram`, `learned-router`, `lookup-experts-4`, `nested-dropout` pools `2/4/8` with `0` trainer-vs-reference route flips), P1/P2 packing bounds (`t3`, `t4`, `t5-p1` L1<=127, `t5-p2` >=2 zeros/5 with planted bound rejections), and all six E5 lookup arms (`a` through `f`). Multi-100M-token GPU training runs on local corpora and the final 4-vs-5 packing decision (`#171`) remain separate from these host verification checks.
+
 Parity tier: emulator. These times are emulator field counts on Snes9x and Mesen-S, not hardware measurements. No real-hardware run has been recorded.

@@ -527,6 +527,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
             positions,
             ngram_rom_bytes: 0,
             untied_head: false,
+            experts: 1,
         });
         if !fit_report.feasible {
             return Err(format!(
