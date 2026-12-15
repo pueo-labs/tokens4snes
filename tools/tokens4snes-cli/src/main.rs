@@ -64,6 +64,10 @@ mod pulse;
 mod woodshed;
 mod song_writer;
 mod telegram;
+mod learners;
+mod jackdaw;
+mod riposte;
+mod decisions;
 mod rune;
 mod reading_room;
 mod composer;
@@ -232,6 +236,10 @@ fn dispatch() -> Result<(), String> {
         "song-listen-pack" => finish("song-listen-pack", json, song_writer::run_listen_pack(&args)),
         "song-writer-check" => finish("song-writer-check", json, song_writer::check(&repo, &args)),
         "telegram-check" => finish("telegram-check", json, telegram::check(&repo, &args)),
+        "decisions-check" => finish("decisions-check", json, decisions::check(&repo)),
+        "learners-check" => finish("learners-check", json, learners::check(&repo, &args)),
+        "jackdaw-check" => finish("jackdaw-check", json, jackdaw::check(&repo, &args)),
+        "riposte-check" => finish("riposte-check", json, riposte::check(&repo, &args)),
         cmd @ ("ferry-post" | "ferry-check") => finish(cmd, json, projection::ferry_post::run(&repo, &args, cmd == "ferry-check")),
         "screens" => finish("screens",json,screens::run(&repo,&args)),
         "save" | "saves" => finish(&args[0], json, save::run(&args)),
@@ -363,6 +371,14 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     if target == "singing-telegram" {
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/singing-telegram.sfc"));
         return telegram::build_target(repo, args, &out);
+    }
+    if target == "jackdaw" {
+        let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/jackdaw.sfc"));
+        return jackdaw::build_target(repo, args, &out);
+    }
+    if target == "riposte" {
+        let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/riposte.sfc"));
+        return riposte::build_target(repo, args, &out);
     }
     if target == "intermission-club" { return club::run(repo, args, false); }
     if target == "good-measure" { return measure::run(repo, args, false); }
