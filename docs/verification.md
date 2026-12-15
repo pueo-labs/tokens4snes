@@ -1036,4 +1036,18 @@ Run `recurrent-bench --core <libretro.so>` on Snes9x and Mesen-S (wired into bot
 
 **H1 held-out full-projection residuals (`REC_MODE=5`, independent activation and weight traces, ROM `869aba6173c4f773...`):** `64x96` actual `245,444 / 245,448` vs pred `251,339 / 251,336` (`+2.40%`), `128x96` actual `384,328 / 384,324` vs pred `395,349 / 395,344` (`+2.87%`), `192x192` actual `995,480 / 995,484` vs pred `1,021,304 / 1,021,304` (`+2.59%`).
 
+### Model package contract and 7-family cartridge runtime (#104)
+
+Run `pkg-check --core <libretro.so>` on Snes9x and Mesen-S (wired into both CI core jobs, zero weight files required). `pkg-check` first runs five negative contract checks (tampered tensor SHA-256, invalid `t3_gray` byte `53`, overflowing T3 `accum_bound`, research-role `pack` refusal without `--allow-research`, and missing sealed-set digest) and verifies `model emit-asm` deterministic `.byte` emission for small `asm-table` models (`<= 4,096 B`). It then builds a synthetic `t4s-pkg-v1` package for each of the seven families (`0..6`), runs `model check`, packs onto LoROM 256 KiB, HiROM 4 MiB, and ExHiROM 6 MiB (including upper 2 MiB SlowROM far banks `$41`/`$42`), and verifies byte-for-byte parity on both Snes9x 1.63 and Mesen-S across fragment streams, final logits, recurrent state `h`/`x_prev`, expert routes, 8-byte manifest SHA-256 echo, stack canary `$AC35`, and `src/story_runtime.inc` lifecycle completion (`DP=$0800`, `RT_DONE`) plus mid-backend cancellation (`DP=$0900`, `RT_CANCELLED`, `rt_get_fragment = 0`):
+
+| Family (`t4s-pkg-v1`, T0 exact on Snes9x & Mesen-S) | Board / region | Rounding | Verified outputs | Extra checks | ROM SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `0` `stock-transformer` | `lorom256` (`$20`, lower) | `half-up-carry` | 6 frag B (3 tok) + 16 logits | 1-head KV attn, `DP=$0800/$0900` | `168883b5ca237df6...` |
+| `1` `recurrent-text` | `hirom4m` (`$31`, lower) | `half-up-carry` | 6 frag B (3 tok) + 16 logits + `h`/`p` + routes | T3 + minGRU + MoE + n-gram | `870eed166e156fb4...` |
+| `2` `picture-planner` | `exhirom6m` (`$35`, upper 2 MiB) | `half-even` | 8 frag B + 8 logits | Far-bank `$41` reads, `FASTCODE` | `88103d57145559b1...` |
+| `3` `critic` | `hirom4m` (`$31`, lower) | `half-up-carry` | 3 frag B (`i16` + accept) + 1 logit | Scaled `i8` MLP | `70d4d2e8f419779c...` |
+| `4` `speech-frontend` | `lorom256` (`$20`, lower) | `floor-shift` | 12 frag B (3 frames) + 3 logits | Duration LUT + `asm-table` (1,427 B) | `af804d9b6354b080...` |
+| `5` `decision-policy` | `lorom256` (`$20`, lower) | `half-even` | 3 frag B (action + margin) + 6 logits | `asm-table` (1,317 B) | `a02c7cd4fc728633...` |
+| `6` `song-writer` | `exhirom6m` (`$35`, upper 2 MiB) | `half-up-carry` | 12 frag B (3 events) + 4 logits + `h` | Far-bank `$41`/`$42` reads + minGRU | `e5243ba84ae42210...` |
+
 Parity tier: emulator. These times are emulator field counts on Snes9x and Mesen-S, not hardware measurements. No real-hardware run has been recorded.
