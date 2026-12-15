@@ -62,6 +62,8 @@ mod afterimage;
 mod night_bus;
 mod pulse;
 mod woodshed;
+mod song_writer;
+mod telegram;
 mod rune;
 mod reading_room;
 mod composer;
@@ -227,6 +229,9 @@ fn dispatch() -> Result<(), String> {
         "speech-ja-check" => finish("speech-ja-check", json, speech_ja::check(&repo, &args)),
         "spc-budget" => finish("spc-budget", json, woodshed::run_spc_budget(&repo)),
         "woodshed-check" => finish("woodshed-check", json, woodshed::check(&repo, &args)),
+        "song-listen-pack" => finish("song-listen-pack", json, song_writer::run_listen_pack(&args)),
+        "song-writer-check" => finish("song-writer-check", json, song_writer::check(&repo, &args)),
+        "telegram-check" => finish("telegram-check", json, telegram::check(&repo, &args)),
         cmd @ ("ferry-post" | "ferry-check") => finish(cmd, json, projection::ferry_post::run(&repo, &args, cmd == "ferry-check")),
         "screens" => finish("screens",json,screens::run(&repo,&args)),
         "save" | "saves" => finish(&args[0], json, save::run(&args)),
@@ -354,6 +359,10 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     if target == "woodshed" {
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/woodshed.sfc"));
         return woodshed::build_target(repo, args, &out);
+    }
+    if target == "singing-telegram" {
+        let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/singing-telegram.sfc"));
+        return telegram::build_target(repo, args, &out);
     }
     if target == "intermission-club" { return club::run(repo, args, false); }
     if target == "good-measure" { return measure::run(repo, args, false); }
