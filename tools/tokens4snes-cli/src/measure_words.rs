@@ -9,7 +9,7 @@
 //! - 16..=17 bridge rhyme set E, 18..=19 bridge rhyme set F;
 //! - 20..=22 the chorus hook line for each of the three titles.
 
-pub(super) struct Topic {
+pub(crate) struct Topic {
     /// The single word on the idea card.
     pub word: &'static str,
     /// The notebook's topic line.
@@ -20,7 +20,7 @@ pub(super) struct Topic {
     pub lines: [&'static str; 23],
 }
 
-pub(super) const TOPICS: [Topic; 6] = [
+pub(crate) const TOPICS: [Topic; 6] = [
     Topic {
         word: "RAIN",
         name: "RAIN ON THE PORCH ROOF",
@@ -227,7 +227,7 @@ pub(super) const fn rhyme_class(local: usize) -> u8 {
 }
 
 /// Display text and the character index that ends each syllable.
-pub(super) fn syllables(line: &str) -> (String, Vec<u8>) {
+pub(crate) fn syllables(line: &str) -> (String, Vec<u8>) {
     let mut text = String::new();
     let mut ends = Vec::new();
     for ch in line.chars() {

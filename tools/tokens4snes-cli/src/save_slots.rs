@@ -312,7 +312,48 @@ impl PictureRecipe {
 }
 
 impl SongRecipe {
+    /// Decode either a generic T4S `SongRecipe` or an exact 48-byte A Good Measure
+    /// recipe (`version=1`, `topic<6`, `title<3`, `feel<3`, `key<12`, trailing zeros, #198).
     pub(crate) fn decode(buf: &[u8]) -> Result<Self, String> {
+        if buf.len() == 48
+            && buf[0] == 1
+            && buf[4] < 6
+            && buf[5] < 3
+            && buf[6] < 3
+            && buf[7] < 12
+            && buf[42..48] == [0; 6]
+        {
+            let topic = &measure::words::TOPICS[usize::from(buf[4])];
+            let title = topic.titles[usize::from(buf[5])].to_string();
+            let ticks_per_16th = u32::from(buf[8].max(40));
+            let bpm = (7500 / ticks_per_16th).clamp(50, 180) as u16;
+            let compiled = measure::song::compile(buf);
+            // Extract melody note degrees from compiled phrase 1..=8 (chorus + verse)
+            let mut notes = Vec::new();
+            let base_midi = 60u8.saturating_add(buf[7]);
+            for phrase in 1..=8usize {
+                let start = 0x120 + phrase * 16;
+                if start + 16 > compiled.len() {
+                    break;
+                }
+                for &v in &compiled[start..start + 16] {
+                    if v != 0 && notes.len() < 48 {
+                        let midi = (base_midi + (v & 0x1f)).min(96);
+                        notes.push((midi, 2, 92));
+                    }
+                }
+            }
+            if notes.is_empty() {
+                notes.push((base_midi, 4, 92));
+            }
+            return Ok(Self {
+                title,
+                bpm,
+                preset: buf[6],
+                swing: 0,
+                notes,
+            });
+        }
         let mut pos = 0;
         let title = read_str(buf, &mut pos, 32, "song.title")?;
         let bpm = read_u16(buf, &mut pos, "song.bpm")?;

@@ -17,7 +17,7 @@ mod cadence;
 #[path = "measure_song.rs"]
 pub(crate) mod song;
 #[path = "measure_words.rs"]
-mod words;
+pub(crate) mod words;
 
 const MARKER: &[u8] = b"TOKENS4SNES-MEASURE-SONGS\0";
 const SOURCE: &str = "examples/good_measure/measure.s";
