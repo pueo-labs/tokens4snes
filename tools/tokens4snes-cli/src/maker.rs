@@ -97,17 +97,39 @@ pub(crate) fn publish_receipt(out: &Path, write_contents: impl FnOnce(&Path) -> 
         .map_err(|e| format!("publish fresh receipt directory {}: {e}", out.display()))
 }
 
-fn scaffold(project: &Path, with_pin: bool) -> Result<String, String> {
+fn scaffold(project: &Path, with_pin: bool, genre: &str) -> Result<String, String> {
     new_directory(project)?;
-    for (relative, contents) in FILES {
+    let files: &[(&str, &[u8])] = match genre {
+        "notice-board" => FILES,
+        "signal-watch" => crate::signal_watch::GENRE_FILES,
+        other => {
+            return Err(format!(
+                "unknown game-maker genre {other:?}, expected notice-board or signal-watch"
+            ));
+        }
+    };
+    for (relative, contents) in files {
         let file = project.join(relative);
         fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
         rombuild::publish_file(&file, contents, false)?;
     }
-    if with_pin {
+    if with_pin && genre == "notice-board" {
         rombuild::publish_file(&project.join(notice::pin::FILE), b"EYEWITNESS\nKEEPSAKE\n", false)?;
     }
-    Ok(format!("Created Notice Board in {}", project.display()))
+    Ok(format!("Created {genre} project in {}", project.display()))
+}
+
+fn extract_signal_watch_fact(project: &Path) -> Result<String, String> {
+    let text = fs::read_to_string(project.join("examples/signal_watch/watch.s"))
+        .map_err(|e| format!("read signal-watch source: {e}"))?;
+    for line in text.lines() {
+        if let Some(rest) = line.trim().strip_prefix("fact_baro:")
+            && let Some(quoted) = rest.split('"').nth(1)
+        {
+            return Ok(quoted.to_string());
+        }
+    }
+    Err("signal-watch source missing fact_baro string".into())
 }
 
 /// A project is data: it may change its scene, captions and assembly, but it
@@ -242,7 +264,10 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
     }
     let project = flag_path(args, "--project").ok_or("expected --project <directory>")?;
     match args.get(1).map(String::as_str) {
-        Some("scaffold") => scaffold(&project, args.iter().any(|arg| arg == "--with-pin")),
+        Some("scaffold") => {
+            let genre = crate::flag_value(args, "--genre").unwrap_or_else(|| "notice-board".to_owned());
+            scaffold(&project, args.iter().any(|arg| arg == "--with-pin"), &genre)
+        }
         Some("verify") => {
             let out = flag_path(args, "--out").ok_or("expected --out <new receipt directory>")?;
             let core = flag_path(args, "--core").ok_or("expected --core <libretro library>")?;
@@ -253,6 +278,18 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
             }
             admit_project(&project)?;
             let snapshot = crate::emu::CoreSnapshot::new(&core)?;
+            if project.join("examples/signal_watch/watch.s").is_file() {
+                let baro_fact = extract_signal_watch_fact(&project)?;
+                let (rom, summary) =
+                    crate::signal_watch::verify_project(&project, &snapshot.path, &baro_fact)?;
+                let receipt = format!("{summary}\nCore SHA256 {}\n", snapshot.sha256);
+                publish_receipt(&out, |staged| {
+                    fs::write(staged.join("signal-watch.sfc"), &rom).map_err(|e| e.to_string())?;
+                    fs::write(staged.join("receipt.txt"), receipt.as_bytes())
+                        .map_err(|e| e.to_string())
+                })?;
+                return Ok(receipt);
+            }
             let rom = notice::image(&project, false)?;
             let scratch = crate::scratch::Scratch::new("maker-frame")?;
             let scenes = [
@@ -338,8 +375,8 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
 pub(crate) fn check(repo: &Path, core: &Path) -> Result<String, String> {
     let temp = crate::scratch::Scratch::new("maker-replay")?;
     let project = temp.path().join("fresh village");
-    scaffold(&project, false)?;
-    if scaffold(&project, false).is_ok() || notice::image(&project, false)? != notice::image(repo, false)?
+    scaffold(&project, false, "notice-board")?;
+    if scaffold(&project, false, "notice-board").is_ok() || notice::image(&project, false)? != notice::image(repo, false)?
     {
         return Err("starter ownership or reproducibility mismatch".into());
     }
@@ -444,7 +481,7 @@ mod tests {
     fn verify_admits_a_fresh_scaffold_and_refuses_escapes() {
         let temp = crate::scratch::Scratch::new("maker-admit-test").unwrap();
         let project = temp.path().join("village");
-        scaffold(&project, false).unwrap();
+        scaffold(&project, false, "notice-board").unwrap();
         admit_project(&project).unwrap();
 
         let cfg = project.join("cfg/lorom32.cfg");
