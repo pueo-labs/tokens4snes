@@ -4,6 +4,7 @@
 
 mod ablation;
 mod agent;
+mod boards;
 mod stats;
 mod ci;
 mod agentbench;
@@ -214,6 +215,7 @@ fn dispatch() -> Result<(), String> {
         "station-head-check" => finish("station-head-check", json, projection::station_head::run(&repo, &args)),
         "action-desk-check" => finish("action-desk-check",json,projection::action_desk(&repo,&args,true)),
         "controls-check" => finish("controls-check", json, projection::cancel_controls::run(&repo, &args)),
+        "board-check" => finish("board-check", json, boards::check(&repo, &args)),
         "boot-check" => finish("boot-check", json, projection::boot_check::run(&repo, &args)),
         "scene-budget-check" => finish("scene-budget-check", json, projection::scene_budget::run(&repo, &args)),
         "playtest-routes" => finish("playtest-routes", json, projection::playtest_routes::run(&repo, &args)),
@@ -363,9 +365,11 @@ fn cmd_rom_check(args: &[String], json: bool) -> Result<(), String> {
                     return Err("choose one canonical table directory".into());
                 }
             }
-            "--midnight-live" | "--midnight-tape" | "--midnight-fast" | "--picture-letters" | "--postcard-harbor" | "--vanishing-act" | "--stage-trial" | "--museum" | "--museum-hdma" | "--turtle" | "--intermission" => {
+            "--midnight-live" | "--midnight-tape" | "--midnight-fast" | "--hirom-4m" | "--exhirom-6m" | "--picture-letters" | "--postcard-harbor" | "--vanishing-act" | "--stage-trial" | "--museum" | "--museum-hdma" | "--turtle" | "--intermission" => {
                 museum_hdma = arg == "--museum-hdma";
                 let profile = match arg.as_str() {
+                    "--hirom-4m" => sfc::BoardProfile::HiRom4M,
+                    "--exhirom-6m" => sfc::BoardProfile::ExHiRom6M,
                     "--museum" | "--museum-hdma" => sfc::BoardProfile::Museum,
                     "--intermission" => sfc::BoardProfile::Intermission,
                     "--turtle" => sfc::BoardProfile::Turtle,
@@ -406,7 +410,10 @@ fn cmd_rom_check(args: &[String], json: bool) -> Result<(), String> {
         notes.push(evidence);
     }
     if let Some(evidence) = board_evidence {
-        if !matches!(board, Some(sfc::BoardProfile::Midnight(_))) {
+        if !matches!(
+            board,
+            Some(sfc::BoardProfile::Midnight(_) | sfc::BoardProfile::HiRom4M | sfc::BoardProfile::ExHiRom6M)
+        ) {
             notes.retain(|note| !note.starts_with("game save allocation"));
         }
         notes.push(evidence);
@@ -564,11 +571,17 @@ fn cmd_all(repo: &Path, json: bool) -> Result<(), String> {
 }
 
 fn format_report(report: &SfcReport, path: &Path) -> String {
+    let map_tag = if report.map == sfc::RomMap::LoRom {
+        String::new()
+    } else {
+        format!(" {}", report.map.name())
+    };
     format!(
-        "{}: title \"{}\" map ${:02X} {} {} bytes checksum ${:04X} reset ${:04X}",
+        "{}: title \"{}\" map ${:02X}{} {} {} bytes checksum ${:04X} reset ${:04X}",
         path.display(),
         report.title.escape_debug(),
         report.map_mode,
+        map_tag,
         if report.fastrom { "FastROM" } else { "SlowROM" },
         report.bytes,
         report.checksum,

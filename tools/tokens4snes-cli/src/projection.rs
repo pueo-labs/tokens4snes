@@ -1056,7 +1056,7 @@ fn verify_first(
     Ok(())
 }
 
-fn verify_sequence(wram: &[u8], ids: &[usize], cache: &[u8], logits: &[i16], skipped: usize, restored: usize) -> Result<(), String> {
+pub(crate) fn verify_sequence(wram: &[u8], ids: &[usize], cache: &[u8], logits: &[i16], skipped: usize, restored: usize) -> Result<(), String> {
     verify_sequence_capacity(wram, ids, cache, logits, skipped, restored, ids.len())
 }
 
@@ -1098,7 +1098,7 @@ fn verify_cached_positions(wram: &[u8], cache: &[u8], count: usize) -> Result<()
     Ok(())
 }
 
-fn verify_layer_trace(
+pub(crate) fn verify_layer_trace(
     wram: &[u8],
     residuals: &[i16],
     ids: &[usize],
@@ -1821,12 +1821,64 @@ pub(crate) fn chat_image(repo: &Path, tables: &Path, fast: bool, positions: u16,
     Ok(rom)
 }
 
+pub(crate) fn build_sequence_rom(
+    repo: &Path,
+    scratch: &Path,
+    pack: &layout::Packed,
+    fast: bool,
+    dispatch: &[usize; 5],
+    positions: u16,
+    prompt: &[usize],
+) -> Result<Vec<u8>, String> {
+    forward_image(
+        repo,
+        scratch,
+        pack,
+        fast,
+        dispatch,
+        ForwardMode::Sequence {
+            dry: false,
+            positions,
+            prompt,
+        },
+    )
+}
+
+pub(crate) fn build_keyboard_rom(
+    repo: &Path,
+    scratch: &Path,
+    pack: &layout::Packed,
+    fast: bool,
+    dispatch: &[usize; 5],
+    positions: u16,
+    tokenizer: &crate::ref_model::Tokenizer,
+) -> Result<Vec<u8>, String> {
+    forward_image(
+        repo,
+        scratch,
+        pack,
+        fast,
+        dispatch,
+        ForwardMode::Keyboard {
+            dry: false,
+            positions,
+            tokenizer,
+        },
+    )
+}
+
 pub(crate) fn build_terminal(repo: &Path, args: &[String]) -> Result<String, String> {
     let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/terminal.sfc"));
     if out.extension().and_then(|s| s.to_str()) != Some("sfc") {
         return Err("terminal output must end in .sfc".into());
     }
-    let fast = args.iter().any(|s| s == "--fastrom");
+    let board = crate::flag_value(args, "--board");
+    let hirom4m = match board.as_deref() {
+        None | Some("lorom") => false,
+        Some("hirom4m") => true,
+        Some(other) => return Err(format!("unknown terminal --board '{other}', expected lorom or hirom4m")),
+    };
+    let fast = hirom4m || args.iter().any(|s| s == "--fastrom");
     let count = if args.iter().any(|s| s == "--count") {
         crate::flag_value(args, "--count")
             .and_then(|s| s.parse::<u16>().ok())
@@ -1840,7 +1892,8 @@ pub(crate) fn build_terminal(repo: &Path, args: &[String]) -> Result<String, Str
     if args.iter().any(|s| s == "--dry-run") {
         convert::convert_stock(&model, &tok, &out, false, true)?;
         return Ok(format!(
-            "dry-run terminal, {count} positions -> {}",
+            "dry-run terminal{}, {count} positions -> {}",
+            if hirom4m { " (4 MiB HiROM)" } else { "" },
             out.display()
         ));
     }
@@ -1849,7 +1902,7 @@ pub(crate) fn build_terminal(repo: &Path, args: &[String]) -> Result<String, Str
     let pack = layout::from_tables(temp.path())?;
     let tokenizer = crate::ref_model::Tokenizer::load(&temp.path().join("tokenizer.bin"))?;
     let rows = crate::tools::dispatch_rows(&tokenizer)?;
-    let rom = forward_image(
+    let mut rom = forward_image(
         repo,
         temp.path(),
         &pack,
@@ -1861,12 +1914,17 @@ pub(crate) fn build_terminal(repo: &Path, args: &[String]) -> Result<String, Str
             tokenizer: &tokenizer,
         },
     )?;
-    sfc::preflight(&rom)?;
+    if hirom4m {
+        rom = crate::boards::wrap_fastrom_lorom_to_hirom4m(&rom)?;
+    } else {
+        sfc::preflight(&rom)?;
+    }
     crate::rombuild::publish_file(&out, &rom, args.iter().any(|s| s == "--force"))?;
     Ok(format!(
-        "{}: {} bytes, {count} positions, SHA-256 {}",
+        "{}: {} bytes, {count} positions{}, SHA-256 {}",
         out.display(),
         rom.len(),
+        if hirom4m { ", 4 MiB FastROM HiROM ($31)" } else { "" },
         sfc::sha256_hex(&rom)
     ))
 }
@@ -1942,7 +2000,7 @@ pub fn sequence(repo: &Path, args: &[String]) -> Result<String, String> {
     sequence_case(repo, args, None)
 }
 
-fn editor_buttons(frame: u32) -> u16 {
+pub(crate) fn editor_buttons(frame: u32) -> u16 {
     match frame {
         15..=19 => 1 << 5,                     // Down to A.
         30..=37 | 60..=65 | 90..=96 => 1 << 8, // Type A, S, then replace S.

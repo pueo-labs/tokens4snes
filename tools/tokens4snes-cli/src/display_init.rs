@@ -21,7 +21,7 @@
 
 use std::collections::HashMap;
 
-use super::{apply_width, bus_of_file, op_len};
+use super::{RomMap, apply_width, bus_of_file_map, op_len};
 
 /// Registers every reset must write before the display turns on.
 pub(super) const REQUIRED: [(u16, &str); 16] = [
@@ -95,18 +95,12 @@ pub(super) enum Outcome {
     NotChecked(String),
 }
 
-/// Bus bank and address to LoROM file offset. `None` is RAM, I/O or a low
-/// half of a bank, which this walk does not read as code.
-fn file_of(rom: &[u8], bank: u8, addr: u16) -> Option<usize> {
-    if addr < 0x8000 || matches!(bank, 0x7e | 0x7f) {
-        return None;
+fn addr_of(map: RomMap, pbr: u8, off: usize) -> u16 {
+    if map != RomMap::LoRom && pbr & 0x40 != 0 {
+        (off & 0xFFFF) as u16
+    } else {
+        0x8000 | (off & 0x7FFF) as u16
     }
-    let off = (usize::from(bank & 0x7f) << 15) | usize::from(addr & 0x7fff);
-    Some(off & (rom.len() - 1))
-}
-
-fn addr_of(off: usize) -> u16 {
-    0x8000 | (off & 0x7fff) as u16
 }
 
 /// Opcodes that leave the accumulator byte unchanged.
@@ -133,8 +127,8 @@ fn store_value(op: u8, f: &Facts) -> Option<u8> {
 
 /// Walk the reset path and prove that each display-on store follows writes
 /// to every register in `REQUIRED`.
-pub(super) fn check(rom: &[u8], reset: u16) -> Result<Outcome, String> {
-    let Some(start) = file_of(rom, 0, reset) else {
+pub(super) fn check(rom: &[u8], map: RomMap, reset: u16) -> Result<Outcome, String> {
+    let Some(start) = map.file_of(rom.len(), 0, reset) else {
         return Ok(Outcome::NotChecked("reset vector is outside ROM".into()));
     };
     let first = Key { at: start, m16: false, x16: false, pbr: 0, calls: Vec::new(), flags: Vec::new() };
@@ -201,7 +195,7 @@ pub(super) fn check(rom: &[u8], reset: u16) -> Result<Outcome, String> {
                     if !missing.is_empty() {
                         return Err(format!(
                             "reset path turns the display on at {} before writing {}; clear the window, color-math, mosaic and SETINI registers first",
-                            bus_of_file(i),
+                            bus_of_file_map(map, i),
                             missing.join(", ")
                         ));
                     }
@@ -263,7 +257,7 @@ pub(super) fn check(rom: &[u8], reset: u16) -> Result<Outcome, String> {
         let mut go = |at: usize, pbr: u8, m16: bool, x16: bool, calls: Vec<(usize, u8, usize)>, flags: Vec<(bool, bool)>, f: Facts| {
             work.push((Key { at, m16, x16, pbr, calls, flags }, f));
         };
-        let jump = |bank: u8, addr: u16| file_of(rom, bank, addr);
+        let jump = |bank: u8, addr: u16| map.file_of(rom.len(), bank, addr);
         match op {
             // RTI, STP, BRK, COP and indirect jumps end the path.
             0x40 | 0xDB | 0x00 | 0x02 | 0x6C | 0x7C | 0xDC | 0xFC => {}
@@ -287,7 +281,7 @@ pub(super) fn check(rom: &[u8], reset: u16) -> Result<Outcome, String> {
             0x20 | 0x22 => {
                 let bank = if op == 0x22 { rom[i + 3] } else { key.pbr };
                 if calls.len() >= CALL_DEPTH {
-                    return Ok(Outcome::NotChecked(format!("reset calls nest deeper than {CALL_DEPTH} at {}", bus_of_file(i))));
+                    return Ok(Outcome::NotChecked(format!("reset calls nest deeper than {CALL_DEPTH} at {}", bus_of_file_map(map, i))));
                 }
                 // A call back into a routine already on the call stack
                 // repeats states this walk has already reached.
@@ -308,9 +302,10 @@ pub(super) fn check(rom: &[u8], reset: u16) -> Result<Outcome, String> {
                 } else {
                     isize::from(rom[i + 1] as i8)
                 };
-                let here = addr_of(fall) as isize + rel;
+                let here = addr_of(map, key.pbr, fall) as isize + rel;
                 let to = jump(key.pbr, (here & 0xffff) as u16);
-                if let Some(to) = to.filter(|_| (0x8000..0x10000).contains(&here)) {
+                let min_addr = if map != RomMap::LoRom && key.pbr & 0x40 != 0 { 0 } else { 0x8000 };
+                if let Some(to) = to.filter(|_| (min_addr..0x10000).contains(&here)) {
                     go(to, key.pbr, m16, x16, calls.clone(), flags.clone(), next);
                 }
                 if !matches!(op, 0x80 | 0x82) {
@@ -349,12 +344,12 @@ mod tests {
     const DISPLAY_ON: [u8; 5] = [0xA9, 0x0F, 0x8D, 0x00, 0x21];
 
     fn proven(rom: &[u8]) -> bool {
-        matches!(check(rom, 0x8000), Ok(Outcome::Proven))
+        matches!(check(rom, RomMap::LoRom, 0x8000), Ok(Outcome::Proven))
     }
 
     #[test]
     fn display_on_before_any_init_names_every_register_and_the_store() {
-        let err = check(&image(&DISPLAY_ON), 0x8000).err().unwrap();
+        let err = check(&image(&DISPLAY_ON), RomMap::LoRom, 0x8000).err().unwrap();
         for (_, name) in REQUIRED {
             assert!(err.contains(name), "{err}");
         }
@@ -386,7 +381,7 @@ mod tests {
         let mut body = quiet();
         body.truncate(body.len() - 3);
         body.extend(DISPLAY_ON);
-        let err = check(&image(&body), 0x8000).err().unwrap();
+        let err = check(&image(&body), RomMap::LoRom, 0x8000).err().unwrap();
         assert!(err.contains("SETINI") && !err.contains("TMW"), "{err}");
 
         // BEQ over the init: one path reaches the store without it.
@@ -394,7 +389,7 @@ mod tests {
         let mut body = vec![0xF0, init.len() as u8];
         body.extend(&init);
         body.extend(DISPLAY_ON);
-        assert!(check(&image(&body), 0x8000).is_err());
+        assert!(check(&image(&body), RomMap::LoRom, 0x8000).is_err());
     }
 
     #[test]
@@ -406,7 +401,7 @@ mod tests {
         assert!(proven(&image(&body)));
         body.truncate(8);
         body.extend([0xA9, 0x0F, 0x85, 0x00]);
-        assert!(check(&image(&body), 0x8000).is_err());
+        assert!(check(&image(&body), RomMap::LoRom, 0x8000).is_err());
     }
 
     #[test]
@@ -414,7 +409,7 @@ mod tests {
         // JML $808010; the code there turns the display on without init.
         let mut rom = image(&[0x5C, 0x10, 0x80, 0x80]);
         rom[0x10..0x15].copy_from_slice(&DISPLAY_ON);
-        let err = check(&rom, 0x8000).err().unwrap();
+        let err = check(&rom, RomMap::LoRom, 0x8000).err().unwrap();
         assert!(err.contains("$00:8012"), "{err}");
     }
 }
