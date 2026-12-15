@@ -45,6 +45,7 @@ pub fn build_blank(
         );
         return Ok(SfcReport {
             title: "TOKENS4SNES".to_string(),
+            map: sfc::RomMap::Lo,
             map_mode: 0x20,
             chipset: 0,
             rom_size_byte: 5,

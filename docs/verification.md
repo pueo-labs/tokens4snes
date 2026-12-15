@@ -987,4 +987,20 @@ Run `playtest-routes --core <libretro.so>` on Snes9x and Mesen-S (wired into bot
 
 See also the [comparative showcase slate review](slate-review.md) (#156).
 
+### 4 MiB HiROM, 6 MiB ExHiROM and packed-weight fetch cost
+
+Run `board-check --core <libretro.so>` on Snes9x and Mesen-S (model-free checks are wired into both CI core jobs; add `--stock-replay` with local `models/stories260K.bin` and `models/tok512.bin` for the stock 8-token BOS and terminal replays, or build the stock terminal directly with `build --target terminal --board hirom4m`). `rom-check --hirom-4m` and `rom-check --exhirom-6m` verify headers, weighted 6 MiB checksums, 32 KiB battery SRAM fields, FastROM `MEMSEL` + high-bank transfers, NMI latch safety and full 16-register display-init walks.
+
+1. **4 MiB FastROM HiROM (`$31`, `cfg/hirom4m.cfg`, ROM `a036bdfee49285d2...`):** all 10 ROM bank/mirror probes (`$C0:0000`, `$40:0000`, `$C1:9000`, `$81:9000`, `$01:9000`, `$DF:0000`, `$9F:8000`, `$7D:0000`, `$FF:0000`, `$FF:F000`) and all four non-aliasing 8 KiB battery SRAM banks (`$B0-$B3:6000-$7FFE`, SlowROM mirror `$30-$33:6000`, 32 KiB wrap `$B4:6000`, and libretro 32 KiB battery export) match on both Snes9x and Mesen-S.
+2. **6 MiB FastROM ExHiROM (`$35`, D24, `cfg/exhirom6m.cfg`, ROM `51ecc730538adf0c...`):** all 15 ROM probes across the lower 4 MiB FastROM (`$C0-$FF`, `$80-$BF:8000`) and upper 2 MiB SlowROM (`$40-$5F`, `$60-$7D` mirror, `$00-$1F:8000`, confirming inverted `A23` via `$81:9000 != $01:9000`) and all four non-aliasing 8 KiB battery SRAM banks (`$B0-$B3:6000-$7FFE`, `$B4:6000` wrap, battery export) match on both cores.
+3. **Kit runtime and model replay on 4 MiB HiROM (`$31`):** `src/bench_lifecycle.s` (`ALT_PAGE`, `BANKED_KIT`, `HIROM4M`, ROM `3ce1545e777a40f2...`) passes all 8 ABI lifecycle cases (`test/abi/lifecycle-v1.txt`) via `JSL` into FastROM HiROM bank `$C1` (`PBR = $C1`) on both cores. The synthetic 5-layer 4-position sequence (`78b202ba5ff6f185...`) matches all 1,360 KV bytes, 512 logits and CRC `22D8` at frame 1,770 on both cores. With local `stories260K`, the stock 8-token BOS replay (`750c894f9466c114...`) matches T1/T2 (IDs `[403, 407, 261, 378, 432, 383, 286, 261]`, 2,720 KV bytes, CRC `9D4C`) at frame 4,000 on both cores, and the stock terminal (`067650d19427edfe...`) matches T1/T2 plus pixel-exact framebuffer for `AS` -> `"arah"` (continuation `[295, 412, 415]`, CRC `FF61`) at frame 2,898 on both cores.
+4. **48 KiB (`256 x 192`) transposed packed-weight fetch comparison (`src/bench_boards.s`, T0 exact on all 256 rows):** atomic VBlank-NMI + H/V stamps on both cores (including ~3% DRAM refresh and row-output store):
+
+| Packed-weight fetch layout (48 KiB = 49,152 B, T0 exact) | Snes9x clocks (clk/B) | Mesen-S clocks (clk/B) | Delta vs HiROM linear | DBR switches | ROM SHA-256 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| HiROM FastROM linear (`$C1:4000`, `abs,X`) | 1,243,468 (25.298) | 1,243,472 (25.299) | 0.000 clk/B | 0 | `4e7137630c8e6315...` |
+| LoROM FastROM bank-switched (`$81/$82:8000`, `abs,X`) | 1,286,124 (26.166) | 1,286,124 (26.166) | +0.868 clk/B | 512 | `f39b8803df2b3331...` |
+| ExHiROM SlowROM upper 2 MiB (`$41:4000`, `abs,X`, D24) | 1,344,736 (27.359) | 1,344,736 (27.359) | +2.060 clk/B | 0 | `4e9397bb5fa5c889...` |
+| LoROM FastROM long-indexed (`$81/$82:8000`, `long,X`) | 1,547,636 (31.487) | 1,547,640 (31.487) | +6.188 clk/B | 0 | `864f3aae195549b3...` |
+
 Parity tier: emulator. These times are emulator field counts on Snes9x and Mesen-S, not hardware measurements. No real-hardware run has been recorded.

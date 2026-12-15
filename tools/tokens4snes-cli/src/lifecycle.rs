@@ -17,7 +17,7 @@ const EXPECTED: [(&str, usize); 8] = [
     ("epoch-wrap", 2),
 ];
 
-fn compare(wram: &[u8]) -> Result<(), String> {
+pub(crate) fn compare(wram: &[u8]) -> Result<(), String> {
     let mut lines = CASES
         .lines()
         .filter(|l| !l.is_empty() && !l.starts_with('#'));

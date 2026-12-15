@@ -65,10 +65,18 @@ RT_LONG_CALLS = 1
 .endmacro
 
 .proc reset
+    .a8
+    .i8
     sei
     clc
     xce
     cld
+.ifdef HIROM4M
+    lda #$01
+    sta $420d
+    jml f:@fast+$800000
+@fast:
+.endif
     rep #$30
     .a16
     .i16
@@ -225,7 +233,9 @@ rti_stub: rti
 .byte "TOKENS4SNES-LIFECYCLE",0
 .segment "HEADER"
 .byte "STORY RUNTIME ABI    "
-.ifdef BANKED_KIT
+.ifdef HIROM4M
+.byte $31,$02,$0c,$05,$01,$00,$00
+.elseif .defined(BANKED_KIT)
 .byte $20,$00,$06,$00,$01,$00,$00
 .else
 .byte $20,$00,$05,$00,$01,$00,$00

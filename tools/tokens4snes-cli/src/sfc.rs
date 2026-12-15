@@ -14,11 +14,95 @@ use std::path::Path;
 mod display_init;
 
 pub const LOROM_HEADER: usize = 0x7FC0;
+pub const HIROM_HEADER: usize = 0xFFC0;
+pub const EXHIROM_HEADER: usize = 0x40FFC0;
 pub const MIN_ROM: usize = 32 * 1024;
 pub const MAX_ROM: usize = 8 * 1024 * 1024;
+/// Commercial ExHiROM ceiling (D24): 6 MiB (Tales of Phantasia / Star Ocean class).
+pub const EXHIROM_BYTES: usize = 6 * 1024 * 1024;
 /// Bytes read from a reset or NMI vector. This is not a disassembler.
 const RESET_WINDOW: usize = 96;
 const NMI_WINDOW: usize = 256;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RomMap {
+    Lo,
+    Hi,
+    ExHi,
+}
+
+impl RomMap {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Lo => "LoROM",
+            Self::Hi => "HiROM",
+            Self::ExHi => "ExHiROM",
+        }
+    }
+
+    pub fn header_offset(self) -> usize {
+        match self {
+            Self::Lo => LOROM_HEADER,
+            Self::Hi => HIROM_HEADER,
+            Self::ExHi => EXHIROM_HEADER,
+        }
+    }
+
+    pub fn boot_file_offset(self, addr: u16) -> Option<usize> {
+        if addr < 0x8000 {
+            return None;
+        }
+        Some(match self {
+            Self::Lo => usize::from(addr - 0x8000),
+            Self::Hi => usize::from(addr),
+            Self::ExHi => 0x40_0000 + usize::from(addr),
+        })
+    }
+
+    pub fn file_of(self, rom_len: usize, bank: u8, addr: u16) -> Option<usize> {
+        if matches!(bank, 0x7E | 0x7F) {
+            return None;
+        }
+        match self {
+            Self::Lo => {
+                if addr < 0x8000 {
+                    return None;
+                }
+                let off = (usize::from(bank & 0x7F) << 15) | usize::from(addr & 0x7FFF);
+                Some(off & (rom_len - 1))
+            }
+            Self::Hi => {
+                if bank & 0x40 == 0 && addr < 0x8000 {
+                    return None;
+                }
+                let off = (usize::from(bank & 0x3F) << 16) | usize::from(addr);
+                Some(off & (rom_len - 1))
+            }
+            Self::ExHi => {
+                // ExHiROM inverts A23: banks $80-$FF map the lower 4 MiB (FastROM),
+                // while banks $00-$7D map the upper 2 MiB (SlowROM, mirrored past 6 MiB).
+                if bank >= 0xC0 {
+                    let off = (usize::from(bank & 0x3F) << 16) | usize::from(addr);
+                    (off < rom_len).then_some(off)
+                } else if bank >= 0x80 {
+                    if addr < 0x8000 {
+                        return None;
+                    }
+                    let off = (usize::from(bank & 0x3F) << 16) | usize::from(addr);
+                    (off < rom_len).then_some(off)
+                } else if (0x40..=0x7D).contains(&bank) {
+                    let off = 0x40_0000 + (((usize::from(bank - 0x40) << 16) | usize::from(addr)) & 0x1F_FFFF);
+                    (off < rom_len).then_some(off)
+                } else if addr >= 0x8000 {
+                    let off = 0x40_0000 + (((usize::from(bank & 0x3F) << 16) | usize::from(addr)) & 0x1F_FFFF);
+                    (off < rom_len).then_some(off)
+                } else {
+                    None
+                }
+            }
+        }
+    }
+}
 
 pub const EXPECTED_MODEL_SHA256: &str =
     "b0a507e7ad0f626624f17112325e66691f9076d622e1d3274d103d00299f2696";
@@ -28,6 +112,7 @@ pub const EXPECTED_TOK_SHA256: &str =
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SfcReport {
     pub title: String,
+    pub map: RomMap,
     pub map_mode: u8,
     pub chipset: u8,
     pub rom_size_byte: u8,
@@ -113,29 +198,113 @@ pub(crate) fn format_sha256(bytes: &[u8; 32]) -> String {
     out
 }
 
-pub fn fix_lorom_checksum(rom: &mut [u8]) -> Result<u16, String> {
-    check_geometry(rom)?;
-    let hdr = LOROM_HEADER;
+fn rom_checksum_sum(rom: &[u8], map: RomMap) -> u16 {
+    match map {
+        RomMap::Lo | RomMap::Hi => {
+            rom.iter().fold(0u32, |acc, &b| acc + u32::from(b)) as u16
+        }
+        RomMap::ExHi => {
+            let low: u32 = rom[..0x40_0000].iter().map(|&b| u32::from(b)).sum();
+            let high: u32 = rom[0x40_0000..].iter().map(|&b| u32::from(b)).sum();
+            low.wrapping_add(high.wrapping_mul(2)) as u16
+        }
+    }
+}
+
+pub fn fix_checksum(rom: &mut [u8], map: RomMap) -> Result<u16, String> {
+    match map {
+        RomMap::Lo => check_geometry(rom)?,
+        RomMap::Hi => {
+            if rom.len() < 64 * 1024 || rom.len() > 4 * 1024 * 1024 || !rom.len().is_power_of_two() {
+                return Err(format!(
+                    "HiROM length {} must be a power of two from 64 KiB to 4 MiB",
+                    rom.len()
+                ));
+            }
+        }
+        RomMap::ExHi => {
+            if rom.len() != EXHIROM_BYTES {
+                return Err(format!(
+                    "ExHiROM length {} must be 6 MiB ({EXHIROM_BYTES} bytes, D24 ceiling)",
+                    rom.len()
+                ));
+            }
+        }
+    }
+    let hdr = map.header_offset();
+    let mirror_ex = map == RomMap::ExHi
+        && rom[HIROM_HEADER..HIROM_HEADER + 0x16] == rom[EXHIROM_HEADER..EXHIROM_HEADER + 0x16];
     rom[hdr + 0x1C] = 0;
     rom[hdr + 0x1D] = 0;
     rom[hdr + 0x1E] = 0;
     rom[hdr + 0x1F] = 0;
-    let mut sum: u32 = 0;
-    for b in rom.iter() {
-        sum += u32::from(*b);
+    if mirror_ex {
+        rom[HIROM_HEADER + 0x1C] = 0;
+        rom[HIROM_HEADER + 0x1D] = 0;
+        rom[HIROM_HEADER + 0x1E] = 0;
+        rom[HIROM_HEADER + 0x1F] = 0;
     }
-    let checksum = (sum + 0x1FE) as u16;
+    let base = u32::from(rom_checksum_sum(rom, map));
+    // ExHiROM's header lives in the upper 2 MiB mirror counted twice in the 6 MiB sum;
+    // a mirrored header at 0x00FFC0 adds one more $01FE in the lower 4 MiB.
+    let hdr_add = match (map, mirror_ex) {
+        (RomMap::ExHi, true) => 0x5FA,
+        (RomMap::ExHi, false) => 0x3FC,
+        _ => 0x1FE,
+    };
+    let checksum = (base + hdr_add) as u16;
     let complement = !checksum;
     rom[hdr + 0x1C] = complement as u8;
     rom[hdr + 0x1D] = (complement >> 8) as u8;
     rom[hdr + 0x1E] = checksum as u8;
     rom[hdr + 0x1F] = (checksum >> 8) as u8;
+    if mirror_ex {
+        rom[HIROM_HEADER + 0x1C] = complement as u8;
+        rom[HIROM_HEADER + 0x1D] = (complement >> 8) as u8;
+        rom[HIROM_HEADER + 0x1E] = checksum as u8;
+        rom[HIROM_HEADER + 0x1F] = (checksum >> 8) as u8;
+    }
     Ok(checksum)
 }
 
-pub fn inspect(rom: &[u8]) -> Result<SfcReport, String> {
+pub fn fix_lorom_checksum(rom: &mut [u8]) -> Result<u16, String> {
+    fix_checksum(rom, RomMap::Lo)
+}
+
+fn header_plausible(rom: &[u8], hdr: usize, allowed: &[u8]) -> bool {
+    if hdr + 0x40 > rom.len() {
+        return false;
+    }
+    let mode = rom[hdr + 0x15];
+    if !allowed.contains(&mode) {
+        return false;
+    }
+    let comp = u16::from_le_bytes([rom[hdr + 0x1C], rom[hdr + 0x1D]]);
+    let chk = u16::from_le_bytes([rom[hdr + 0x1E], rom[hdr + 0x1F]]);
+    comp == !chk
+}
+
+fn detect_map(rom: &[u8]) -> Result<RomMap, String> {
+    if rom.len() % 1024 == 512 {
+        return Err("image has a 512-byte copier header; Tokens4SNES images do not".to_string());
+    }
+    if rom.len() == EXHIROM_BYTES {
+        return Ok(RomMap::ExHi);
+    }
     check_geometry(rom)?;
-    let hdr = LOROM_HEADER;
+    if rom.len() >= 64 * 1024 && rom.len() <= 4 * 1024 * 1024 {
+        let hi_mode = matches!(rom[HIROM_HEADER + 0x15], 0x21 | 0x31);
+        let lo_mode = matches!(rom[LOROM_HEADER + 0x15], 0x20 | 0x30);
+        if hi_mode && (!lo_mode || (header_plausible(rom, HIROM_HEADER, &[0x21, 0x31]) && !header_plausible(rom, LOROM_HEADER, &[0x20, 0x30]))) {
+            return Ok(RomMap::Hi);
+        }
+    }
+    Ok(RomMap::Lo)
+}
+
+pub fn inspect(rom: &[u8]) -> Result<SfcReport, String> {
+    let map = detect_map(rom)?;
+    let hdr = map.header_offset();
     let title_bytes = &rom[hdr..hdr + 21];
     // Older builders may pad the fixed-width title with NULs or spaces.
     // Discard padding before checking text that is printed by rom-check.
@@ -150,12 +319,28 @@ pub fn inspect(rom: &[u8]) -> Result<SfcReport, String> {
         return Err("header title is empty".to_string());
     }
     let map_mode = rom[hdr + 0x15];
-    // SNESdev lays $FFD5 out as 001smmmm. Stock LoROM is $20 (slow) or
-    // $30 (fast). A low nibble of 0 is not that byte: $00 and $10 fail.
-    if !matches!(map_mode, 0x20 | 0x30) {
-        return Err(format!(
-            "map mode ${map_mode:02X} at $00:FFD5 (file 0x7FD5) is not stock LoROM $20 or $30; HiROM, ExHiROM, and other map bytes are later lanes"
-        ));
+    match map {
+        RomMap::Lo => {
+            if !matches!(map_mode, 0x20 | 0x30) {
+                return Err(format!(
+                    "map mode ${map_mode:02X} at $00:FFD5 (file 0x7FD5) is not stock LoROM $20 or $30; HiROM, ExHiROM, and other map bytes are later lanes"
+                ));
+            }
+        }
+        RomMap::Hi => {
+            if !matches!(map_mode, 0x21 | 0x31) {
+                return Err(format!(
+                    "map mode ${map_mode:02X} at $00:FFD5 (file 0xFFD5) is not HiROM $21 or $31"
+                ));
+            }
+        }
+        RomMap::ExHi => {
+            if !matches!(map_mode, 0x25 | 0x35) {
+                return Err(format!(
+                    "map mode ${map_mode:02X} at $00:FFD5 (file 0x40FFD5) is not ExHiROM $25 or $35"
+                ));
+            }
+        }
     }
     let rom_size_byte = rom[hdr + 0x17];
     if rom_size_byte >= 31 {
@@ -164,7 +349,11 @@ pub fn inspect(rom: &[u8]) -> Result<SfcReport, String> {
         ));
     }
     let declared = 1024u64 << rom_size_byte;
-    if declared != rom.len() as u64 {
+    let size_ok = match map {
+        RomMap::ExHi => rom_size_byte == 13 && rom.len() == EXHIROM_BYTES,
+        RomMap::Lo | RomMap::Hi => declared == rom.len() as u64,
+    };
+    if !size_ok {
         return Err(format!(
             "ROM size byte {rom_size_byte} declares {declared} bytes, image is {}",
             rom.len()
@@ -177,21 +366,17 @@ pub fn inspect(rom: &[u8]) -> Result<SfcReport, String> {
             "checksum complement ${complement:04X} is not the XOR of ${checksum:04X}"
         ));
     }
-    let mut sum: u32 = 0;
-    for b in rom {
-        sum += u32::from(*b);
-    }
-    if sum as u16 != checksum {
+    let sum = rom_checksum_sum(rom, map);
+    if sum != checksum {
         return Err(format!(
-            "checksum ${checksum:04X} does not match the byte sum ${:04X}",
-            sum as u16
+            "checksum ${checksum:04X} does not match the byte sum ${sum:04X}"
         ));
     }
-    let reset = u16::from_le_bytes([rom[0x7FFC], rom[0x7FFD]]);
+    let reset = u16::from_le_bytes([rom[hdr + 0x3C], rom[hdr + 0x3D]]);
     if !(0x8000..0xFFC0).contains(&reset) {
         return Err(format!("reset vector ${reset:04X} is outside bank 0 code"));
     }
-    let off = (reset - 0x8000) as usize;
+    let off = map.boot_file_offset(reset).unwrap();
     let entry = &rom[off..off + 3];
     if entry != [0x78, 0x18, 0xFB] {
         return Err(format!(
@@ -201,6 +386,7 @@ pub fn inspect(rom: &[u8]) -> Result<SfcReport, String> {
     }
     Ok(SfcReport {
         title,
+        map,
         map_mode,
         chipset: rom[hdr + 0x16],
         rom_size_byte,
@@ -250,17 +436,17 @@ pub fn inspect(rom: &[u8]) -> Result<SfcReport, String> {
 /// checked. See `display_init.rs`.
 pub fn preflight(rom: &[u8]) -> Result<Vec<String>, String> {
     let report = inspect(rom)?;
-    check_reset_cld(rom, report.reset)?;
-    check_fastrom_claim(rom, report.fastrom)?;
-    check_sram_header(rom)?;
-    check_destination(rom)?;
-    check_nmi_latch(rom)?;
+    check_reset_cld(rom, report.map, report.reset)?;
+    check_fastrom_claim(rom, report.map, report.fastrom)?;
+    check_sram_header(rom, report.map)?;
+    check_destination(rom, report.map)?;
+    check_nmi_latch(rom, report.map)?;
     let mut notes = vec![
         "HDMA tables are not checked; a table is not separable from other bytes without a map or an execution trace".to_string(),
         "weight column bank boundaries are not checked without the converter layout".to_string(),
         "game save allocation is not checked without a game-specific layout".to_string(),
     ];
-    if let display_init::Outcome::NotChecked(why) = display_init::check(rom, report.reset)? {
+    if let display_init::Outcome::NotChecked(why) = display_init::check(rom, report.map, report.reset)? {
         notes.push(format!("display register init is not checked: {why}"));
     }
     Ok(notes)
@@ -299,6 +485,8 @@ fn board_header(report: &SfcReport, game: &str, map: u8, rom_size: u8, ram_size:
 #[derive(Clone, Copy)]
 pub enum BoardProfile {
     Midnight(MidnightBoard),
+    HiRom4M,
+    ExHiRom6M,
     PictureLetters,
     PostcardHarbor,
     Intermission,
@@ -316,6 +504,38 @@ impl BoardProfile {
             Self::Midnight(board) => {
                 midnight_board(rom, board)?;
                 return Ok("Midnight Signal board matches the selected profile with 32 KiB battery SRAM".into());
+            }
+            Self::HiRom4M => {
+                let report = inspect(rom)?;
+                if report.map != RomMap::Hi || rom.len() != 4 * 1024 * 1024 {
+                    return Err(format!(
+                        "HiROM 4 MiB board requires a 4 MiB HiROM image, found {} ({} bytes)",
+                        report.map.name(),
+                        rom.len()
+                    ));
+                }
+                let speed = if report.fastrom { 0x31 } else { 0x21 };
+                board_header(&report, "4 MiB HiROM", speed, 12, 5)?;
+                return Ok(format!(
+                    "4 MiB {} HiROM board (${speed:02X}) with 32 KiB battery SRAM ($30-$33/$B0-$B3:6000-$7FFF)",
+                    if report.fastrom { "FastROM" } else { "SlowROM" }
+                ));
+            }
+            Self::ExHiRom6M => {
+                let report = inspect(rom)?;
+                if report.map != RomMap::ExHi || rom.len() != EXHIROM_BYTES {
+                    return Err(format!(
+                        "ExHiROM 6 MiB board requires a 6 MiB ExHiROM image (D24), found {} ({} bytes)",
+                        report.map.name(),
+                        rom.len()
+                    ));
+                }
+                let speed = if report.fastrom { 0x35 } else { 0x25 };
+                board_header(&report, "6 MiB ExHiROM", speed, 13, 5)?;
+                return Ok(format!(
+                    "6 MiB {} ExHiROM board (${speed:02X}, D24) with 32 KiB battery SRAM ($B0-$B3:6000-$7FFF)",
+                    if report.fastrom { "FastROM" } else { "SlowROM" }
+                ));
             }
             Self::Intermission => ("Intermission Club", b"INTERMISSION CLUB    ", 6, 1, 16, 9, &[0][..]),
             Self::Turtle => ("Super TURTLE", b"SUPER TURTLE         ", 5, 1, 16, 12, &[0][..]),
@@ -393,39 +613,47 @@ impl BoardProfile {
     }
 }
 
-fn check_reset_cld(rom: &[u8], reset: u16) -> Result<(), String> {
-    let off = (reset - 0x8000) as usize + 3;
+fn check_reset_cld(rom: &[u8], map: RomMap, reset: u16) -> Result<(), String> {
+    let off = map.boot_file_offset(reset).unwrap() + 3;
     let got = rom.get(off).copied().unwrap_or(0);
     if got == 0xD8 {
         return Ok(());
     }
     Err(format!(
         "reset at ${reset:04X} fourth byte is ${got:02X}, expected CLD ($D8) at {}",
-        bus_of_file(off)
+        bus_of_file_map(map, off)
     ))
 }
 
-fn check_fastrom_claim(rom: &[u8], fastrom: bool) -> Result<(), String> {
+fn check_fastrom_claim(rom: &[u8], map: RomMap, fastrom: bool) -> Result<(), String> {
     if !fastrom {
         return Ok(());
     }
-    let reset = u16::from_le_bytes([rom[0x7FFC], rom[0x7FFD]]);
-    let start = (reset - 0x8000) as usize;
-    let end = (start + RESET_WINDOW).min(LOROM_HEADER);
+    let hdr = map.header_offset();
+    let reset = u16::from_le_bytes([rom[hdr + 0x3C], rom[hdr + 0x3D]]);
+    let start = map.boot_file_offset(reset).unwrap();
+    let end = (start + RESET_WINDOW).min(hdr);
     let FastReset { memsel, transfer, unproven_bank } = fastrom_path(&rom[start..end]);
     if let Some((bank, address, enabled)) = transfer
         && bank >= 0x80
     {
-        if address < 0x8000 {
+        if map == RomMap::Lo && address < 0x8000 {
             return Err(format!(
                 "FastROM reset transfer to ${bank:02X}:${address:04X} is outside the stock linker's upper LoROM window; use ${bank:02X}:8000-FFFF"
             ));
         }
-        // The stock profile accepts power-of-two images. Short images mirror
-        // whole banks, including their single reserved header/vector block.
-        let offset = ((usize::from(bank & 0x7f) << 15) | usize::from(address & 0x7fff))
-            & (rom.len() - 1);
-        if (LOROM_HEADER..0x8000).contains(&offset) {
+        if matches!(map, RomMap::Hi | RomMap::ExHi) && bank < 0xC0 && address < 0x8000 {
+            return Err(format!(
+                "FastROM reset transfer to ${bank:02X}:${address:04X} is outside the FastROM system mirror; use $80-$BF:8000-FFFF or $C0-$FF:0000-FFFF"
+            ));
+        }
+        let Some(offset) = map.file_of(rom.len(), bank, address) else {
+            return Err(format!(
+                "FastROM reset transfer to ${bank:02X}:${address:04X} is unmapped on {}",
+                map.name()
+            ));
+        };
+        if (hdr..hdr + 0x40).contains(&offset) {
             return Err(format!(
                 "FastROM reset transfer to ${bank:02X}:${address:04X} maps to reserved header/vector data at file 0x{offset:04X}"
             ));
@@ -452,10 +680,11 @@ fn check_fastrom_claim(rom: &[u8], fastrom: bool) -> Result<(), String> {
     } else { "" };
     let detail = unproven_bank.map(|(offset, bank)| {
         let target = bank.map_or_else(|| "unknown DBR".to_owned(), |b| format!("DBR ${b:02X}"));
-        format!(", absolute store at {} uses {target}", bus_of_file(start + offset))
+        format!(", absolute store at {} uses {target}", bus_of_file_map(map, start + offset))
     }).unwrap_or_default();
     Err(format!(
-        "FastROM bit set at $00:FFD5 (file 0x7FD5) but the reset path at ${reset:04X} has {missing}{detail}{timing}"
+        "FastROM bit set at $00:FFD5 (file 0x{:X}) but the reset path at ${reset:04X} has {missing}{detail}{timing}",
+        hdr + 0x15
     ))
 }
 
@@ -552,18 +781,21 @@ fn ends_fastrom_path(op: u8) -> bool {
     )
 }
 
-fn check_sram_header(rom: &[u8]) -> Result<(), String> {
-    let chip = rom[LOROM_HEADER + 0x16];
-    let ram = rom[LOROM_HEADER + 0x18];
+fn check_sram_header(rom: &[u8], map: RomMap) -> Result<(), String> {
+    let hdr = map.header_offset();
+    let chip = rom[hdr + 0x16];
+    let ram = rom[hdr + 0x18];
     // SNESdev: $00 ROM, $01 ROM+RAM, $02 ROM+RAM+battery. Above that is a coprocessor.
     if chip > 0x02 {
         return Err(format!(
-            "chipset ${chip:02X} at $00:FFD6 (file 0x7FD6) is not stock ROM, RAM, or battery; coprocessor boards are a later lane"
+            "chipset ${chip:02X} at $00:FFD6 (file 0x{:X}) is not stock ROM, RAM, or battery; coprocessor boards are a later lane",
+            hdr + 0x16
         ));
     }
     if ram > 7 {
         return Err(format!(
-            "RAM size byte {ram} at $00:FFD8 (file 0x7FD8) is outside 0..=7"
+            "RAM size byte {ram} at $00:FFD8 (file 0x{:X}) is outside 0..=7",
+            hdr + 0x18
         ));
     }
     if (chip == 0x01 || chip == 0x02) && ram == 0 {
@@ -579,31 +811,35 @@ fn check_sram_header(rom: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn check_destination(rom: &[u8]) -> Result<(), String> {
+fn check_destination(rom: &[u8], map: RomMap) -> Result<(), String> {
+    let hdr = map.header_offset();
     // SNESdev: $00 and $01 are always NTSC. Other codes are not settled here.
-    let country = rom[LOROM_HEADER + 0x19];
+    let country = rom[hdr + 0x19];
     if matches!(country, 0x00 | 0x01) {
         return Ok(());
     }
     Err(format!(
-        "destination ${country:02X} at $00:FFD9 (file 0x7FD9) is not stock NTSC $00 or $01"
+        "destination ${country:02X} at $00:FFD9 (file 0x{:X}) is not stock NTSC $00 or $01",
+        hdr + 0x19
     ))
 }
 
-fn check_nmi_latch(rom: &[u8]) -> Result<(), String> {
-    let vec = u16::from_le_bytes([rom[0x7FEA], rom[0x7FEB]]);
-    if vec < 0x8000 {
+fn check_nmi_latch(rom: &[u8], map: RomMap) -> Result<(), String> {
+    let hdr = map.header_offset();
+    let vec = u16::from_le_bytes([rom[hdr + 0x2A], rom[hdr + 0x2B]]);
+    let Some(start) = map.boot_file_offset(vec) else {
         return Err(format!(
-            "NMI vector ${vec:04X} at $00:FFEA (file 0x7FEA) is outside the ROM window"
+            "NMI vector ${vec:04X} at $00:FFEA (file 0x{:X}) is outside the ROM window",
+            hdr + 0x2A
         ));
-    }
-    let start = (vec - 0x8000) as usize;
+    };
     if start >= rom.len() {
         return Err(format!(
             "NMI vector ${vec:04X} at $00:FFEA points past the image"
         ));
     }
-    let end = (start + NMI_WINDOW).min(0x8000).min(rom.len());
+    let bank_end = hdr + 0x40;
+    let end = (start + NMI_WINDOW).min(bank_end).min(rom.len());
     // File offset, M width, X width. The FastROM walk stops at a branch
     // because a proof past it may not run. This walk follows, because a
     // store past it may.
@@ -612,7 +848,7 @@ fn check_nmi_latch(rom: &[u8]) -> Result<(), String> {
     let mut seen = vec![0u8; end - start];
     while let Some((i, m16, x16)) = work.pop() {
         if i >= end {
-            return Err(format!("NMI ${vec:04X} falls through its scan window after {}", bus_of_file(i - 1)));
+            return Err(format!("NMI ${vec:04X} falls through its scan window after {}", bus_of_file_map(map, i - 1)));
         }
         let bit = 1u8 << (u8::from(m16) + 2 * u8::from(x16));
         if seen[i - start] & bit != 0 {
@@ -626,9 +862,9 @@ fn check_nmi_latch(rom: &[u8]) -> Result<(), String> {
         }
         let len = op_len(op, m16, x16);
         if i + len > end {
-            return Err(format!("NMI ${vec:04X} has a truncated instruction at {}", bus_of_file(i)));
+            return Err(format!("NMI ${vec:04X} has a truncated instruction at {}", bus_of_file_map(map, i)));
         }
-        if let Some(err) = nmi_store(rom, i, vec, m16, x16) {
+        if let Some(err) = nmi_store(rom, map, i, vec, m16, x16) {
             return Err(err);
         }
         if op == 0x28 { // PLP restores the interrupted or another saved status.
@@ -636,20 +872,20 @@ fn check_nmi_latch(rom: &[u8]) -> Result<(), String> {
             continue;
         }
         if op == 0xfb {
-            return Err(format!("NMI changes emulation mode at {}; width after XCE is not proven", bus_of_file(i)));
+            return Err(format!("NMI changes emulation mode at {}; width after XCE is not proven", bus_of_file_map(map, i)));
         }
         let mut next_m = m16;
         let mut next_x = x16;
         if matches!(op, 0xC2 | 0xE2) {
             apply_width(op, rom[i + 1], &mut next_m, &mut next_x);
         }
-        match nmi_transfer(rom, i, op) {
+        match nmi_transfer(rom, map, i, op) {
             NmiXfer::Fall => work.push((i + len, next_m, next_x)),
             NmiXfer::Go { target, also_fall } => {
                 if target < start as isize || target >= end as isize {
                     return Err(format!(
                         "NMI ${vec:04X} at $00:FFEA branches outside the {NMI_WINDOW}-byte window at {}",
-                        bus_of_file(i)
+                        bus_of_file_map(map, i)
                     ));
                 }
                 work.push((target as usize, next_m, next_x));
@@ -660,7 +896,7 @@ fn check_nmi_latch(rom: &[u8]) -> Result<(), String> {
             NmiXfer::Opaque => {
                 return Err(format!(
                     "NMI ${vec:04X} at $00:FFEA leaves the scan at {}; a call or indirect jump is not followed",
-                    bus_of_file(i)
+                    bus_of_file_map(map, i)
                 ));
             }
         }
@@ -674,7 +910,7 @@ enum NmiXfer {
     Opaque,
 }
 
-fn nmi_transfer(rom: &[u8], i: usize, op: u8) -> NmiXfer {
+fn nmi_transfer(rom: &[u8], map: RomMap, i: usize, op: u8) -> NmiXfer {
     // The caller kept this instruction inside the window, so an operand that
     // the length accounts for is in the image. A one-byte opcode has none.
     match op {
@@ -695,11 +931,7 @@ fn nmi_transfer(rom: &[u8], i: usize, op: u8) -> NmiXfer {
         0x4C => {
             let addr = u16::from_le_bytes([rom[i + 1], rom[i + 2]]);
             NmiXfer::Go {
-                target: if addr < 0x8000 {
-                    -1
-                } else {
-                    (addr - 0x8000) as isize
-                },
+                target: map.boot_file_offset(addr).map_or(-1, |o| o as isize),
                 also_fall: false,
             }
         }
@@ -708,7 +940,7 @@ fn nmi_transfer(rom: &[u8], i: usize, op: u8) -> NmiXfer {
     }
 }
 
-fn nmi_store(rom: &[u8], i: usize, vec: u16, m16: bool, x16: bool) -> Option<String> {
+fn nmi_store(rom: &[u8], map: RomMap, i: usize, vec: u16, m16: bool, x16: bool) -> Option<String> {
     let op = rom[i];
     let dp = writes_dp(op);
     let (bank, base) = if dp {
@@ -737,7 +969,7 @@ fn nmi_store(rom: &[u8], i: usize, vec: u16, m16: bool, x16: bool) -> Option<Str
     };
     Some(format!(
         "NMI ${vec:04X} at $00:FFEA stores {mode}${hit:04X} via ${bank:02X}:{base:04X} at {}",
-        bus_of_file(i)
+        bus_of_file_map(map, i)
     ))
 }
 
@@ -811,10 +1043,27 @@ fn writes_dp(op: u8) -> bool {
     )
 }
 
-fn bus_of_file(off: usize) -> String {
-    let bank = off / 0x8000;
-    let addr = 0x8000 + (off % 0x8000);
-    format!("${bank:02X}:{addr:04X} (file 0x{off:X})")
+fn bus_of_file_map(map: RomMap, off: usize) -> String {
+    match map {
+        RomMap::Lo => {
+            let bank = off / 0x8000;
+            let addr = 0x8000 + (off % 0x8000);
+            format!("${bank:02X}:{addr:04X} (file 0x{off:X})")
+        }
+        RomMap::Hi => {
+            let bank = 0xC0 + (off >> 16);
+            let addr = off & 0xFFFF;
+            format!("${bank:02X}:{addr:04X} (file 0x{off:X})")
+        }
+        RomMap::ExHi => {
+            let (bank, addr) = if off < 0x40_0000 {
+                (0xC0 + (off >> 16), off & 0xFFFF)
+            } else {
+                (0x40 + ((off - 0x40_0000) >> 16), off & 0xFFFF)
+            };
+            format!("${bank:02X}:{addr:04X} (file 0x{off:X})")
+        }
+    }
 }
 
 fn check_geometry(rom: &[u8]) -> Result<(), String> {
@@ -1935,6 +2184,88 @@ mod tests {
         fix_lorom_checksum(&mut rom).unwrap();
         let err = preflight(&rom).unwrap_err();
         assert!(err.contains("outside the ROM window"), "{err}");
+    }
+
+    #[test]
+    fn hirom_4m_and_exhirom_6m_headers_checksums_and_preflight_pass_and_reject_tampering() {
+        // 4 MiB FastROM HiROM ($31) with 32 KiB battery SRAM ($02 / $05).
+        let mut hi = vec![0u8; 4 * 1024 * 1024];
+        // Boot at $00:8000 (file 0x8000): SEI CLC XCE CLD LDA #1 STA $420D JML $C0:8010; STP at 0x8010; RTI at 0x8020.
+        hi[0x8000..0x800D].copy_from_slice(&[
+            0x78, 0x18, 0xFB, 0xD8, 0xA9, 0x01, 0x8D, 0x0D, 0x42, 0x5C, 0x10, 0x80, 0xC0,
+        ]);
+        hi[0x8010] = 0xDB;
+        hi[0x8020] = 0x40;
+        // Put sentinel bytes in low half ($C0:0000) and top bank ($FF:FFFE).
+        hi[0x0000] = 0x5A;
+        hi[0x3F_FFFE] = 0xA5;
+        let hdr = HIROM_HEADER;
+        hi[hdr..hdr + 21].copy_from_slice(b"HIROM 4M TEST        ");
+        hi[hdr + 0x15] = 0x31; // FastROM HiROM
+        hi[hdr + 0x16] = 0x02; // ROM + RAM + battery
+        hi[hdr + 0x17] = 12; // 4 MiB
+        hi[hdr + 0x18] = 5; // 32 KiB SRAM
+        hi[hdr + 0x19] = 0x01; // NTSC
+        hi[hdr + 0x2A..hdr + 0x2C].copy_from_slice(&0x8020u16.to_le_bytes());
+        hi[hdr + 0x3C..hdr + 0x3E].copy_from_slice(&0x8000u16.to_le_bytes());
+        fix_checksum(&mut hi, RomMap::Hi).unwrap();
+
+        let rep = inspect(&hi).unwrap();
+        assert_eq!(rep.map, RomMap::Hi);
+        assert_eq!(rep.map_mode, 0x31);
+        assert!(rep.fastrom);
+        assert_eq!(rep.bytes, 4 * 1024 * 1024);
+        assert_eq!(rep.ram_size_byte, 5);
+        preflight(&hi).unwrap();
+
+        // 6 MiB FastROM ExHiROM ($35, D24 ceiling) with 32 KiB battery SRAM ($02 / $05).
+        assert_eq!(RomMap::ExHi.file_of(EXHIROM_BYTES, 0x00, 0x8000), Some(0x40_8000));
+        assert_eq!(RomMap::ExHi.file_of(EXHIROM_BYTES, 0x40, 0x0000), Some(0x40_0000));
+        assert_eq!(RomMap::ExHi.file_of(EXHIROM_BYTES, 0x60, 0x0000), Some(0x40_0000));
+        assert_eq!(RomMap::ExHi.file_of(EXHIROM_BYTES, 0x80, 0x8000), Some(0x00_8000));
+        assert_eq!(RomMap::ExHi.file_of(EXHIROM_BYTES, 0xC0, 0x0000), Some(0x00_0000));
+        assert_eq!(RomMap::ExHi.file_of(EXHIROM_BYTES, 0xFF, 0xFFFF), Some(0x3F_FFFF));
+        assert_eq!(RomMap::ExHi.file_of(EXHIROM_BYTES, 0x5F, 0xFFFF), Some(0x5F_FFFF));
+        BoardProfile::HiRom4M.verify(&hi).unwrap();
+        // Corrupting a byte outside bank 0 breaks checksum.
+        hi[0x3F_FFFE] ^= 1;
+        assert!(inspect(&hi).is_err());
+
+        let mut ex = vec![0u8; EXHIROM_BYTES];
+        // Boot at $00:8000 (file 0x408000): SEI CLC XCE CLD LDA #1 STA $420D JML $80:8010;
+        // STP at $80:8010 (file 0x008010); RTI at $00:8020 (file 0x408020).
+        ex[0x40_8000..0x40_800D].copy_from_slice(&[
+            0x78, 0x18, 0xFB, 0xD8, 0xA9, 0x01, 0x8D, 0x0D, 0x42, 0x5C, 0x10, 0x80, 0x80,
+        ]);
+        ex[0x00_8010] = 0xDB;
+        ex[0x40_8020] = 0x40;
+        ex[0x00_0000] = 0x12; // Lower 4 MiB ($C0:0000)
+        ex[0x5F_FFFE] = 0x34; // Upper 2 MiB ($5F:FFFE)
+        let eh = EXHIROM_HEADER;
+        ex[eh..eh + 21].copy_from_slice(b"EXHIROM 6M TEST      ");
+        ex[eh + 0x15] = 0x35; // FastROM ExHiROM
+        ex[eh + 0x16] = 0x02; // ROM + RAM + battery
+        ex[eh + 0x17] = 13; // 8 MiB ceiling declared for 6 MiB ExHiROM
+        ex[eh + 0x18] = 5; // 32 KiB SRAM
+        ex[eh + 0x19] = 0x01; // NTSC
+        ex[eh + 0x2A..eh + 0x2C].copy_from_slice(&0x8020u16.to_le_bytes());
+        ex[eh + 0x3C..eh + 0x3E].copy_from_slice(&0x8000u16.to_le_bytes());
+        fix_checksum(&mut ex, RomMap::ExHi).unwrap();
+
+        let erep = inspect(&ex).unwrap();
+        assert_eq!(erep.map, RomMap::ExHi);
+        assert_eq!(erep.map_mode, 0x35);
+        assert!(erep.fastrom);
+        assert_eq!(erep.bytes, EXHIROM_BYTES);
+        preflight(&ex).unwrap();
+        BoardProfile::ExHiRom6M.verify(&ex).unwrap();
+
+        // Corrupting either lower 4 MiB or upper 2 MiB breaks the weighted ExHiROM checksum.
+        ex[0x00_0000] ^= 1;
+        assert!(inspect(&ex).is_err());
+        ex[0x00_0000] ^= 1;
+        ex[0x5F_FFFE] ^= 1;
+        assert!(inspect(&ex).is_err());
     }
 }
 
