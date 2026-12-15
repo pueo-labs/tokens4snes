@@ -215,6 +215,29 @@ impl<'a> Config<'a> {
         {
             return Err("invalid decay_from state digest".into());
         }
+        match (fields.get("cooldown_corpus"), fields.get("cooldown_ratio")) {
+            (None, None) => {}
+            (Some(digest), Some(ratio))
+                if is_sha(digest) && (0.0..=1.0).contains(&metric(ratio, "cooldown_ratio")?) => {}
+            _ => return Err("invalid cooldown mixture configuration".into()),
+        }
+        match (fields.get("kd_teacher"), fields.get("kd_cache")) {
+            (None, None) => {}
+            (Some(t), None) | (None, Some(t)) if is_sha(t) => {
+                let alpha = metric(get("kd_alpha")?, "kd_alpha")?;
+                let temp = metric(get("kd_temp")?, "kd_temp")?;
+                if !(0.0..=1.0).contains(&alpha) || temp <= 0.0 {
+                    return Err("invalid distillation parameters".into());
+                }
+                if let Some(gate) = fields.get("kd_entropy_gate") {
+                    let g = metric(gate, "kd_entropy_gate")?;
+                    if g <= 0.0 {
+                        return Err("invalid kd_entropy_gate".into());
+                    }
+                }
+            }
+            _ => return Err("invalid distillation identity".into()),
+        }
         Ok(Self {
             line,
             fields,
