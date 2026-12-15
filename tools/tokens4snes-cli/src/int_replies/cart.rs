@@ -118,7 +118,7 @@ fn prepare(repo: &Path, args: &[String]) -> Result<(Probe, Vec<String>, String),
             .nth(index)
             .ok_or("probe index outside input")?;
     let mut flags = args.to_vec();
-    flags.extend(["--rounding".into(), "legacy".into()]);
+    flags.extend(["--rounding".into(), "single".into()]);
     let inputs = load_inputs(repo, &flags)?;
     let mut candidate = Candidate::build(&inputs.net, inputs.format)?;
     let (reply, logits) =
@@ -146,7 +146,7 @@ fn prepare(repo: &Path, args: &[String]) -> Result<(Probe, Vec<String>, String),
         sequence.extend(["--tokenizer".into(), path]);
     }
     let mut report = format!(
-        "Stock int8-legacy-11-11-11 model {} input {} tokenizer {EXPECTED_TOK_SHA256} tokens {tokens} positions 256\n",
+        "Stock int8-single-11-11-11 model {} input {} tokenizer {EXPECTED_TOK_SHA256} tokens {tokens} positions 256\n",
         inputs.digest,
         sha256_hex(&raw)
     );

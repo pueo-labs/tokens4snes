@@ -3,16 +3,16 @@
 use crate::corpus_reader::{CorpusSplit, read_verified_split};
 use crate::ref_model::{
     FloatTransformer, Tokenizer,
-    candidate::{Candidate, Format, ResidualStats, Rounding},
+    candidate::{Candidate, Format, NATIVE_ACC24_LIMIT, ResidualStats, Rounding},
 };
 use crate::sfc::{EXPECTED_TOK_SHA256, read_capped, sha256_hex};
+use crate::stats::{
+    BOOTSTRAP_DRAWS as DRAWS, BOOTSTRAP_SEED as SEED, PairedUnit, bootstrap_paired_95, wilson_95,
+};
 use std::{fmt::Write, path::Path};
 
 #[path = "../../reply_mask.rs"]
 mod reply_labels;
-
-const DRAWS: usize = 2000;
-const SEED: u64 = 0x534e4553;
 
 #[derive(Clone, Copy, Default, Debug)]
 struct Totals {
@@ -84,27 +84,28 @@ impl Totals {
 /// Resample documents, pooling the original numerators and denominators
 /// together each time. The old corpus format lacks a family column.
 fn intervals(docs: &[Totals]) -> Option<[(f64, f64); 5]> {
-    if docs.len() < 2 || docs.iter().any(|d| d.bytes == 0) {
-        return None;
-    }
-    let mut state = SEED;
-    let mut samples: [Vec<f64>; 5] = std::array::from_fn(|_| Vec::with_capacity(DRAWS));
-    for _ in 0..DRAWS {
-        let mut draw = Totals::default();
-        for _ in docs {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            draw.add(docs[(state % docs.len() as u64) as usize]);
-        }
-        for (values, point) in samples.iter_mut().zip(draw.metrics()) {
-            values.push(point);
-        }
-    }
-    Some(samples.map(|mut values| {
-        values.sort_by(f64::total_cmp);
-        (values[DRAWS / 40], values[DRAWS - DRAWS / 40 - 1])
-    }))
+    let units: Vec<PairedUnit> = docs
+        .iter()
+        .enumerate()
+        .map(|(i, d)| PairedUnit {
+            split: "dev".into(),
+            family: format!("doc-{i:06}"),
+            a_num: d.float,
+            b_num: d.integer,
+            denominator: d.bytes as f64,
+            positions: d.targets,
+            matches: d.matches,
+            kl: d.kl,
+        })
+        .collect();
+    let boot = bootstrap_paired_95(&units, SEED, DRAWS).ok()?;
+    Some([
+        (boot.a_ratio?.lo, boot.a_ratio?.hi),
+        (boot.b_ratio?.lo, boot.b_ratio?.hi),
+        (boot.delta_ratio?.lo, boot.delta_ratio?.hi),
+        (boot.top1_ratio?.lo, boot.top1_ratio?.hi),
+        (boot.kl_ratio?.lo, boot.kl_ratio?.hi),
+    ])
 }
 
 struct Study {
@@ -114,6 +115,8 @@ struct Study {
     residuals: ResidualStats,
     bounds: Vec<u32>,
     kv: usize,
+    peak_abs_dot: u32,
+    acc24_overflows: usize,
 }
 
 fn evaluate(
@@ -158,6 +161,8 @@ fn evaluate(
         docs.push(totals);
         replies.push(answer);
     }
+    let peak_abs_dot = integer.peak_abs_dot();
+    let acc24_overflows = integer.acc24_overflows();
     Ok(Study {
         docs,
         replies,
@@ -165,6 +170,8 @@ fn evaluate(
         residuals: integer.residual_stats().clone(),
         kv: integer.kv_bytes(),
         bounds: integer.row_bounds,
+        peak_abs_dot,
+        acc24_overflows,
     })
 }
 
@@ -213,6 +220,8 @@ fn study(
             total.docs.extend(part.docs);
             total.replies.extend(part.replies);
             total.residuals.merge(&part.residuals);
+            total.peak_abs_dot = total.peak_abs_dot.max(part.peak_abs_dot);
+            total.acc24_overflows += part.acc24_overflows;
             for (n, delta) in total.clamps.iter_mut().zip(part.clamps) {
                 *n += delta;
             }
@@ -222,11 +231,19 @@ fn study(
 }
 
 fn report(result: Study, replies: bool, residual_stats: bool) -> Result<String, String> {
+    let max_bound = result.bounds.iter().copied().max().unwrap_or(0);
+    let acc24_status = if max_bound <= NATIVE_ACC24_LIMIT {
+        format!("fits native signed 24-bit (<= {NATIVE_ACC24_LIMIT})")
+    } else {
+        format!("exceeds signed 24-bit limit {NATIVE_ACC24_LIMIT}; requires wide/split reduction")
+    };
     let mut out = format!(
-        "KV payload {} B/position, {} B for 256 positions\nRow partial-sum bounds (classifier then layers) {:?}\ni16 clamps [residual, norm, other] {:?}",
+        "KV payload {} B/position, {} B for 256 positions\nRow partial-sum bounds (classifier then layers) {:?} ({acc24_status}; observed peak |dot| {}, 24-bit overflows {})\ni16 clamps [residual, norm, other] {:?}",
         result.kv,
         result.kv * 256,
         result.bounds,
+        result.peak_abs_dot,
+        result.acc24_overflows,
         result.clamps
     );
     if residual_stats {
@@ -277,6 +294,11 @@ fn metrics(docs: &[Totals]) -> Result<String, String> {
         write!(out, "\n{label} {:.7}", total.metrics()[i]).unwrap();
         if let Some(r) = ranges {
             write!(out, " [{:.7}, {:.7}]", r[i].0, r[i].1).unwrap();
+        }
+        if i == 3
+            && let Some(w) = wilson_95(total.matches, total.targets)
+        {
+            write!(out, " (Wilson 95% [{:.7}, {:.7}])", w.lo, w.hi).unwrap();
         }
     }
     Ok(out)

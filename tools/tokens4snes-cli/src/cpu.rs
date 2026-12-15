@@ -20,6 +20,15 @@ const FLAG_N: u8 = 0x80;
 
 const STEP_CAP: u64 = 2_000_000;
 
+#[derive(Default)]
+struct CpuMath {
+    wrmpya: u8,
+    wrdiv: u16,
+    rddiv: u16,
+    rdmpy: u16,
+    ready_at_clock: u64,
+}
+
 pub struct Cpu {
     rom: Vec<u8>,
     pub wram: Vec<u8>,
@@ -34,6 +43,7 @@ pub struct Cpu {
     p: u8,
     e: bool,
     latch: Latch,
+    math: CpuMath,
     pub clocks: u64,
     pub(crate) cache_traffic: Option<CacheTraffic>,
     memsel: bool,
@@ -135,6 +145,7 @@ impl Cpu {
             p: FLAG_I | FLAG_X | FLAG_M,
             e: true,
             latch: Latch::new(),
+            math: CpuMath::default(),
             clocks: 0,
             memsel: false,
             steps: 0,
@@ -332,6 +343,21 @@ impl Cpu {
                 Ok(self.rom[i])
             }
             Region::Ppu(a) => Ok(self.latch.read_product_byte(a).unwrap_or(0)),
+            Region::CpuReg(a @ 0x4214..=0x4217) => {
+                if self.clocks < self.math.ready_at_clock {
+                    return Err(format!(
+                        "5A22 math register ${a:04X} read at clock {} before ready_at {}",
+                        self.clocks, self.math.ready_at_clock
+                    ));
+                }
+                Ok(match a {
+                    0x4214 => self.math.rddiv as u8,
+                    0x4215 => (self.math.rddiv >> 8) as u8,
+                    0x4216 => self.math.rdmpy as u8,
+                    0x4217 => (self.math.rdmpy >> 8) as u8,
+                    _ => unreachable!(),
+                })
+            }
             Region::CpuReg(_) => Ok(0),
         }
     }
@@ -344,6 +370,30 @@ impl Cpu {
                 return Err(format!("write to ROM ${bank:02X}:{addr:04X}"));
             }
             Region::Ppu(a) => self.latch.write(a, value),
+            Region::CpuReg(0x4202) => {
+                self.math.wrmpya = value;
+            }
+            Region::CpuReg(0x4203) => {
+                self.math.rdmpy = u16::from(self.math.wrmpya) * u16::from(value);
+                self.math.rddiv = u16::from(value);
+                self.math.ready_at_clock = self.clocks + 48;
+            }
+            Region::CpuReg(0x4204) => {
+                self.math.wrdiv = (self.math.wrdiv & 0xFF00) | u16::from(value);
+            }
+            Region::CpuReg(0x4205) => {
+                self.math.wrdiv = (self.math.wrdiv & 0x00FF) | (u16::from(value) << 8);
+            }
+            Region::CpuReg(0x4206) => {
+                if value == 0 {
+                    self.math.rddiv = 0xFFFF;
+                    self.math.rdmpy = self.math.wrdiv;
+                } else {
+                    self.math.rddiv = self.math.wrdiv / u16::from(value);
+                    self.math.rdmpy = self.math.wrdiv % u16::from(value);
+                }
+                self.math.ready_at_clock = self.clocks + 96;
+            }
             Region::CpuReg(0x420D) => {
                 if self.trace {
                     self.memsel_writes.push(MemselWrite {
@@ -1033,10 +1083,11 @@ impl Cpu {
                 }
                 if op == 0xDF { self.cmp_a(value); } else { self.load_a(value); }
             }
-            0x9F => {
+            0x8F | 0x9F => {
                 let low = u32::from(self.fetch16()?);
                 let bank = u32::from(self.fetch()?);
-                let address = (bank << 16) + low + u32::from(self.x);
+                let index = if op == 0x8F { 0 } else { u32::from(self.x) };
+                let address = (bank << 16) + low + index;
                 self.write((address >> 16) as u8, address as u16, self.a as u8)?;
                 if !self.m8() {
                     let next = address + 1;
@@ -1415,5 +1466,63 @@ mod tests {
         assert_eq!(wram.wram[0x4200], 0x22);
         assert_eq!(mirror.clocks, io.clocks);
         assert_eq!(wram.clocks, io.clocks + 4);
+    }
+
+    #[test]
+    fn sta_long_and_5a22_hardware_divider_enforce_ready_timing() {
+        let mut rom = vec![0u8; 32 * 1024];
+        let prog = [
+            0x78, 0x18, 0xFB, // SEI CLC XCE
+            0xC2, 0x20, // REP #$20 (.a16)
+            0xA9, 0xFE, 0xFF, // LDA #$FFFE (65534)
+            0x8F, 0x04, 0x42, 0x00, // STA f:$004204 (WRDIVL/H)
+            0xE2, 0x20, // SEP #$20 (.a8)
+            0xA9, 0xFF, // LDA #$FF (255)
+            0x8F, 0x06, 0x42, 0x00, // STA f:$004206 (WRDIVB)
+            0xEA, 0xEA, 0xEA, 0xEA, 0xEA, 0xEA, 0xEA, 0xEA, // 8x NOP
+            0xC2, 0x20, // REP #$20
+            0xAF, 0x14, 0x42, 0x00, // LDA f:$004214 (RDDIV = 256)
+            0x8F, 0x00, 0x04, 0x7E, // STA f:$7E0400
+            0xAF, 0x16, 0x42, 0x00, // LDA f:$004216 (RDMPY = 254)
+            0x8F, 0x02, 0x04, 0x7E, // STA f:$7E0402
+            0xE2, 0x20, // SEP #$20
+            0xA9, 0x01, // LDA #$01
+            0x8D, 0x10, 0x00, // STA $0010
+            0x80, 0xFE, // BRA *
+        ];
+        rom[..prog.len()].copy_from_slice(&prog);
+        rom[0x7FFC..0x7FFE].copy_from_slice(&0x8000u16.to_le_bytes());
+        let cpu = Cpu::run(
+            &rom,
+            &RunOptions {
+                fast: false,
+                nmi_at: None,
+                bad_nmi: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(u16::from_le_bytes([cpu.wram[0x0400], cpu.wram[0x0401]]), 256);
+        assert_eq!(u16::from_le_bytes([cpu.wram[0x0402], cpu.wram[0x0403]]), 254);
+
+        // Reading $4214 immediately without waiting for the 16-cycle divide must fail.
+        let mut early = vec![0u8; 32 * 1024];
+        let bad = [
+            0x78, 0x18, 0xFB, 0xC2, 0x20, 0xA9, 0x10, 0x00, 0x8F, 0x04, 0x42, 0x00, 0xE2, 0x20,
+            0xA9, 0x03, 0x8F, 0x06, 0x42, 0x00, 0xAF, 0x14, 0x42, 0x00, 0xA9, 0x01, 0x8D, 0x10,
+            0x00, 0x80, 0xFE,
+        ];
+        early[..bad.len()].copy_from_slice(&bad);
+        early[0x7FFC..0x7FFE].copy_from_slice(&0x8000u16.to_le_bytes());
+        let err = Cpu::run(
+            &early,
+            &RunOptions {
+                fast: false,
+                nmi_at: None,
+                bad_nmi: false,
+            },
+        )
+        .err()
+        .expect("early read of $4214 should fail");
+        assert!(err.contains("5A22 math register $4214"));
     }
 }

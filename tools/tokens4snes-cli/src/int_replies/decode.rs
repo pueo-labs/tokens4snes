@@ -125,7 +125,7 @@ mod tests {
         let mut candidate = Candidate::build(
             &float,
             Format {
-                rounding: Rounding::Legacy,
+                rounding: Rounding::Single,
                 fractions: [11; 3],
                 residual_guard: false,
             },

@@ -262,16 +262,16 @@ mod tests {
             4_690_560,
         ];
         let true_fx = [
-            73_259_u64, 60_089, 4_690, 36_889, 148_074, 142_331, 5_771, 80_521, 0,
+            73_356_u64, 58_568, 4_876, 37_117, 144_597, 139_051, 6_146, 82_128, 0,
         ];
         let latch_fx = [
-            72_997_u64, 60_127, 4_823, 36_948, 148_224, 142_581, 5_769, 81_932, 0,
+            73_135_u64, 58_483, 4_887, 37_163, 144_720, 139_162, 6_053, 87_572, 0,
         ];
         assert_eq!(snap.macs, macs);
         assert_eq!(snap.true_fixups, true_fx);
         assert_eq!(snap.latch_fixups, latch_fx);
-        assert_eq!(snap.worst_latch_count[4].fixups, 20);
+        assert_eq!(snap.worst_latch_count[4].fixups, 18);
         assert_eq!(snap.worst_latch_count[4].n_in, 64);
-        assert_eq!(allowance_clocks_x1000(553_401, 96_470_016), 637);
+        assert_eq!(allowance_clocks_x1000(551_175, 96_470_016), 634);
     }
 }

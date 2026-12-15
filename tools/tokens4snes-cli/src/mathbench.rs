@@ -269,6 +269,23 @@ fn check_results(rom: &[u8], wram: &[u8], luts: &[u8]) -> Result<usize, String> 
         expect.push(id as u16);
         expect.push(state);
     }
+    let n_quant = take(&mut rest)?;
+    for _ in 0..n_quant {
+        let n = usize::from(take(&mut rest)?);
+        if n == 0 || n > 8 {
+            return Err("quantize directory vector length is outside 1..=8".to_string());
+        }
+        let mut vals = Vec::with_capacity(n);
+        for _ in 0..n {
+            vals.push(take16(&mut rest)? as i16);
+        }
+        let (q, m, e) = model.quantize_vec_i16(&vals, 11);
+        for byte in q {
+            expect.push(u16::from(byte as u8));
+        }
+        expect.push(u16::from(m));
+        expect.push(u16::from(e));
+    }
     if expect.is_empty() {
         return Err("math directory has no results".to_string());
     }

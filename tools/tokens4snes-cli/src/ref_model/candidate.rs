@@ -22,6 +22,8 @@ pub(crate) struct Format {
 type Block = (Vec<i8>, u8, u8);
 
 const RESIDUAL_FLOOR: i32 = 5;
+/// Signed 24-bit accumulator ceiling on the 65816 (`2^23 - 1`).
+pub(crate) const NATIVE_ACC24_LIMIT: u32 = 8_388_607;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct ResidualSite {
@@ -109,6 +111,8 @@ struct Kernel {
     qk_factor: i64,
     head: usize,
     inner: i32,
+    peak_abs_dot: u32,
+    acc24_overflows: usize,
 }
 
 impl Kernel {
@@ -135,12 +139,14 @@ impl Kernel {
             qk_factor,
             head,
             inner: Q_RES,
+            peak_abs_dot: 0,
+            acc24_overflows: 0,
         })
     }
 
     fn block(&self, x: &[i16], bits: i32) -> Block {
         match self.rounding {
-            Rounding::Legacy => self.tables.quantize_vec_i16(x, bits),
+            Rounding::Legacy => self.tables.quantize_vec_i16_legacy(x, bits),
             Rounding::Single => single(x, bits, &self.tables.scale_m128),
         }
     }
@@ -150,13 +156,23 @@ impl Kernel {
         self.block(&y, Q_RES)
     }
 
+    fn record_dot(&mut self, acc: i64) -> i64 {
+        let mag = acc.unsigned_abs().min(u64::from(u32::MAX)) as u32;
+        self.peak_abs_dot = self.peak_abs_dot.max(mag);
+        if acc.abs() > i64::from(NATIVE_ACC24_LIMIT) {
+            self.acc24_overflows += 1;
+        }
+        acc
+    }
+
     fn project(&mut self, m: &QMatrix, x: &Block, bits: i32) -> Vec<i16> {
         assert_eq!(m.n_in, x.0.len());
         m.w.chunks_exact(m.n_in)
             .enumerate()
             .map(|(i, row)| {
+                let acc = self.record_dot(dot(row, &x.0));
                 rescale_acc(
-                    dot(row, &x.0),
+                    acc,
                     x.1,
                     x.2,
                     m.sm[i],
@@ -197,7 +213,7 @@ impl Kernel {
                     let m = (i64::from(q.1) * i64::from(k.1) + 128) >> 8;
                     let scaled = (m * self.qk_factor + 128) >> 8;
                     let shift = i32::from(q.2) + i32::from(k.2) - 13;
-                    let raw = dot(query, &k.0[start..start + self.head]) * scaled;
+                    let raw = self.record_dot(dot(query, &k.0[start..start + self.head])) * scaled;
                     clamp_i16(rshift_round_signed(raw, shift), &mut self.tables.other_sat)
                 })
                 .collect();
@@ -430,6 +446,22 @@ impl Candidate {
     pub(crate) fn clamps(&self) -> [usize; 3] {
         let t = &self.kernel.tables;
         [t.residual_sat, t.norm_sat, t.other_sat - t.norm_sat]
+    }
+
+    pub(crate) fn fits_acc24(&self) -> bool {
+        self.row_bounds.iter().all(|&b| b <= NATIVE_ACC24_LIMIT)
+    }
+
+    pub(crate) fn max_row_bound(&self) -> u32 {
+        self.row_bounds.iter().copied().max().unwrap_or(0)
+    }
+
+    pub(crate) fn peak_abs_dot(&self) -> u32 {
+        self.kernel.peak_abs_dot
+    }
+
+    pub(crate) fn acc24_overflows(&self) -> usize {
+        self.kernel.acc24_overflows
     }
 
     pub(crate) fn residual_stats(&self) -> &ResidualStats {
@@ -706,7 +738,7 @@ mod tests {
                     codes[1],
                     (f64::from(v) / unit).round().clamp(-127., 127.) as i8
                 );
-                let (_, old_m, old_e) = table.quantize_vec_i16(&[scale, v], Q_RES);
+                let (_, old_m, old_e) = table.quantize_vec_i16_legacy(&[scale, v], Q_RES);
                 assert_eq!((m, e), (old_m, old_e));
             }
         }
@@ -769,7 +801,7 @@ mod tests {
     }
 
     #[test]
-    fn stock_legacy_logits_and_cache_match_canonical_tables_when_present() {
+    fn stock_single_logits_and_cache_match_canonical_tables_when_present() {
         let root = crate::rombuild::repo_root_from_manifest();
         let model = root.join("models/stories260K.bin");
         let tok = root.join("models/tok512.bin");
@@ -782,7 +814,7 @@ mod tests {
         let float =
             FloatTransformer::load_trainer_candidate(&model, crate::sfc::EXPECTED_MODEL_SHA256)
                 .unwrap();
-        let mut net = Candidate::build(&float, standard(Rounding::Legacy)).unwrap();
+        let mut net = Candidate::build(&float, standard(Rounding::Single)).unwrap();
         assert_eq!(net.kv_bytes(), 340);
         for (pos, id) in [1, 403, 407, 261, 278, 277, 511, 0].into_iter().enumerate() {
             assert_eq!(net.forward(id).unwrap(), canonical.forward(id, pos));
@@ -814,5 +846,118 @@ mod tests {
                 canonical.other_sat - canonical.norm_sat
             ]
         );
+        assert!(net.fits_acc24());
+        assert_eq!(net.acc24_overflows(), 0);
+        assert!(net.peak_abs_dot() > 0 && net.peak_abs_dot() <= NATIVE_ACC24_LIMIT);
+    }
+
+    #[test]
+    fn hand_computed_nonstock_shape_matches_attention_and_swiglu() {
+        // Non-stock geometry: dim=8, hidden=12, layers=2, heads=2 (head=4), kv_heads=1,
+        // vocab=512, context=4. Hand-verifiable nonzero embedding, attention, SwiGLU,
+        // final RMSNorm, and tied classifier across positions 0 and 1.
+        let (d, h, l, nh, nkv, ctx) = (8usize, 12, 2, 2, 1, 4);
+        let kv_dim = d / nh * nkv; // 4
+        let mut raw: Vec<u8> = [d as i32, h as i32, l as i32, nh as i32, nkv as i32, 512, ctx as i32]
+            .into_iter()
+            .flat_map(i32::to_le_bytes)
+            .collect();
+        let mut emb = vec![0.0f32; 512 * d];
+        // Token 1: [1, 0, 0, 0, 0, 0, 0, 0]; Token 2: [0, 0, 0, 0, 1, 0, 0, 0].
+        emb[d] = 1.0;
+        emb[2 * d + 4] = 1.0;
+        let rms_att = vec![1.0f32; l * d];
+        let mut wq = vec![0.0f32; l * d * d];
+        let mut wk = vec![0.0f32; l * kv_dim * d];
+        let mut wv = vec![0.0f32; l * kv_dim * d];
+        let mut wo = vec![0.0f32; l * d * d];
+        // Layer 0 identity-like routing: lane 0 -> Q0, K0, V0 -> O4.
+        wq[0] = 1.0;
+        wk[0] = 1.0;
+        wv[0] = 1.0;
+        wo[4 * d] = 0.5;
+        let rms_ffn = vec![1.0f32; l * d];
+        let mut w1 = vec![0.0f32; l * h * d];
+        let mut w3 = vec![0.0f32; l * h * d];
+        let mut w2 = vec![0.0f32; l * d * h];
+        // Layer 0 FFN: lane 0 drives gate/up lane 0, down maps back into lane 0.
+        w1[0] = 0.5;
+        w3[0] = 0.5;
+        w2[0] = 0.5;
+        let rms_final = vec![1.0f32; d];
+        let rope_legacy = vec![0.0f32; ctx * (d / nh)];
+        // llama2.c tensor order puts w2 before w3.
+        for slice in [
+            &emb, &rms_att, &wq, &wk, &wv, &wo, &rms_ffn, &w1, &w2, &w3, &rms_final, &rope_legacy,
+        ] {
+            raw.extend(slice.iter().copied().flat_map(f32::to_le_bytes));
+        }
+        let mut float = FloatTransformer::decode_trainer_candidate(&raw).unwrap();
+        let mut net = Candidate::build(&float, standard(Rounding::Single)).unwrap();
+        // KV payload per position: 2 layers * (2 * 4 lanes + 4 scale bytes) = 24 bytes.
+        assert_eq!(net.kv_bytes(), 24);
+        assert!(net.fits_acc24());
+
+        // Position 0 (token 1): emb[1] = [1, 0..0], rmsnorm(dim=8) gives lane 0 = sqrt(8) ~= 2.828.
+        // Attention routes V0 through wo[4,0]=0.5 -> residual becomes [1.0, 0, 0, 0, 1.414, 0, 0, 0].
+        // FFN RMSNorm gives lane 0 = 1.633; gate=up=0.8165 -> SiLU(0.8165)*0.8165*0.5 ~= 0.231 ->
+        // residual becomes [1.231, 0, 0, 0, 1.414, 0, 0, 0]. Final RMSNorm scales by ~1.508 ->
+        // logits[1] ~= 1.86 (Q9 ~958) and logits[2] ~= 2.13 (Q9 ~1087), so logits[2] > logits[1] > 0.
+        let f0 = float.forward(1, 0);
+        let q0 = net.forward(1).unwrap();
+        assert_eq!(q0.len(), 512);
+        assert!(q0[2] > q0[1] && q0[1] > 0 && q0[0] == 0, "pos 0 logits: {:?}", &q0[..4]);
+        assert_eq!((q0[1], q0[2]), (958, 1087));
+        for tid in [0usize, 1, 2, 3] {
+            let diff = (f64::from(f0[tid]) - f64::from(q0[tid]) / 512.0).abs();
+            assert!(diff < 0.05, "pos 0 token {tid} float {} vs int {}", f0[tid], f64::from(q0[tid]) / 512.0);
+        }
+        // Position 1 (token 2): residual starts at lane 4 (1.0), attention attends to pos 0 V0,
+        // adding into lane 4, so token 2 becomes the unambiguous winner.
+        let f1 = float.forward(2, 1);
+        let q1 = net.forward(2).unwrap();
+        assert!(q1[2] > q1[1] && q1[2] > 0, "pos 1 logits: {:?}", &q1[..4]);
+        for tid in [0usize, 1, 2, 3] {
+            let diff = (f64::from(f1[tid]) - f64::from(q1[tid]) / 512.0).abs();
+            assert!(diff < 0.05, "pos 1 token {tid} float {} vs int {}", f1[tid], f64::from(q1[tid]) / 512.0);
+        }
+        assert_eq!(net.acc24_overflows(), 0);
+        assert_eq!(net.clamps(), [0, 0, 0]);
+    }
+
+    #[test]
+    fn acc24_bound_flags_wide_layers_above_signed_24bit_limit() {
+        // Width 688 with dense unit entries gives 127 * (688 * 127) = 11,096,752 > 8,388,607.
+        let (d, h, l, nh, nkv, ctx) = (4usize, 688, 1, 2, 1, 2);
+        let kv_dim = d / nh * nkv;
+        let mut raw: Vec<u8> = [d as i32, h as i32, l as i32, nh as i32, nkv as i32, 512, ctx as i32]
+            .into_iter()
+            .flat_map(i32::to_le_bytes)
+            .collect();
+        let emb = vec![0.0f32; 512 * d];
+        let rms_att = vec![1.0f32; l * d];
+        let wq = vec![0.0f32; l * d * d];
+        let wk = vec![0.0f32; l * kv_dim * d];
+        let wv = vec![0.0f32; l * kv_dim * d];
+        let wo = vec![0.0f32; l * d * d];
+        let rms_ffn = vec![1.0f32; l * d];
+        let w1 = vec![0.0f32; l * h * d];
+        let w3 = vec![0.0f32; l * h * d];
+        // Every lane of row 0 of w2 is 1.0 -> quantized to 127 across all 688 columns.
+        let mut w2 = vec![0.0f32; l * d * h];
+        w2[..h].fill(1.0);
+        let rms_final = vec![1.0f32; d];
+        let rope_legacy = vec![0.0f32; ctx * (d / nh)];
+        // llama2.c tensor order puts w2 before w3.
+        for slice in [
+            &emb, &rms_att, &wq, &wk, &wv, &wo, &rms_ffn, &w1, &w2, &w3, &rms_final, &rope_legacy,
+        ] {
+            raw.extend(slice.iter().copied().flat_map(f32::to_le_bytes));
+        }
+        let float = FloatTransformer::decode_trainer_candidate(&raw).unwrap();
+        let net = Candidate::build(&float, standard(Rounding::Single)).unwrap();
+        assert_eq!(net.max_row_bound(), 688 * 127 * 127);
+        assert!(net.max_row_bound() > NATIVE_ACC24_LIMIT);
+        assert!(!net.fits_acc24());
     }
 }

@@ -1330,7 +1330,51 @@ impl IntTransformer {
         crc
     }
 
+    /// Single-rounding block-float activation quantizer (#94):
+    /// exact `round(x / t)` with ties away from zero at the stored block scale
+    /// `t = m_x * 2^-(q_bits + 7 - sh)`.
+    ///
+    /// Let `n = |v| << (8 - sh)` (fits in unsigned 16 bits `0..=65535` for every
+    /// `|v| <= max_abs <= 32768`) and `m = scale_m128[norm - 128]` (`129..=255`).
+    /// Then `floor((n + m) / (2 * m)) == ((n / m) + 1) >> 1` identically, which
+    /// maps directly to the SNES 5A22 16/8 hardware divider at `$4204-$4206`.
     pub fn quantize_vec_i16(&self, vec: &[i16], q_bits: i32) -> (Vec<i8>, u8, u8) {
+        let mut max_abs = 0_u32;
+        for &v in vec {
+            max_abs = max_abs.max(u32::from(v.unsigned_abs()));
+        }
+        if max_abs == 0 {
+            return (vec![0; vec.len()], 0, 0);
+        }
+        let mut sh = 0_i32;
+        let mut nm = max_abs;
+        while nm >= 256 {
+            nm >>= 1;
+            sh += 1;
+        }
+        while nm < 128 {
+            nm <<= 1;
+            sh -= 1;
+        }
+        let idx = (nm - 128) as usize;
+        let m_x = self.scale_m128[idx];
+        let e_x = (q_bits + 7 - sh) as u8;
+        let shift_left = (8 - sh) as u32;
+        let m = u32::from(m_x);
+        let mut out = Vec::with_capacity(vec.len());
+        for &v in vec {
+            let n = u32::from(v.unsigned_abs()) << shift_left;
+            let q = n / m;
+            let mag = ((q + 1) >> 1).min(127) as i32;
+            let qv = if v < 0 { -mag } else { mag } as i8;
+            out.push(qv);
+        }
+        (out, m_x, e_x)
+    }
+
+    /// Legacy double-rounding activation quantizer (kept only for `eval-ablation`
+    /// and historical before/after comparisons under #94/#96).
+    pub fn quantize_vec_i16_legacy(&self, vec: &[i16], q_bits: i32) -> (Vec<i8>, u8, u8) {
         let mut max_abs = 0_i32;
         for &v in vec {
             max_abs = max_abs.max((v as i32).abs());
@@ -2127,9 +2171,12 @@ fn copy_64(src: &[i16], at: &mut usize) -> Result<[i16; DIM], String> {
 }
 
 pub struct T3Report {
+    pub prompts: usize,
     pub positions: usize,
     pub top1_matches: usize,
+    pub top1_ci: Option<crate::stats::Interval>,
     pub kl_mean: f64,
+    pub kl_mean_ci: Option<crate::stats::Interval>,
     pub kl_max: f64,
     pub max_logit_diff: f64,
     /// Residual-stream clamps summed over every prompt and both passes.
@@ -2162,15 +2209,17 @@ pub fn run_t3_fidelity_suite(
     let mut total_pos = 0_usize;
     let mut top1_matches = 0_usize;
     let mut kl_vals = Vec::new();
+    let mut prompt_kls = Vec::with_capacity(RECEIPT_PROMPTS.len());
     let mut max_logit_diff = 0.0_f64;
     let (mut residual_sat, mut other_sat, mut norm_sat) = (0_usize, 0_usize, 0_usize);
     i_model.reset_cache();
-    for &(_name, text) in &RECEIPT_PROMPTS {
+    for &(name, text) in &RECEIPT_PROMPTS {
         f_model.reset_cache();
         take_saturation(&i_model, &mut residual_sat, &mut other_sat, &mut norm_sat);
         i_model.reset_cache();
         let prompt_ids = tok.encode(text, true, false);
         let mut tf_ids = prompt_ids.clone();
+        let mut prompt_kl_sum = 0.0_f64;
         for pos in 0..steps_per_prompt {
             let tid = tf_ids[pos];
             let f_logits = f_model.forward(tid, pos);
@@ -2208,11 +2257,19 @@ pub fn run_t3_fidelity_suite(
                 .zip(p_i.iter())
                 .map(|(&pf, &pi)| pf * ((pf + 1e-12) / (pi + 1e-12)).ln())
                 .sum();
-            kl_vals.push(kl.max(0.0));
+            let kl_pos = kl.max(0.0);
+            kl_vals.push(kl_pos);
+            prompt_kl_sum += kl_pos;
             if pos + 1 >= tf_ids.len() {
                 tf_ids.push(f_top1);
             }
         }
+        prompt_kls.push(crate::stats::RatioUnit {
+            split: "t3".into(),
+            family: name.into(),
+            numerator: prompt_kl_sum,
+            denominator: steps_per_prompt as f64,
+        });
         take_saturation(&i_model, &mut residual_sat, &mut other_sat, &mut norm_sat);
         i_model.reset_cache();
         let mut free_i = prompt_ids;
@@ -2232,10 +2289,19 @@ pub fn run_t3_fidelity_suite(
     let top1_pct = (top1_matches as f64) * 100.0 / (total_pos as f64);
     let kl_mean = kl_vals.iter().sum::<f64>() / (kl_vals.len() as f64);
     let kl_max = kl_vals.iter().copied().fold(0.0_f64, f64::max);
+    let top1_ci = crate::stats::wilson_95(top1_matches, total_pos);
+    let (prompts, kl_mean_ci) = crate::stats::bootstrap_ratio_95(
+        &prompt_kls,
+        crate::stats::BOOTSTRAP_SEED,
+        crate::stats::BOOTSTRAP_DRAWS,
+    )?;
     let report = T3Report {
+        prompts,
         positions: total_pos,
         top1_matches,
+        top1_ci,
         kl_mean,
+        kl_mean_ci,
         kl_max,
         max_logit_diff,
         residual_sat,
@@ -2458,6 +2524,57 @@ mod tests {
             max_abs_qk_q9: 0,
             logits_skipped: 0,
             fixup: RefCell::new(None),
+        }
+    }
+
+    #[test]
+    fn single_round_quantizer_matches_exact_rational_and_5a22_bounds() {
+        let model = IntTransformer::from_luts(&crate::convert::build_luts()).unwrap();
+        // Exhaustively verify all 128 scale_m128 entries and boundary peaks,
+        // including exact halfway ties (n = (2k+1)*m), max=-32768, max=32767, max=1.
+        for &m in &model.scale_m128 {
+            assert!((129..=255).contains(&m), "unexpected scale_m128 {m}");
+        }
+        for max_u in [1u16, 2, 127, 128, 129, 255, 256, 511, 2048, 16383, 16384, 32767, 32768] {
+            let peak_v = if max_u == 32768 { i16::MIN } else { max_u as i16 };
+            let sh = max_u.ilog2() as i32 - 7;
+            let shift_left = (8 - sh) as u32;
+            let norm = (u32::from(max_u) << shift_left) >> 8;
+            let m = u64::from(model.scale_m128[(norm - 128) as usize]);
+            // Test dense sweep including all signs, ties, and endpoints.
+            let mut vec = vec![peak_v];
+            let step = (max_u / 64).max(1);
+            let mut cur = 0u32;
+            while cur <= u32::from(max_u) {
+                if cur <= 32767 {
+                    vec.push(cur as i16);
+                    vec.push(-(cur as i16));
+                }
+                cur += u32::from(step);
+            }
+            // Add exact tie candidates near k + 0.5 for every odd multiple of m.
+            for k in 0..=127u64 {
+                let target_n = (2 * k + 1) * m;
+                let base_v = (target_n >> shift_left) as u32;
+                for dv in [0u32, 1] {
+                    let cand = base_v + dv;
+                    if cand <= u32::from(max_u) && cand <= 32767 {
+                        vec.push(cand as i16);
+                        vec.push(-(cand as i16));
+                    }
+                }
+            }
+            let (q, got_m, got_e) = model.quantize_vec_i16(&vec, Q_RES);
+            assert_eq!(u64::from(got_m), m);
+            assert_eq!(got_e, (Q_RES + 7 - sh) as u8);
+            for (&v, &got) in vec.iter().zip(&q) {
+                let n = u64::from(v.unsigned_abs()) << shift_left;
+                assert!(n <= 65_535, "5A22 WRDIV overflow for v={v} max={max_u}: n={n}");
+                // Exact rational round(|x/t|) ties away from zero: floor((n + m) / (2m)).
+                let exact_mag = ((n + m) / (2 * m)).min(127) as i8;
+                let exact = if v < 0 { -exact_mag } else { exact_mag };
+                assert_eq!(got, exact, "mismatch for v={v} max={max_u} m={m} n={n}");
+            }
         }
     }
 

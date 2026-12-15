@@ -29,19 +29,19 @@ RECIP_OFF = 13824
     rti
 .endproc
 
-; Enter with A 16-bit and X 8-bit. The word in A is stored and the cursor moves.
+; Enter with A 16-bit and X 8-bit. The word in A is stored and the 16-bit cursor moves.
 .proc store16
-    sep #$10
+    rep #$10
     .a16
-    .i8
+    .i16
     ldx a:$0018
     sta a:$0400, x
     inx
     inx
-    txa
-    sep #$20
+    stx a:$0018
+    sep #$30
     .a8
-    sta a:$0018
+    .i8
     rts
 .endproc
 
@@ -1724,7 +1724,7 @@ RECIP_OFF = 13824
     rts
 .endproc
 
-; quantize_vec_i16 of the y row at $B0, with Q_RES = 11.
+; quantize_vec_i16 of the y row at $B0, with Q_RES = 11 (single-rounding #94).
 ; Each q byte is stored zero-extended, then the mantissa, then the exponent.
 .proc quantize_y
     sep #$30
@@ -1743,41 +1743,65 @@ RECIP_OFF = 13824
     jsr load_recip_scale
     lda a:$001a
     sta a:$001d
+    ; shift_left = 8 - sh in 0..=15 stored in $24.
+    lda #8
+    sec
+    sbc a:$001d
+    sta a:$0024
     stz a:$0016
     ldy a:$001e
 @el:
     cpy #0
     beq @scale
     ldx a:$0016
+    stz a:$0025
     rep #$20
     .a16
     lda a:$00b0, x
-    sta a:$0024
+    bpl @pos
+    eor #$ffff
+    inc a
     sep #$20
     .a8
-    jsr sext_24
-    lda a:$001d
-    sta a:$001a
-    jsr rshift_round
+    inc a:$0025
     rep #$20
     .a16
-    lda a:$0024
-    sta a:$0020
-    lda a:$0052
-    and #$00ff
-    sta a:$0022
+@pos:
+    ldx a:$0024
+    beq @div_go
+@shl:
+    asl a
+    dex
+    bne @shl
+@div_go:
+    sta f:$004204
     sep #$20
     .a8
-    jsr mul_i16
-    lda #8
-    sta a:$001a
-    jsr rshift_round
-    jsr clamp_q7
-    sta a:$0020
-    stz a:$0021
+    lda a:$0054
+    sta f:$004206
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
     rep #$20
     .a16
-    lda a:$0020
+    lda f:$004214
+    inc a
+    lsr a
+    cmp #128
+    bcc @clamped
+    lda #127
+@clamped:
+    ldx a:$0025
+    beq @store
+    eor #$ffff
+    inc a
+@store:
     and #$00ff
     jsr store16
     sep #$20
@@ -1809,6 +1833,42 @@ RECIP_OFF = 13824
     jsr store16
     sep #$20
     .a8
+    rts
+.endproc
+
+; Direct single-rounding quantize_vec_i16 cases (#94): count, then n and n signed words.
+.proc run_quant
+    sep #$30
+    .a8
+    .i8
+    lda ($12)
+    sta a:$001c
+    jsr advance
+@case:
+    lda a:$001c
+    beq @done
+    lda ($12)
+    sta a:$001e
+    jsr advance
+    ldx #0
+    ldy a:$001e
+@load:
+    cpy #0
+    beq @go
+    jsr read_word_a
+    .a16
+    sta a:$00b0, x
+    sep #$20
+    .a8
+    inx
+    inx
+    dey
+    bra @load
+@go:
+    jsr quantize_y
+    dec a:$001c
+    bra @case
+@done:
     rts
 .endproc
 
@@ -2741,6 +2801,7 @@ RECIP_OFF = 13824
     plb
     stz a:$0010
     stz a:$0018
+    stz a:$0019
     rep #$20
     .a16
     lda #dir
@@ -2755,6 +2816,7 @@ RECIP_OFF = 13824
     jsr run_rope
     jsr run_rms
     jsr run_sample
+    jsr run_quant
     lda #$01
     sta a:$0010
 @forever:
@@ -2891,6 +2953,18 @@ dir:
     .byte 0
     .byte 0
     .word 1, 2, 3
+    ; Single-rounding quantize_vec_i16 boundary, tie, and i16::MIN vectors (#94).
+    .byte 5
+    .byte 4
+    .word 32767, $8001, 16384, $c000
+    .byte 4
+    .word $8000, 32767, 129, $ff7f
+    .byte 4
+    .word 1, $ffff, 0, 1
+    .byte 4
+    .word 511, 255, 191, $ff41
+    .byte 4
+    .word 1000, 333, $feb3, 667
 
 .include "math_luts.inc"
 

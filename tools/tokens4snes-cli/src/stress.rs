@@ -526,12 +526,12 @@ mod tests {
         assert_eq!(receipt.cold_forwards, 5);
         assert_eq!(receipt.resident_forwards, 1);
         assert_eq!(receipt.replay_forwards, 5);
-        assert_eq!(receipt.early_top1, 47);
-        assert_eq!(receipt.late_top1, 45);
+        assert_eq!(receipt.early_top1, 48);
+        assert_eq!(receipt.late_top1, 46);
         assert_eq!(receipt.residual_sat, 0);
-        assert_eq!(format!("{:.6}", receipt.early_kl), "0.002860");
-        assert_eq!(format!("{:.6}", receipt.late_kl), "0.005221");
-        assert_eq!(format!("{:.6}", receipt.max_kl), "0.060738");
+        assert_eq!(format!("{:.6}", receipt.early_kl), "0.003016");
+        assert_eq!(format!("{:.6}", receipt.late_kl), "0.004523");
+        assert_eq!(format!("{:.6}", receipt.max_kl), "0.050151");
         let text = format_receipt(&receipt);
         assert!(text.contains("not a warm hit"));
         assert!(text.contains("holds no KV"));

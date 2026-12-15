@@ -2446,7 +2446,7 @@ fn synthetic_terminal_rom(
     let mut vocab: Vec<_> = (0..512)
         .map(|i| format!("ring {i} bell ").into_bytes())
         .collect();
-    vocab[0] = b"ring the bell three times. then play a song! listen for the echo. ".to_vec();
+    vocab[0] = b"ring the bell three times. then play a song! listen for the echo across the quiet harbor bay. ".to_vec();
     for (id, text) in [(400, " "), (401, "A"), (402, "S"), (403, "  ")] {
         vocab[id] = text.as_bytes().to_vec();
     }

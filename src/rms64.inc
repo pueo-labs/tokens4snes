@@ -307,6 +307,13 @@ N_GAIN_OFFSET = $00c2
     sec
     sbc a:N_SHIFT
     sta a:PACK_E
+    ; Single-rounding activation quantization (#94):
+    ; n = |v| << (8 - sh) in 0..=65535, m = PACK_M in 129..=255.
+    ; Exact floor((n + m) / (2 * m)) == ((n / m) + 1) >> 1 via 5A22 $4204-$4206.
+    lda #8
+    sec
+    sbc a:N_SHIFT
+    sta a:N_SHIFT
     ldx #0
 @quant:
 .if .defined(TERMINAL_SETTINGS) .and .defined(DRY_HISTORY)
@@ -314,17 +321,48 @@ N_GAIN_OFFSET = $00c2
     rep #$20
     .a16
 .endif
+    stz a:N_GAIN
     lda a:N_TMP,x
-    jsr norm_shift
-    sta a:N_GAIN
-    lda a:N_R
-    and #255
-    sta a:RS_MUL
-    lda #8
-    sta a:RS_SHIFT
-    lda a:N_GAIN
-    jsr norm_product
-    jsr clamp_byte
+    bpl @pos
+    eor #$ffff
+    inc a
+    inc a:N_GAIN
+@pos:
+    ldy a:N_SHIFT
+    beq @div_go
+@shl:
+    asl a
+    dey
+    bne @shl
+@div_go:
+    sta f:$004204
+    sep #$20
+    .a8
+    lda a:PACK_M
+    sta f:$004206
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    nop
+    rep #$20
+    .a16
+    lda f:$004214
+    inc a
+    lsr a
+    cmp #128
+    bcc @clamped
+    lda #127
+@clamped:
+    ldy a:N_GAIN
+    beq @store
+    eor #$ffff
+    inc a
+@store:
     sta a:N_GAIN
     txa
     lsr a
