@@ -77,6 +77,9 @@ mod copy_desk;
 mod quill;
 mod overlap;
 mod harbor_almanac;
+mod context_policy;
+mod terminal512;
+mod midnight_desk;
 mod rune;
 mod reading_room;
 mod composer;
@@ -259,6 +262,9 @@ fn dispatch() -> Result<(), String> {
         "quill-check" => finish("quill-check", json, quill::check(&repo, &args)),
         "overlap-check" | "overlap-sim" | "memo" => finish(&args[0], json, overlap::check()),
         "almanac-check" => finish("almanac-check", json, harbor_almanac::check(&repo, &args)),
+        "context-policy-check" | "eval-ledger" => finish(&args[0], json, context_policy::check()),
+        "terminal512-check" => finish("terminal512-check", json, terminal512::check(&repo, &args)),
+        "desk-check" => finish("desk-check", json, midnight_desk::check(&repo, &args)),
         cmd @ ("ferry-post" | "ferry-check") => finish(cmd, json, projection::ferry_post::run(&repo, &args, cmd == "ferry-check")),
         "screens" => finish("screens",json,screens::run(&repo,&args)),
         "save" | "saves" => finish(&args[0], json, save::run(&args)),
@@ -414,6 +420,10 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     if target == "harbor-almanac" {
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/harbor-almanac.sfc"));
         return harbor_almanac::build_target(repo, args, &out);
+    }
+    if target == "midnight-desk" {
+        let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/midnight-desk.sfc"));
+        return midnight_desk::build_target(repo, &out);
     }
     if target == "intermission-club" { return club::run(repo, args, false); }
     if target == "good-measure" { return measure::run(repo, args, false); }

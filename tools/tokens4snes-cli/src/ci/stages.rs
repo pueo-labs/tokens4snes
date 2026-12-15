@@ -119,6 +119,13 @@ pub(super) fn run_host(repo: &Path, args: &[String]) -> Result<String, String> {
         start.elapsed().as_secs_f64()
     ));
 
+    let start = Instant::now();
+    run_cli(&exe, repo, None, &["context-policy-check".into()])?;
+    lines.push(format!(
+        "  [{:6.2}s] context-policy-check (256-pos ledger, RKV1 5-guard, 3-path parity, #24 dual-mode eval ledger)",
+        start.elapsed().as_secs_f64()
+    ));
+
     let header = format!(
         "ci host: {} checks passed in {:.2}s",
         lines.len(),
@@ -781,6 +788,22 @@ fn build_snes9x_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec
     ));
 
     tasks.push(cli_task(
+        "terminal512-check",
+        64,
+        exe,
+        repo,
+        vec!["terminal512-check".into(), "--core".into(), core_s.clone()],
+    ));
+
+    tasks.push(cli_task(
+        "desk-check",
+        64,
+        exe,
+        repo,
+        vec!["desk-check".into(), "--core".into(), core_s.clone()],
+    ));
+
+    tasks.push(cli_task(
         "picture-codebook-shape-palettes",
         50,
         exe,
@@ -1034,6 +1057,8 @@ fn build_mesen_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec<
         ("copydesk-check", 66, &["copydesk-check"]),
         ("quill-check", 64, &["quill-check"]),
         ("almanac-check", 66, &["almanac-check"]),
+        ("terminal512-check", 64, &["terminal512-check"]),
+        ("desk-check", 64, &["desk-check"]),
     ];
 
     for &(label, weight, base) in mesen_simple {
@@ -1416,10 +1441,10 @@ mod tests {
         let repo = Path::new(".");
         let core = Path::new("core.so");
         let snes9x = build_snes9x_tasks(exe, repo, core, "0123");
-        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 34 tail checks
-        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 34);
+        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 36 tail checks
+        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 36);
         let mesen = build_mesen_tasks(exe, repo, core, "0123");
-        // mesen-s-check + stage-trial + lifecycle + 64 simple + playtest + voice-compose + self-test + maker
-        assert_eq!(mesen.len(), 71);
+        // mesen-s-check + stage-trial + lifecycle + 66 simple + playtest + voice-compose + self-test + maker
+        assert_eq!(mesen.len(), 73);
     }
 }
