@@ -70,6 +70,13 @@ pub(super) fn run_host(repo: &Path, args: &[String]) -> Result<String, String> {
         start.elapsed().as_secs_f64()
     ));
 
+    let start = Instant::now();
+    let receipts = super::receipts::run(repo, &[])?;
+    lines.push(format!(
+        "  [{:6.2}s] {receipts}",
+        start.elapsed().as_secs_f64()
+    ));
+
     let header = format!(
         "ci host: {} checks passed in {:.2}s",
         lines.len(),

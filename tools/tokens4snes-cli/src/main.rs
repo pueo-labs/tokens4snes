@@ -640,6 +640,7 @@ VERBS:
   doctor    [--model <path>] [--tokenizer <path>] [--allow-custom-hashes] [--json]
             Check ca65 and ld65. With --model and --tokenizer, check the pinned SHA-256.
   ci        fetch [--cc65-dir <dir>] [--snes9x <path>] [--mesen-s <path>] [--jobs N]
+            receipts [--check-git-freshness]
             host [--with-cargo]
             snes9x --core <snes9x.so> [--jobs N] [--policy <decisions>]
             mesen-s --core <mesen-s.so> [--jobs N] [--policy <decisions>]

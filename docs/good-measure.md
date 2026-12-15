@@ -324,7 +324,7 @@ respectively. Both rooms use one DSP voice. The composition build takes
 ```
 
 The 32 KiB composition cartridge has SHA-256
-`7f0ab4a388564c5bced07aff39b5273f713d429f20531a969f03ca4fadf8290f`.
+`5a12fcd3b02c6b2652ec29f249e911f74a0addd79e10ddbc304bb9203959a098`.
 Snes9x 1.63 and Mesen-S replayed all twelve combinations of released tune,
 chooser and request. Before each edit they also checked the open notebook's
 chooser line and both footer rows. The notebook capture and linked WAVs come from Snes9x. Four diagnostic score substitutions also render each remaining
