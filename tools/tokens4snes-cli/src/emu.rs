@@ -2500,6 +2500,159 @@ pub(crate) fn drive_forks(
     outcome
 }
 
+/// Interactive screen-only libretro session with save-state branching (#70 Route Finder).
+/// Intentionally exposes ZERO WRAM/SRAM memory accessors so route exploration depends
+/// strictly on public framebuffer pixels and ordinary controller inputs.
+pub(crate) struct SearchCore {
+    _session: std::sync::MutexGuard<'static, ()>,
+    _temp: crate::scratch::Scratch,
+    loaded: Loaded,
+    state_size: usize,
+}
+
+impl SearchCore {
+    pub(crate) fn open(core_path: &Path, rom: &[u8]) -> Result<Self, String> {
+        let session = EMU_SESSION.lock().map_err(|_| "emulator session lock")?;
+        let temp = crate::scratch::Scratch::new("emu-search")?;
+        let scratch = temp.path();
+        let rom_path = scratch.join("rom.sfc");
+        fs::write(&rom_path, rom).map_err(|e| format!("write rom: {e}"))?;
+        let system = CString::new(scratch.to_str().ok_or("scratch path")?).map_err(|_| "dir")?;
+        let save = system.clone();
+        {
+            let mut host = HOST.lock().map_err(|_| "emu lock")?;
+            *host = Some(HostState {
+                cold_title: false,
+                system_dir: Box::leak(system.into_boxed_c_str()),
+                save_dir: Box::leak(save.into_boxed_c_str()),
+                pixels: Vec::new(),
+                width: 0,
+                height: 0,
+                format: 0,
+                log: Vec::new(),
+                buttons: 0,
+            });
+        }
+        let loaded = load_core(core_path)?;
+        unsafe {
+            (loaded.fns.set_environment)(Some(environment));
+            (loaded.fns.init)();
+            (loaded.fns.set_video)(Some(video));
+            (loaded.fns.set_audio)(Some(audio));
+            (loaded.fns.set_audio_batch)(Some(audio_batch));
+            (loaded.fns.set_input_poll)(Some(poll_input));
+            (loaded.fns.set_input_state)(Some(input_state));
+        }
+        let mut info = RetroSystemInfo {
+            library_name: ptr::null(),
+            library_version: ptr::null(),
+            valid_extensions: ptr::null(),
+            need_fullpath: false,
+            block_extract: false,
+        };
+        unsafe { (loaded.fns.get_system_info)(&mut info) };
+        let path = CString::new(rom_path.to_str().ok_or("rom path")?).map_err(|_| "rom path")?;
+        let game = RetroGameInfo {
+            path: path.as_ptr(),
+            data: if info.need_fullpath { ptr::null() } else { rom.as_ptr() },
+            size: if info.need_fullpath { 0 } else { rom.len() },
+            meta: ptr::null(),
+        };
+        if !unsafe { (loaded.fns.load_game)(&game) } {
+            unsafe { (loaded.fns.deinit)() };
+            loader::close(loaded.handle);
+            return Err(format!("core rejected the ROM ({})", tail_log()));
+        }
+        let snes9x = !info.library_name.is_null()
+            && unsafe { CStr::from_ptr(info.library_name) }
+                .to_bytes()
+                .eq_ignore_ascii_case(b"snes9x");
+        unsafe { (loaded.fns.set_port)(0, DEVICE_JOYPAD) };
+        match power_on() {
+            PowerOn::Zero => {}
+            mode if snes9x => {
+                if let Err(e) = fill_power_on(&loaded, mode) {
+                    unsafe {
+                        (loaded.fns.unload)();
+                        (loaded.fns.deinit)();
+                    }
+                    loader::close(loaded.handle);
+                    return Err(e);
+                }
+            }
+            _ => {}
+        }
+        let state_size = unsafe { (loaded.fns.serialize_size)() };
+        if state_size == 0 {
+            unsafe {
+                (loaded.fns.unload)();
+                (loaded.fns.deinit)();
+            }
+            loader::close(loaded.handle);
+            return Err("core does not expose save-state serialization".into());
+        }
+        Ok(Self {
+            _session: session,
+            _temp: temp,
+            loaded,
+            state_size,
+        })
+    }
+
+    pub(crate) fn step(&mut self, buttons: u16) -> Result<(), String> {
+        if let Some(host) = HOST.lock().map_err(|_| "emu lock")?.as_mut() {
+            host.buttons = buttons;
+        }
+        unsafe { (self.loaded.fns.run)() };
+        Ok(())
+    }
+
+    pub(crate) fn frame(&self) -> Result<EmuFrame, String> {
+        let guard = HOST.lock().map_err(|_| "emu lock")?;
+        let host = guard.as_ref().ok_or("missing emulator host state")?;
+        if host.width == 0 || host.pixels.is_empty() {
+            return Err("core has not rendered a video frame yet".into());
+        }
+        Ok(EmuFrame {
+            width: host.width,
+            height: host.height,
+            rgb: decode_pixels(host.format, host.width, host.height, &host.pixels),
+        })
+    }
+
+    pub(crate) fn save_state(&self) -> Result<Vec<u8>, String> {
+        let mut buf = vec![0u8; self.state_size];
+        if !unsafe { (self.loaded.fns.serialize)(buf.as_mut_ptr().cast(), self.state_size) } {
+            return Err("core refused save-state snapshot".into());
+        }
+        Ok(buf)
+    }
+
+    pub(crate) fn load_state(&mut self, state: &[u8]) -> Result<(), String> {
+        if state.len() != self.state_size {
+            return Err(format!(
+                "save-state size mismatch: got {}, expected {}",
+                state.len(),
+                self.state_size
+            ));
+        }
+        if !unsafe { (self.loaded.fns.unserialize)(state.as_ptr().cast(), self.state_size) } {
+            return Err("core rejected save-state restore".into());
+        }
+        Ok(())
+    }
+}
+
+impl Drop for SearchCore {
+    fn drop(&mut self) {
+        unsafe {
+            (self.loaded.fns.unload)();
+            (self.loaded.fns.deinit)();
+        }
+        loader::close(self.loaded.handle);
+    }
+}
+
 unsafe fn execute_forks(
     loaded: &Loaded,
     rom_path: &Path,
