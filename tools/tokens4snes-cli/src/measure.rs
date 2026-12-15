@@ -9,13 +9,13 @@ use std::path::Path;
 #[path = "measure_art.rs"]
 mod art;
 #[path = "measure_band.rs"]
-mod band;
+pub(crate) mod band;
 #[path = "measure_bench.rs"]
 mod bench;
 #[path = "measure_cadence.rs"]
 mod cadence;
 #[path = "measure_song.rs"]
-mod song;
+pub(crate) mod song;
 #[path = "measure_words.rs"]
 mod words;
 

@@ -710,6 +710,7 @@ pub(crate) fn export(bytes: &[u8], dir: &Path) -> Result<String, String> {
             ItemType::SongRecipe => {
                 let song = SongRecipe::decode(&slot.payload)?;
                 write(&format!("{stem}.mid"), &song.to_midi())?;
+                write(&format!("{stem}.wav"), &crate::sdsp::render_song_recipe_wav(&song)?)?;
                 let _ = writeln!(summary, "title: {}", song.title);
                 let _ = writeln!(
                     summary,
@@ -721,7 +722,7 @@ pub(crate) fn export(bytes: &[u8], dir: &Path) -> Result<String, String> {
                 );
                 let _ = writeln!(
                     manifest,
-                    "  {stem}: song-recipe model_v{} title={:?} ({} notes) -> {stem}.mid, {stem}.srm",
+                    "  {stem}: song-recipe model_v{} title={:?} ({} notes) -> {stem}.mid, {stem}.wav, {stem}.srm",
                     slot.model_version,
                     song.title,
                     song.notes.len()
@@ -1108,6 +1109,10 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let midi_bytes = fs::read(exp_dir.join("slot-02.mid")).map_err(|e| e.to_string())?;
     if !midi_bytes.starts_with(b"MThd") || !midi_bytes.windows(4).any(|w| w == b"MTrk") {
         return Err("exported slot-02.mid is not a valid SMF file".into());
+    }
+    let wav_bytes = fs::read(exp_dir.join("slot-02.wav")).map_err(|e| e.to_string())?;
+    if wav_bytes.len() < 4096 || &wav_bytes[0..4] != b"RIFF" || &wav_bytes[8..12] != b"WAVE" {
+        return Err("exported slot-02.wav is not a valid emulator-free S-DSP WAV file".into());
     }
     let txt3 = fs::read_to_string(exp_dir.join("slot-03.txt")).map_err(|e| e.to_string())?;
     let txt4 = fs::read_to_string(exp_dir.join("slot-04.txt")).map_err(|e| e.to_string())?;

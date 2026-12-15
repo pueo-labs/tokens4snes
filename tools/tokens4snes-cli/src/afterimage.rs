@@ -119,7 +119,7 @@ fn kit() -> Result<Vec<u8>, String> {
     bank.resize(6000, 0);
     Ok(bank)
 }
-fn image(repo: &Path) -> Result<Vec<u8>, String> {
+pub(crate) fn bank() -> Result<Vec<u8>, String> {
     let mut bank = kit()?;
     for (at, src) in [
         (
@@ -178,6 +178,15 @@ fn image(repo: &Path) -> Result<Vec<u8>, String> {
             bank[0x400 + 256 * page + step] = value;
         }
     }
+    Ok(bank)
+}
+
+pub(crate) fn image_bytes(repo: &Path) -> Result<Vec<u8>, String> {
+    image(repo)
+}
+
+fn image(repo: &Path) -> Result<Vec<u8>, String> {
+    let bank = bank()?;
     let (art, n) = art::build();
     let defines = [
         format!("APU_IMAGE_BYTES={}", bank.len()),
