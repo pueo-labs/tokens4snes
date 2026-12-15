@@ -92,18 +92,26 @@ pub(super) fn append(
     Ok(rows)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SamplerKind {
+    Legacy,
+    Feistel,
+}
+
 struct Stream {
     start: u32,
     end: u32,
     rows: usize,
     per_epoch: usize,
     seed: u64,
+    kind: SamplerKind,
     epoch: Option<usize>,
     order: Vec<u32>,
+    batch: Vec<u32>,
 }
 
 impl Stream {
-    fn new(start: usize, end: usize, rows: usize, seed: u64) -> Result<Self, String> {
+    fn new(start: usize, end: usize, rows: usize, seed: u64, kind: SamplerKind) -> Result<Self, String> {
         if rows == 0 || start >= end || end - start < rows || end > u32::MAX as usize {
             return Err("batch larger than the training windows in a source".into());
         }
@@ -113,34 +121,69 @@ impl Stream {
             rows,
             per_epoch: (end - start) / rows,
             seed,
+            kind,
             epoch: None,
             order: Vec::new(),
+            batch: Vec::with_capacity(rows),
         })
     }
 
     fn at(&mut self, step: usize) -> &[u32] {
         let epoch = step / self.per_epoch;
-        if self.epoch != Some(epoch) {
-            self.order.clear();
-            self.order.extend(self.start..self.end);
-            let mut rng = Rng(self.seed.wrapping_mul(0x9e37_79b9) ^ (epoch as u64 + 1));
-            for i in (1..self.order.len()).rev() {
-                self.order.swap(i, rng.below(i + 1));
-            }
-            self.epoch = Some(epoch);
-        }
         let at = step % self.per_epoch * self.rows;
-        &self.order[at..at + self.rows]
+        match self.kind {
+            SamplerKind::Legacy => {
+                if self.epoch != Some(epoch) {
+                    self.order.clear();
+                    self.order.extend(self.start..self.end);
+                    let mut rng = Rng(self.seed.wrapping_mul(0x9e37_79b9) ^ (epoch as u64 + 1));
+                    for i in (1..self.order.len()).rev() {
+                        self.order.swap(i, rng.below(i + 1));
+                    }
+                    self.epoch = Some(epoch);
+                }
+                &self.order[at..at + self.rows]
+            }
+            SamplerKind::Feistel => {
+                let len = (self.end - self.start) as usize;
+                let perm = crate::corpus_mmap::FeistelPermutation::new(len, self.seed, epoch);
+                self.batch.clear();
+                for offset in at..at + self.rows {
+                    self.batch.push(self.start + perm.permute(offset) as u32);
+                }
+                &self.batch
+            }
+        }
     }
 }
 
-pub(super) struct Sampler {
+pub(crate) struct Sampler {
     primary: Stream,
     replay: Option<Stream>,
     mixed: Vec<u32>,
 }
 
 impl Sampler {
+    pub(crate) fn new_with_kind(
+        primary: usize,
+        total: usize,
+        batch: usize,
+        rows: usize,
+        seed: u64,
+        kind: SamplerKind,
+    ) -> Result<Self, String> {
+        let n = batch.checked_sub(rows).ok_or("replay rows exceed batch")?;
+        let replay = (rows > 0)
+            .then(|| Stream::new(primary, total, rows, seed ^ (1 << 63), kind))
+            .transpose()?;
+        Ok(Self {
+            primary: Stream::new(0, primary, n, seed, kind)?,
+            replay,
+            mixed: Vec::new(),
+        })
+    }
+
+    #[cfg(test)]
     pub(super) fn new(
         primary: usize,
         total: usize,
@@ -148,18 +191,10 @@ impl Sampler {
         rows: usize,
         seed: u64,
     ) -> Result<Self, String> {
-        let n = batch.checked_sub(rows).ok_or("replay rows exceed batch")?;
-        let replay = (rows > 0)
-            .then(|| Stream::new(primary, total, rows, seed ^ (1 << 63)))
-            .transpose()?;
-        Ok(Self {
-            primary: Stream::new(0, primary, n, seed)?,
-            replay,
-            mixed: Vec::new(),
-        })
+        Self::new_with_kind(primary, total, batch, rows, seed, SamplerKind::Legacy)
     }
 
-    pub(super) fn indices(&mut self, step: usize) -> &[u32] {
+    pub(crate) fn indices(&mut self, step: usize) -> &[u32] {
         let primary = self.primary.at(step);
         let Some(other) = &mut self.replay else {
             return primary;

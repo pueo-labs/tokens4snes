@@ -131,6 +131,19 @@ impl Split {
         Ok(format!("{}\t{}\t{}", sha256_hex(&raw), sha256_hex(&index), self.tokens.len()))
     }
 
+    fn write_mask(&self, dir: &std::path::Path, name: &str, vocab: &[Vec<u8>]) -> Result<String, String> {
+        let mut flags = vec![false; self.tokens.len()];
+        for d in 0..self.starts.len() {
+            let at = self.starts[d] as usize;
+            let doc = self.doc(d);
+            flags[at..at + doc.len()].copy_from_slice(&crate::assist::reply_mask(doc, vocab));
+        }
+        let bitset = crate::corpus_mmap::ReplyBitset::from_bools(&flags);
+        let bytes = bitset.as_bytes();
+        crate::write_new(&dir.join(format!("{name}.mask")).to_string_lossy(), bytes)?;
+        Ok(sha256_hex(bytes))
+    }
+
     pub fn read(dir: &std::path::Path, name: &str) -> Result<Self, String> {
         let path = dir.join("manifest.tsv");
         match std::fs::read(&path) {
@@ -284,12 +297,15 @@ pub fn build(args: &[String]) -> Result<String, String> {
         files.len()
     );
     writeln!(manifest, "\nsplit\ttok_sha256\tidx_sha256\ttokens\tdocs").unwrap();
+    let mut mask_lines = String::new();
     for (name, split) in [("train", &train), ("dev", &dev), ("test", &test)] {
         let line = split.write(&out, name)?;
+        let mask_sha = split.write_mask(&out, name, &tok.vocab)?;
         writeln!(manifest, "{name}\t{line}\t{}", split.starts.len()).unwrap();
+        writeln!(mask_lines, "mask_sha256.{name}\t{mask_sha}").unwrap();
         writeln!(report, "{name}: {} docs, {} tokens", split.starts.len(), split.tokens.len()).unwrap();
     }
-    writeln!(manifest, "\ntokenizer\t{EXPECTED_SHA256}\nformats\t{}\nsplit_rule\tsha256(text)[0..2] mod 100: 0 dev, 1 test, else train", formats.join(",")).unwrap();
+    writeln!(manifest, "\ntokenizer\t{EXPECTED_SHA256}\nformats\t{}\nsplit_rule\tsha256(text)[0..2] mod 100: 0 dev, 1 test, else train\n{}", formats.join(","), mask_lines.trim_end()).unwrap();
     manifest.push_str(&provenance);
     crate::write_new(&out.join("manifest.tsv").to_string_lossy(), manifest.as_bytes())?;
     Ok(report)
@@ -385,9 +401,12 @@ fn build_text(
         exclude.len()
     );
     writeln!(manifest, "\nsplit\ttok_sha256\tidx_sha256\ttokens\tdocs").unwrap();
+    let mut mask_lines = String::new();
     for (name, split) in [("train", &train), ("dev", &dev), ("test", &test)] {
         let line = split.write(out, name)?;
+        let mask_sha = split.write_mask(out, name, &tok.vocab)?;
         writeln!(manifest, "{name}\t{line}\t{}", split.starts.len()).unwrap();
+        writeln!(mask_lines, "mask_sha256.{name}\t{mask_sha}").unwrap();
         writeln!(report, "{name}: {} docs, {} tokens", split.starts.len(), split.tokens.len()).unwrap();
     }
     let has_family = stories.iter().any(|story| {
@@ -398,7 +417,7 @@ fn build_text(
     } else {
         "text"
     };
-    writeln!(manifest, "\ntokenizer\t{EXPECTED_SHA256}\nsplit_rule\tsha256({split_key})[0..2] mod 100: 0 dev, 1 test, else train").unwrap();
+    writeln!(manifest, "\ntokenizer\t{EXPECTED_SHA256}\nsplit_rule\tsha256({split_key})[0..2] mod 100: 0 dev, 1 test, else train\n{}", mask_lines.trim_end()).unwrap();
     manifest.push_str(provenance);
     crate::write_new(&out.join("manifest.tsv").to_string_lossy(), manifest.as_bytes())?;
     Ok(report)

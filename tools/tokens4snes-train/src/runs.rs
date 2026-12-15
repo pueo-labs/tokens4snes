@@ -195,6 +195,26 @@ impl<'a> Config<'a> {
                     && (1..batch).contains(&field::<usize>(rows, "replay_rows")?) => {}
             _ => return Err("invalid or incomplete replay identity".into()),
         }
+        if let Some(sampler) = fields.get("sampler")
+            && !matches!(*sampler, "legacy" | "feistel")
+        {
+            return Err("invalid sampler".into());
+        }
+        if let Some(schedule) = fields.get("schedule") {
+            if *schedule != "wsd" {
+                return Err("invalid schedule".into());
+            }
+            let frac = metric(get("decay_frac")?, "decay_frac")?;
+            let b2 = metric(get("decay_beta2")?, "decay_beta2")?;
+            if !(0.0..=1.0).contains(&frac) || !(0.0..1.0).contains(&b2) {
+                return Err("invalid WSD decay parameters".into());
+            }
+        }
+        if let Some(decay_from) = fields.get("decay_from")
+            && !is_sha(decay_from)
+        {
+            return Err("invalid decay_from state digest".into());
+        }
         Ok(Self {
             line,
             fields,

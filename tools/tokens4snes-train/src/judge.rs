@@ -514,6 +514,7 @@ pub fn report(args: &[String]) -> Result<String, String> {
         "unparsed",
         AXES.map(|a| format!("{a:>11}")).join("")
     );
+    let mut loaded_runs: Vec<(String, BTreeMap<u64, ScoreRow>)> = Vec::new();
     for run in runs {
         let path = Path::new(run).join("judge.tsv");
         if !path.exists() {
@@ -565,6 +566,64 @@ pub fn report(args: &[String]) -> Result<String, String> {
                 stats.attempted, stats.valid, stats.unparsed
             )
             .unwrap();
+        }
+        loaded_runs.push((name, rows));
+    }
+
+    // Paired comparison + power analysis whenever 2+ runs are reported together (#137).
+    if loaded_runs.len() >= 2 {
+        let (ref base_name, ref base_rows) = loaded_runs[0];
+        writeln!(out, "\nPaired comparison vs {base_name} (alpha=0.05, power=0.80, target_delta=0.25 pts):").unwrap();
+        for (other_name, other_rows) in &loaded_runs[1..] {
+            let mut per_axis: [Vec<f64>; 4] = Default::default();
+            let mut mean_diffs = Vec::new();
+            let (mut wins, mut ties, mut losses) = (0usize, 0usize, 0usize);
+            for (idx, b_row) in base_rows {
+                let Some(o_row) = other_rows.get(idx) else { continue };
+                let (Some(bs), Some(os)) = (b_row.scores, o_row.scores) else { continue };
+                let mut sum_diff = 0.0;
+                for a in 0..4 {
+                    let d = f64::from(os[a]) - f64::from(bs[a]);
+                    per_axis[a].push(d);
+                    sum_diff += d;
+                }
+                let md = sum_diff / 4.0;
+                mean_diffs.push(md);
+                if md > 1e-9 {
+                    wins += 1;
+                } else if md < -1e-9 {
+                    losses += 1;
+                } else {
+                    ties += 1;
+                }
+            }
+            if mean_diffs.is_empty() {
+                writeln!(out, "  {other_name} vs {base_name}: 0 shared valid pairs").unwrap();
+                continue;
+            }
+            let n = mean_diffs.len();
+            let (mean_d, lo, hi) = crate::judge_eval::paired_bootstrap_ci(&mean_diffs, 2000, 1);
+            let var = if n > 1 {
+                mean_diffs.iter().map(|&d| (d - mean_d).powi(2)).sum::<f64>() / (n - 1) as f64
+            } else {
+                0.0
+            };
+            let sd = var.sqrt();
+            let req_n = crate::judge_eval::required_paired_n(sd, 0.25, 0.05, 0.80);
+            writeln!(
+                out,
+                "  {other_name} vs {base_name}: shared_pairs={n} mean_diff={mean_d:+.3} (95% bootstrap CI [{lo:+.3}, {hi:+.3}]) W/T/L={wins}/{ties}/{losses} paired_sd={sd:.3} required_n={req_n} ({})",
+                if n >= req_n { "POWERED" } else { "UNDERPOWERED" }
+            )
+            .unwrap();
+            for (a, axis_name) in AXES.iter().enumerate() {
+                let (am, alo, ahi) = crate::judge_eval::paired_bootstrap_ci(&per_axis[a], 2000, 11 + a as u64);
+                writeln!(
+                    out,
+                    "    {axis_name:<12} diff={am:+.3} (95% CI [{alo:+.3}, {ahi:+.3}])"
+                )
+                .unwrap();
+            }
         }
     }
     Ok(out)
@@ -838,5 +897,35 @@ mod tests {
         assert!(all_line.contains("        3      1        2"), "{all_line}");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn report_computes_paired_stats_and_power_across_two_runs() {
+        let dir_a = temp_run("pair-a");
+        let dir_b = temp_run("pair-b");
+        let sha = "b".repeat(64);
+        let mut a = String::new();
+        let mut b = String::new();
+        for idx in 0..10u64 {
+            writeln!(a, "{idx}\tstory\t{sha}\t3\t3\t3\t3\tBaseline.").unwrap();
+            writeln!(b, "{idx}\tstory\t{sha}\t4\t4\t4\t4\tStronger.").unwrap();
+        }
+        std::fs::write(dir_a.join("judge.tsv"), a).unwrap();
+        std::fs::write(dir_b.join("judge.tsv"), b).unwrap();
+
+        let rep = report(&[
+            "--runs".into(),
+            dir_a.to_string_lossy().into_owned(),
+            dir_b.to_string_lossy().into_owned(),
+        ])
+        .unwrap();
+        assert!(rep.contains("Paired comparison vs"), "{rep}");
+        assert!(rep.contains("shared_pairs=10"), "{rep}");
+        assert!(rep.contains("mean_diff=+1.000"), "{rep}");
+        assert!(rep.contains("W/T/L=10/0/0"), "{rep}");
+        assert!(rep.contains("required_n="), "{rep}");
+
+        let _ = std::fs::remove_dir_all(&dir_a);
+        let _ = std::fs::remove_dir_all(&dir_b);
     }
 }
