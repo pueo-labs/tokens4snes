@@ -194,11 +194,8 @@ pub fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         }
         if timed || args.iter().any(|arg| arg == "--emu") {
             let mut matches = 0;
-            for &(name, path) in emu::CORES {
-                if !Path::new(path).is_file() {
-                    continue;
-                }
-                let run = emu::run_core(Path::new(path), &rom, 0x10, 1, 600, name == "snes9x")?;
+            for (name, path) in emu::installed_cores() {
+                let run = emu::run_core(&path, &rom, 0x10, 1, 600, name == "snes9x")?;
                 if run.wram.is_empty() {
                     continue;
                 }
@@ -2149,9 +2146,9 @@ fn checked_sequence(
     let mut lines = Vec::new();
     let mut snapshots = Vec::new();
     if probe.is_some() {
-        for &(name, path) in emu::CORES {
+        for (name, path) in emu::installed_cores() {
             if matches!(name, "snes9x" | "mesen-s") {
-                let core = emu::CoreSnapshot::new(Path::new(path))?;
+                let core = emu::CoreSnapshot::new(&path)?;
                 lines.push(format!("Core {name} SHA-256 {}", core.sha256));
                 snapshots.push((name, core));
             }
@@ -2222,11 +2219,11 @@ fn checked_sequence(
         ));
         if live || scene.is_some() || args.iter().any(|a| a == "--emu") {
             let mut cores = 0;
-            for &(name, path) in emu::CORES {
+            for (name, path) in emu::installed_cores() {
                 let path = if probe.is_some() {
                     let Some((_, core)) = snapshots.iter().find(|(n, _)| *n == name) else { continue };
                     core.path.as_path()
-                } else { Path::new(path) };
+                } else { path.as_path() };
                 if !path.is_file() || (live && name == "bsnes") {
                     continue;
                 }
@@ -2738,11 +2735,8 @@ pub fn first_token(repo: &Path, args: &[String]) -> Result<String, String> {
         ));
         if args.iter().any(|arg| arg == "--emu") {
             let mut matches = 0;
-            for &(name, path) in emu::CORES {
-                if !Path::new(path).is_file() {
-                    continue;
-                }
-                let run = emu::run_core(Path::new(path), &rom, 0x10, 1, 1500, name == "snes9x")?;
+            for (name, path) in emu::installed_cores() {
+                let run = emu::run_core(&path, &rom, 0x10, 1, 1500, name == "snes9x")?;
                 if run.wram.is_empty() {
                     continue;
                 }

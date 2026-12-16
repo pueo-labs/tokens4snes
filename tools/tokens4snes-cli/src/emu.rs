@@ -105,11 +105,9 @@ const ENV_SET_CORE_OPTIONS_INTL: u32 = 54;
 const ENV_SET_CORE_OPTIONS_V2: u32 = 67;
 const ENV_SET_CORE_OPTIONS_V2_INTL: u32 = 68;
 
-pub(crate) const CORES: &[(&str, &str)] = &[
-    ("mesen-s", "/usr/lib/libretro/mesen-s_libretro.so"),
-    ("bsnes", "/usr/lib/libretro/bsnes_libretro.so"),
-    ("snes9x", "/usr/lib/libretro/snes9x_libretro.so"),
-];
+pub(crate) fn installed_cores() -> Vec<(&'static str, std::path::PathBuf)> {
+    crate::hostpath::installed_libretro_cores()
+}
 
 /// Offsets of the ten 4-byte result records inside the $0400 table.
 /// The window runs through the last 8-byte slot. The bench does not write
@@ -609,7 +607,7 @@ pub(crate) fn inspected_turn(
     // B after a finished turn is not an interruption.
     terminal_text_row(frame, 4, "")?;
     if let Some(dir) = std::env::var_os("TOKENS4SNES_SHOT_DIR")
-        && core.file_name() == Some(std::ffi::OsStr::new("mesen-s_libretro.so"))
+        && core.file_stem() == Some(std::ffi::OsStr::new("mesen-s_libretro"))
     {
         let digest = crate::sfc::sha256_hex(rom);
         let name = format!("terminal-inspector-{}-{draft}.png", &digest[..12]);
@@ -1245,7 +1243,7 @@ fn window_diff(host: &[u8], core: &[u8], base: usize) -> String {
 
 fn cross_kernels(
     repo: &Path,
-    present: &[(&str, &str)],
+    present: &[(&str, PathBuf)],
     required: usize,
 ) -> Result<Vec<String>, String> {
     let mut lines = Vec::new();
@@ -1385,7 +1383,7 @@ fn platform_check(repo: &Path, snapshot: &CoreSnapshot, name: &'static str) -> R
     )];
     lines.extend(cross_kernels(
         repo,
-        &[(name, core.to_str().ok_or("invalid core path")?)],
+        &[(name, core.to_path_buf())],
         1,
     )?);
     let planted = |flag| rombuild::diagnostic(repo, "bench_t0.s", &[flag], b"TOKENS4SNES-T0KERNEL\0");
@@ -1436,14 +1434,10 @@ pub fn snes9x_check(repo: &Path, core: &Path) -> Result<String, String> {
 }
 
 pub fn check(repo: &Path) -> Result<String, String> {
-    let present: Vec<(&str, &str)> = CORES
-        .iter()
-        .copied()
-        .filter(|(_, path)| Path::new(path).is_file())
-        .collect();
+    let present = installed_cores();
     if present.len() < 2 {
         return Err(
-            "need two libretro cores at /usr/lib/libretro (mesen-s and bsnes). This verb is local."
+            "need two libretro cores among snes9x, mesen-s, and bsnes. Set TOKENS4SNES_LIBRETRO, or install the libraries on PATH or in /usr/lib/libretro. This verb is local."
                 .to_string(),
         );
     }
@@ -1469,7 +1463,7 @@ pub fn check(repo: &Path) -> Result<String, String> {
         // loses the system-RAM pointer if it is touched before the first frame,
         // so only Snes9x is cleared here. The "All 0s" option covers Mesen-S.
         let clear = *name == "snes9x";
-        let run = run_core(Path::new(path), &mac, 0x0010, 1, 600, clear)?;
+        let run = run_core(path, &mac, 0x0010, 1, 600, clear)?;
         if run.wram.len() < MAC_RESULTS_END {
             lines.push(format!(
                 "{name} does not publish system RAM. The result table was not read."
@@ -2054,7 +2048,7 @@ fn short_line_text(parts: &[(&str, &[u64], &[bool])], field_stored: bool) -> Str
 
 fn record_spin(
     lines: &mut Vec<String>,
-    present: &[(&str, &str)],
+    present: &[(&str, PathBuf)],
     rom: &[u8],
     expect: &[u8],
     spin: u16,
@@ -2143,7 +2137,7 @@ fn record_spin(
 
 fn record_field(
     lines: &mut Vec<String>,
-    present: &[(&str, &str)],
+    present: &[(&str, PathBuf)],
     rom: &[u8],
     expect: &[u8],
 ) -> Result<(), String> {
@@ -3736,9 +3730,9 @@ fn verify_pad_samples(w: &[u8], frames: u32) -> Result<(), String> {
 
 pub fn pad_live(repo: &Path) -> Result<String, String> {
     let mut receipts = Vec::new();
-    for &(name, path) in CORES {
-        if name != "bsnes" && Path::new(path).is_file() {
-            receipts.push(controller_check(repo, Path::new(path), name == "snes9x")?);
+    for (name, path) in installed_cores() {
+        if name != "bsnes" {
+            receipts.push(controller_check(repo, &path, name == "snes9x")?);
         }
     }
     if receipts.len() < 2 {
@@ -3833,14 +3827,11 @@ pub(crate) fn index_read(repo: &Path) -> Result<String, String> {
     }
     let mut lines = Vec::new();
     let mut cores = 0;
-    for &(name, path) in CORES {
-        if !Path::new(path).is_file() {
-            continue;
-        }
+    for (name, path) in installed_cores() {
         let mut start = None;
         let mut spans = Vec::new();
         for (wide, crossing, rom, want) in &images {
-            let r = run_core(Path::new(path), rom, 0x10, 1, 5, name == "snes9x")?;
+            let r = run_core(&path, rom, 0x10, 1, 5, name == "snes9x")?;
             if r.wram.is_empty() {
                 break;
             }

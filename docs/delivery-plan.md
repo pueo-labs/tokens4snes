@@ -1,6 +1,6 @@
 # Delivery plan for the open issues
 
-Refreshed on 2026-12-16 against Wave 21 (PRs `#248` to `#250`) and the closures made after merge `e80770b`. The review covers issues `#1` through `#222`. **29 issues are closed:** the 21 closed across Waves 12 and 13 (`#5`, `#19`, `#44`, `#45`, `#87`, `#88`, `#94`, `#96`, `#98`, `#100`, `#101`, `#102`, `#103`, `#104`, `#105`, `#111`, `#112`, `#124`, `#127`, `#180`, `#207`) plus `#15`, `#16`, `#17`, `#97`, `#99`, `#141`, `#151`, and `#153`. **93 issues remain open.**
+Refreshed on 2026-12-16 against Wave 21 (PRs `#248` to `#250`) and the closures made after merge `e80770b`. The review covers issues `#1` through `#222`. **29 issues are closed:** the 21 closed across Waves 12 and 13 (`#5`, `#19`, `#44`, `#45`, `#87`, `#88`, `#94`, `#96`, `#98`, `#100`, `#101`, `#102`, `#103`, `#104`, `#105`, `#111`, `#112`, `#124`, `#127`, `#180`, `#207`) plus `#15`, `#16`, `#17`, `#97`, `#99`, `#141`, `#151`, and `#153`. **94 issues remain open**, including `#252` opened after that closure pass.
 
 Each open issue has exactly one primary row below, mapped to a wave, its landed PR receipts, and the exact remaining gate (`Code + dual-core CI`, `Local 4090 GPU`, `Human playtest / blind listening`, `Physical SNES hardware`, or `Owner decision`). The linked issue keeps its full acceptance criteria. Read [the roadmap](../ROADMAP.md#waves) for release gates and [the model program](models/model-program.md) for the two board profiles.
 
@@ -17,8 +17,14 @@ Each open issue has exactly one primary row below, mapped to a wave, its landed 
 | Wave 18 | Assistant reliability, Quill, Harbor-2, flagship & games | 0 | 22 | Complete (`#239` to `#242`) | 4090 flagship/dense training runs, human usability, overnight physical battery trial |
 | Wave 19 | Finish games, The Bell Below, kit, maker, route finder | 2 | 12 | Complete (`#243` to `#245`); `#15` and `#97` closed | Human playtest across catalog, second-author modding trial (`#20`), blind club tags (`#9`), pitch ranking (`#69`/`#79`) |
 | Wave 20 | Preflight, auditor, rights, publication, hardware | 3 | 4 | Code/CI complete (`#246`, `#247`); `#16`, `#17`, and `#153` closed | Physical NTSC-J / NTSC-U / PAL runs (`#68`), owner decisions (`#171`), parked compute (`#154`), release sign-off (`#49`) |
-| Wave 21 | Full-tree 65816/SPC700 bug hunt, Rust security/clippy, docs & extended playtest kit | - | - | Complete (`#248`, `#249`, `#250`) | Source-only `v0.11.0` tag on this green `main`; `v1.0.0` waits on `#68` + `#171` |
-| **Total** | **Waves 12 through 21** | **29** | **93** | **90/93 still-open issues are code/CI complete; 3 pure owner/hardware gates (`#68`, `#154`, `#171`)** | **Separated clearly per issue below** |
+| Wave 21 | Full-tree 65816/SPC700 bug hunt, Rust security/clippy, docs & extended playtest kit | - | - | Complete (`#248`, `#249`, `#250`) | Source tag `v0.11.0` at `c5d767c`; `v1.0.0` waits on `#68` + `#171` |
+| **Total** | **Waves 12 through 21, plus `#252`** | **29** | **94** | **90 of the earlier open issues are code/CI complete; 3 pure owner/hardware gates (`#68`, `#154`, `#171`)** | **`#252` phase 2 below** |
+
+## Issue opened after the closure pass
+
+| Issue | Area | State |
+| --- | --- | --- |
+| [#252](https://github.com/pueo-labs/tokens4snes/issues/252) | Windows and macOS host tools | Phase 1 lands portable core discovery, a Windows receipt publish, and a Linux-only `ci fetch` build. **Remaining:** Phase 2 scheduled Windows and macOS jobs, not on pull requests or pushes. |
 
 ## Execution order and rules
 

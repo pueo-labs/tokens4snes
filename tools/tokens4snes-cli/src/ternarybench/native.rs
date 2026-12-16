@@ -391,9 +391,8 @@ fn timing(ram: &[u8], layout: Layout) -> Result<String, String> {
 }
 
 pub(crate) fn both(repo: &Path) -> Result<String, String> {
-    let cores: Vec<_> = emu::CORES
-        .iter()
-        .copied()
+    let cores: Vec<_> = emu::installed_cores()
+        .into_iter()
         .filter(|(n, _)| matches!(*n, "snes9x" | "mesen-s"))
         .collect();
     if cores.len() != 2 {
@@ -402,7 +401,7 @@ pub(crate) fn both(repo: &Path) -> Result<String, String> {
     Ok(verify(repo, &cores)?.join("\n"))
 }
 
-pub(crate) fn verify(repo: &Path, cores: &[(&str, &str)]) -> Result<Vec<String>, String> {
+pub(crate) fn verify(repo: &Path, cores: &[(&str, std::path::PathBuf)]) -> Result<Vec<String>, String> {
     let mut lines = Vec::new();
     // These controls use identical weight matrices and receive prequantized
     // signed bytes for free. The ROM experiment pays for its quantizer.
@@ -464,8 +463,8 @@ pub(crate) fn verify(repo: &Path, cores: &[(&str, &str)]) -> Result<Vec<String>,
                 return Err("wrong ternary code read count, MEMSEL or bank".into());
             }
             let mapping = if fast { "FastROM" } else { "SlowROM" };
-            for &(name, path) in cores {
-                let run = emu::run_core(Path::new(path), &rom, 0x10, 1, 8, name == "snes9x")?;
+            for (name, path) in cores {
+                let run = emu::run_core(path, &rom, 0x10, 1, 8, *name == "snes9x")?;
                 prove(&run.wram, layout, fast, &input, &expected)
                     .map_err(|e| format!("{name} {mapping}: {e}"))?;
                 let receipt = timing(&run.wram, layout)

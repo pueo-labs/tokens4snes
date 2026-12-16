@@ -6753,16 +6753,16 @@ fn assemble_auditor(repo: &Path) -> Result<(), String> {
 
 pub fn find_tool(name: &str) -> Result<PathBuf, String> {
     let env_key = name.to_ascii_uppercase();
-    if let Ok(explicit) = std::env::var(&env_key) {
+    if let Some(explicit) = std::env::var_os(&env_key) {
         let p = PathBuf::from(&explicit);
         if p.is_file() {
             return Ok(p);
         }
-        return Err(format!("{env_key}={explicit} is not a file"));
+        return Err(format!("{env_key}={} is not a file", p.display()));
     }
     // Windows executables carry a suffix; on Unix EXE_SUFFIX is empty.
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
-    if let Ok(path) = std::env::var("PATH") {
+    if let Some(path) = std::env::var_os("PATH") {
         for dir in std::env::split_paths(&path) {
             let candidate = dir.join(&file);
             if candidate.is_file() {
@@ -6770,8 +6770,8 @@ pub fn find_tool(name: &str) -> Result<PathBuf, String> {
             }
         }
     }
-    if let Ok(home) = std::env::var("HOME") {
-        let candidate = PathBuf::from(home).join(".local/cc65/bin").join(&file);
+    if let Some(home) = crate::hostpath::home_dir() {
+        let candidate = home.join(".local/cc65/bin").join(&file);
         if candidate.is_file() {
             return Ok(candidate);
         }

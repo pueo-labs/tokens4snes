@@ -81,10 +81,18 @@ fn rename_new_directory(staged: &Path, out: &Path) -> std::io::Result<()> {
 
 #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
 fn rename_new_directory(staged: &Path, out: &Path) -> std::io::Result<()> {
-    // Reserve the destination exclusively, then replace our own empty
-    // directory. A crash between the two calls leaves an empty reservation.
+    // Claim the name before moving. Windows `fs::rename` replaces an empty
+    // directory, so a bare rename would publish over one. `create_dir` fails
+    // when the name exists, including an empty directory, and the rename then
+    // replaces only the directory this call created.
     fs::create_dir(out)?;
-    fs::rename(staged, out)
+    match fs::rename(staged, out) {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            let _ = fs::remove_dir(out);
+            Err(err)
+        }
+    }
 }
 
 pub(crate) fn publish_receipt(out: &Path, write_contents: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {

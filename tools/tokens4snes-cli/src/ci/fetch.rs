@@ -75,10 +75,15 @@ fn ensure_cc65(
     ca65_expected: Option<&str>,
     ld65_expected: Option<&str>,
 ) -> Result<Vec<String>, String> {
-    let ca65_dst = dir.join("ca65");
-    let ld65_dst = dir.join("ld65");
+    let ca65_dst = dir.join(format!("ca65{}", std::env::consts::EXE_SUFFIX));
+    let ld65_dst = dir.join(format!("ld65{}", std::env::consts::EXE_SUFFIX));
     let status = if ca65_dst.is_file() && ld65_dst.is_file() {
         "cached".to_string()
+    } else if !cfg!(target_os = "linux") {
+        return Err(format!(
+            "ci fetch builds ca65 and ld65 with GNU make on Linux. Install cc65 V2.19 on PATH, or place the executables in {}. Pin {CC65_COMMIT}.",
+            dir.display()
+        ));
     } else {
         let scratch = Scratch::new("fetch-cc65")?;
         let src = scratch.path().join("cc65");
@@ -110,6 +115,11 @@ fn ensure_libretro(
 ) -> Result<String, String> {
     let status = if dst.is_file() {
         "cached".to_string()
+    } else if !cfg!(target_os = "linux") {
+        return Err(format!(
+            "ci fetch builds the {label} libretro core with GNU make on Linux. Pass an existing library at {}. Pin {commit}.",
+            dst.display()
+        ));
     } else {
         let scratch = Scratch::new(&format!("fetch-{label}"))?;
         let src = scratch.path().join(label);

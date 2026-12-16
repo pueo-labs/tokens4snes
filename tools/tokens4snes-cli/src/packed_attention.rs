@@ -144,9 +144,8 @@ pub(super) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
             if pos == 1 {
                 if emulator {
                     let mut ncores = 0;
-                    for &(name, path) in emu::CORES {
-                        if !Path::new(path).is_file() { continue; }
-                        let state = emu::drive_sequence(Path::new(path), &rom, 2, name == "snes9x", None)?;
+                    for (name, path) in emu::installed_cores() {
+                        let state = emu::drive_sequence(&path, &rom, 2, name == "snes9x", None)?;
                         if state.wram.is_empty() { continue; }
                         verify_sequence(&state.wram, &ids, &cache, &logits, 0, 0)?;
                         verify_layer_trace(&state.wram, &residuals, &ids, prefix.len(), 0)?;

@@ -39,7 +39,16 @@ cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
 "$cli" build --target good-measure
 ```
 
-Open `build/midnight.sfc` or `build/good-measure.sfc` in a SNES emulator. For the optional story model in Midnight Signal, see the [game guide](docs/midnight-signal.md).
+On Windows, with `ca65` and `ld65` on `PATH`:
+
+```powershell
+cargo build --release --manifest-path tools/tokens4snes-cli/Cargo.toml
+$cli = "tools\tokens4snes-cli\target\release\tokens4snes-cli.exe"
+& $cli build --target midnight
+& $cli build --target good-measure
+```
+
+Open `build/midnight.sfc` or `build/good-measure.sfc` in a SNES emulator. For the optional story model in Midnight Signal, see the [game guide](docs/midnight-signal.md). `doctor` prints the assembler versions and any libretro cores it found. Emulator checks run in Linux CI. Pass `--core`, or set `TOKENS4SNES_LIBRETRO`, when you run one locally. Host setup is in [Make your own](docs/models/make-your-own.md).
 
 **Chat is a separate local build.** With the [verified chat checkpoint and tokenizer](docs/models/chat-v1.md#build-and-play) in `models/`, run `"$cli" build --target chat`. Open `build/chat-v1.sfc` and press Y, then Start. The cartridge generates the reply itself. Checkpoints are outside Git and the chat builder has no story fallback.
 
