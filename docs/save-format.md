@@ -1,6 +1,6 @@
 # Cartridge saves on a computer
 
-For music, see [Pulse Deck Jam](#pulse-deck-jam) or [Afterimage Sessions](#afterimage-sessions).
+For music, see [Pulse Deck Jam](#pulse-deck-jam) or [Afterimage Sessions](#afterimage-sessions). For the newer unified 8 KiB / 32 KiB `T4S Slot v1` save journal (`saves` / `save-slots`, `#82`) used by Scene Composer recipes, Idea Machine pitches, and opt-in Good Measure favorites (`#198`), see [docs/save-slots.md](save-slots.md).
 
 ## Pair a save with its game
 

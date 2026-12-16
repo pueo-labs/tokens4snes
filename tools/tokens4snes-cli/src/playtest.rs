@@ -57,6 +57,7 @@ const STAGE: Option<BoardProfile> = Some(BoardProfile::VanishingAct);
 const MUSEUM: Option<BoardProfile> = Some(BoardProfile::Museum);
 const TURTLE: Option<BoardProfile> = Some(BoardProfile::Turtle);
 const CLUB: Option<BoardProfile> = Some(BoardProfile::Intermission);
+const HIROM4M: Option<BoardProfile> = Some(BoardProfile::HiRom4M);
 
 /// Every playable cartridge, authored editions first within each game.
 const CARTS: &[Cart] = &[
@@ -103,6 +104,37 @@ const CARTS: &[Cart] = &[
     build("41-night-bus.sfc", "Night Bus", "three electronic records", &["night-bus"], false, None, "night-bus"),
     build("42-runes-desk.sfc", "Rune's Desk", "47 positions, FastROM, guided openings", &["terminal", "--count", "47", "--fastrom"], true, None, "super-story-terminal"),
 ];
+
+/// Extended Wave 14-19 catalog (plain LoROM and 4 MiB FastROM HiROM, opted in with `--extended`).
+const EXTENDED_CARTS: &[Cart] = &[
+    build("43-parlor-sketch.sfc", "Parlor Sketch", "4 MiB HiROM", &["parlor-sketch"], false, HIROM4M, "parlor-sketch"),
+    build("44-woodshed.sfc", "Woodshed", "4 MiB HiROM trio", &["woodshed"], false, HIROM4M, "woodshed"),
+    build("45-singing-telegram.sfc", "Singing Telegram", "4 MiB HiROM", &["singing-telegram"], false, HIROM4M, "singing-telegram"),
+    build("46-jackdaw.sfc", "Jackdaw", "4 MiB HiROM Tsetlin learner", &["jackdaw"], false, HIROM4M, "jackdaw"),
+    build("47-riposte.sfc", "Riposte", "4 MiB HiROM fencing salle", &["riposte"], false, HIROM4M, "riposte"),
+    build("48-agent-studio.sfc", "Super Agent Studio", "32 KiB LoROM", &["agent-studio"], false, None, "super-agent-studio"),
+    build("49-lantern-quiz.sfc", "Lantern Quiz", "4 MiB HiROM", &["lantern-quiz"], false, HIROM4M, "lantern-quiz"),
+    build("50-copy-desk.sfc", "Copy Desk", "4 MiB HiROM", &["copy-desk"], false, HIROM4M, "copy-desk"),
+    build("51-harbor-almanac.sfc", "Harbor Almanac", "4 MiB HiROM", &["harbor-almanac"], false, HIROM4M, "harbor-almanac"),
+    build("52-midnight-desk.sfc", "Super Midnight Desk", "32 KiB LoROM", &["midnight-desk"], false, None, "super-midnight-desk"),
+    build("53-morning-ferry.sfc", "Morning Ferry", "4 MiB HiROM", &["morning-ferry"], false, HIROM4M, "morning-ferry"),
+    build("54-night-school.sfc", "Night School", "4 MiB HiROM", &["night-school"], false, HIROM4M, "night-school"),
+    build("55-fair-copy.sfc", "Fair Copy", "4 MiB HiROM", &["fair-copy"], false, HIROM4M, "fair-copy"),
+    build("56-night-line.sfc", "Night Line", "4 MiB HiROM", &["night-line"], false, HIROM4M, "night-line"),
+    build("57-sealed-storybook.sfc", "The Sealed Storybook", "4 MiB HiROM", &["sealed-storybook"], false, HIROM4M, "the-sealed-storybook"),
+    build("58-signal-watch.sfc", "Signal Watch", "32 KiB LoROM", &["signal-watch"], false, None, "signal-watch"),
+    build("59-bell-below.sfc", "The Bell Below", "32 KiB LoROM", &["bell-below"], false, None, "the-bell-below"),
+    build("60-idea-machine.sfc", "Idea Machine", "32 KiB LoROM", &["idea-machine"], false, None, "idea-machine"),
+    build("61-bindery.sfc", "Bindery", "4 MiB HiROM sound-novel maker", &["bindery"], false, HIROM4M, "bindery"),
+];
+
+fn selected_carts(extended: bool) -> Vec<Cart> {
+    let mut out = CARTS.to_vec();
+    if extended {
+        out.extend_from_slice(EXTENDED_CARTS);
+    }
+    out
+}
 
 struct Built {
     cart: Cart,
@@ -181,9 +213,13 @@ fn checksums(built: &[Built]) -> String {
 
 const GUIDE: &str = include_str!("../../../docs/playtest.md");
 
-fn manifest(built: &[Built], skipped: &[Cart]) -> String {
+fn manifest(built: &[Built], skipped: &[Cart], extended: bool) -> String {
     let mut m = String::from("# Tokens4SNES playtest kit\n\n");
-    m.push_str("Every image is plain LoROM. [Before you start](#before-you-start) | [Feedback form](#feedback-form) | [SHA-256](#sha-256)\n\n");
+    if extended {
+        m.push_str("Images use plain LoROM or 4 MiB FastROM HiROM (build individual targets with --exhirom for 6 MiB ExHiROM, D24). [Before you start](#before-you-start) | [Feedback form](#feedback-form) | [SHA-256](#sha-256)\n\n");
+    } else {
+        m.push_str("Every image is plain LoROM. [Before you start](#before-you-start) | [Feedback form](#feedback-form) | [SHA-256](#sha-256)\n\n");
+    }
     m.push_str("| File | Game | Edition | External checkpoint | Speed | ROM | Battery SRAM | Header title | Guide |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
     for b in built {
         let _ = writeln!(
@@ -229,13 +265,15 @@ fn manifest(built: &[Built], skipped: &[Cart]) -> String {
     m
 }
 
-/// `playtest-kit [--out-dir <dir>] [--authored-only] [--force]`
+/// `playtest-kit [--out-dir <dir>] [--authored-only] [--extended] [--force]`
 pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     let dir = if args.iter().any(|a| a == "--out-dir") {
         crate::flag_path(args, "--out-dir").ok_or("missing --out-dir path")?
     } else { repo.join("build/playtest") };
     let force = args.iter().any(|a| a == "--force");
     let authored_only = args.iter().any(|a| a == "--authored-only");
+    let extended = args.iter().any(|a| a == "--extended");
+    let carts = selected_carts(extended);
     let mut previous = Vec::new();
     if dir.exists() {
         let meta = fs::symlink_metadata(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -254,7 +292,8 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
                 let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_owned();
                 let known = name == "MANIFEST.md"
                     || name == "SHA256SUMS"
-                    || CARTS.iter().any(|c| c.file == name);
+                    || CARTS.iter().any(|c| c.file == name)
+                    || EXTENDED_CARTS.iter().any(|c| c.file == name);
                 if !known || !fs::symlink_metadata(&path).map_err(|e| e.to_string())?.is_file() {
                     return Err(format!("{} holds {name}, which the kit did not write; remove it first", dir.display()));
                 }
@@ -269,7 +308,7 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     let mut built = Vec::new();
     let mut skipped = Vec::new();
     let mut lines = Vec::new();
-    for cart in CARTS {
+    for cart in &carts {
         if cart.model && !models {
             skipped.push(*cart);
             continue;
@@ -282,13 +321,13 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     }
     let sums = checksums(&built);
     crate::rombuild::publish_file(&staging.path().join("SHA256SUMS"), sums.as_bytes(), true)?;
-    crate::rombuild::publish_file(&staging.path().join("MANIFEST.md"), manifest(&built, &skipped).as_bytes(), true)?;
+    crate::rombuild::publish_file(&staging.path().join("MANIFEST.md"), manifest(&built, &skipped, extended).as_bytes(), true)?;
     // Publish complete files on the same filesystem. Write the checksums last.
     for name in built.iter().map(|b| b.cart.file).chain(["MANIFEST.md", "SHA256SUMS"]) {
         fs::rename(staging.path().join(name), dir.join(name)).map_err(|e| format!("publish {name}: {e}"))?;
     }
     for name in previous {
-        if skipped.iter().any(|c| c.file == name) {
+        if !built.iter().any(|b| b.cart.file == name) && name != "MANIFEST.md" && name != "SHA256SUMS" {
             fs::remove_file(dir.join(&name)).map_err(|e| format!("remove omitted {name}: {e}"))?;
         }
     }
@@ -318,7 +357,7 @@ mod tests {
             sram: 0, title: "TEST".into(), board: None,
         }).collect();
         assert_eq!(built.len(), 25);
-        let doc = manifest(&built, &[]);
+        let doc = manifest(&built, &[], false);
         assert_eq!(doc.matches("## Postcard Harbor\n").count(), 1);
         assert_eq!(doc.matches("[Controls](#postcard-harbor)").count(), 2);
         assert!(!doc.contains("## Super story terminal\n"));
@@ -327,6 +366,14 @@ mod tests {
             assert!(doc.lines().any(|line| line.strip_prefix("## ").is_some_and(|s|
                 s.to_ascii_lowercase().replace(' ', "-") == b.cart.guide)), "{}", b.cart.file);
         }
+        let ext_built: Vec<_> = selected_carts(true).into_iter().filter(|c| !c.model).map(|cart| Built {
+            cart, sha256: "b".repeat(64), bytes: 32768, fastrom: true,
+            sram: 0, title: "EXT".into(), board: None,
+        }).collect();
+        assert_eq!(ext_built.len(), 44);
+        let ext_doc = manifest(&ext_built, &[], true);
+        assert!(ext_doc.contains("## The Bell Below\n"));
+        assert!(ext_doc.contains("## Bindery\n"));
     }
 
     #[test]
@@ -346,7 +393,7 @@ mod tests {
     #[test]
     fn kit_names_are_unique_ordered_and_guided() {
         let mut seen = std::collections::HashSet::new();
-        for (i, c) in CARTS.iter().enumerate() {
+        for (i, c) in selected_carts(true).iter().enumerate() {
             assert!(seen.insert(c.file), "duplicate {}", c.file);
             assert!(c.file.starts_with(&format!("{:02}-", i + 1)), "{} out of order", c.file);
             assert!(c.file.ends_with(".sfc"));
@@ -357,7 +404,7 @@ mod tests {
     #[test]
     fn every_kit_guide_anchor_exists_in_the_playtest_doc() {
         let doc = include_str!("../../../docs/playtest.md");
-        for c in CARTS {
+        for c in selected_carts(true) {
             let anchor = c.guide.replace('-', " ");
             let found = doc.lines().any(|l| {
                 l.starts_with("## ") && l[3..].to_ascii_lowercase().replace(['(', ')', ',', '.'], "") == anchor

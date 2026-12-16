@@ -1,5 +1,5 @@
 //! Recheck a kit after copying it, optionally exercising controller 1 at reset.
-use super::{CARTS, check, checksums, manifest};
+use super::{Cart, check, checksums, manifest, selected_carts};
 use crate::{emu, flag_path, read_capped};
 use std::{fmt::Write, path::Path};
 
@@ -63,7 +63,7 @@ fn boot(core: &Path, rom: &[u8], file: &str) -> Result<String, String> {
     Ok(format!("{file} {name}"))
 }
 
-fn inventory(dir: &Path, authored: bool) -> Result<(), String> {
+fn inventory(dir: &Path, carts: &[Cart], authored: bool) -> Result<(), String> {
     for entry in std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))? {
         let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
@@ -72,7 +72,7 @@ fn inventory(dir: &Path, authored: bool) -> Result<(), String> {
             .and_then(|s| s.to_str())
             .is_some_and(|s| s.eq_ignore_ascii_case("sfc") || s.eq_ignore_ascii_case("smc"));
         if is_rom
-            && !CARTS
+            && !carts
                 .iter()
                 .any(|c| (!authored || !c.model) && entry.file_name() == c.file)
         {
@@ -89,15 +89,17 @@ pub(crate) fn verify(repo: &Path, args: &[String]) -> Result<String, String> {
         repo.join("build/playtest")
     };
     let authored = args.iter().any(|v| v == "--authored-only");
+    let extended = args.iter().any(|v| v == "--extended");
+    let carts = selected_carts(extended);
     let core = if args.iter().any(|s| s == "--core") {
         Some(flag_path(args, "--core").ok_or("missing --core path")?)
     } else {
         None
     };
-    inventory(&dir, authored)?;
+    inventory(&dir, &carts, authored)?;
     let mut built = vec![];
     let mut skipped = vec![];
-    for cart in CARTS {
+    for cart in &carts {
         if authored && cart.model {
             skipped.push(*cart);
             continue;
@@ -107,7 +109,7 @@ pub(crate) fn verify(repo: &Path, args: &[String]) -> Result<String, String> {
     let sums = checksums(&built);
     for (name, expected) in [
         ("SHA256SUMS", sums),
-        ("MANIFEST.md", manifest(&built, &skipped)),
+        ("MANIFEST.md", manifest(&built, &skipped, extended)),
     ] {
         let bytes = read_capped(&dir.join(name), 1024 * 1024)?;
         if bytes != expected.as_bytes() {
@@ -145,14 +147,15 @@ mod tests {
     fn inventory_accepts_saves_but_catches_wrong_editions() {
         let scratch = crate::scratch::Scratch::new("kit-inventory").unwrap();
         let dir = scratch.path();
+        let carts = selected_carts(false);
         std::fs::write(dir.join("notes.txt"), "keep").unwrap();
         std::fs::write(dir.join("01-midnight-signal-en.srm"), [0; 32]).unwrap();
-        inventory(dir, true).unwrap();
-        let live = CARTS.iter().find(|c| c.model).unwrap().file;
+        inventory(dir, &carts, true).unwrap();
+        let live = carts.iter().find(|c| c.model).unwrap().file;
         std::fs::write(dir.join(live), []).unwrap();
-        assert!(inventory(dir, true).unwrap_err().contains(live));
-        inventory(dir, false).unwrap();
+        assert!(inventory(dir, &carts, true).unwrap_err().contains(live));
+        inventory(dir, &carts, false).unwrap();
         std::fs::write(dir.join("extra.SFC"), []).unwrap();
-        assert!(inventory(dir, false).unwrap_err().contains("extra.SFC"));
+        assert!(inventory(dir, &carts, false).unwrap_err().contains("extra.SFC"));
     }
 }

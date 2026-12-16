@@ -1066,9 +1066,11 @@ VERBS:
   save-slots-check --core <libretro.so>
   song-listen-pack --out <new-dir> [--seed 0xace1]
   boards-check | paired-kv-check | recurrent-check | planner-cart-check | shape-dsl-check | composer-critic-check | speech-fe-check | parlor-check | woodshed-check | song-writer-check | telegram-check | jackdaw-check | riposte-check | studio-check | lantern-quiz-check | copy-desk-check | harbor-almanac-check | midnight-desk-check | morning-ferry-check | night-school-check | fair-copy-check | night-line-check | sealed-storybook-check | wait-companion-check | signal-watch-check | bell-below-check | route-finder-check | idea-machine-check | bindery-check --core <libretro.so>
-  playtest-check [--out-dir <dir>] [--authored-only] [--core <libretro.so>]
-  playtest-kit [--out-dir <dir>] [--authored-only] [--force]
-            Build and check every playable cartridge for a hardware playtest.
+  playtest-check [--out-dir <dir>] [--authored-only] [--extended] [--core <libretro.so>]
+  playtest-kit [--out-dir <dir>] [--authored-only] [--extended] [--force]
+            Build and check playable cartridges for a hardware playtest (42 LoROM
+            editions by default; add --extended for all 61 cartridges including
+            Waves 14-19 LoROM and 4 MiB HiROM builds).
   terminal-decode-check --core <libretro.so> [--fastrom] [--dry] [--capture <editor.png>]
   context-ring-check --core <libretro.so>
   ferry-post [--long-reply | --night-crossing] [--out <game.sfc>] [--force] [--dry-run]

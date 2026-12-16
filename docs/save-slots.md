@@ -41,8 +41,8 @@ The shared 65816 journal implementation lives in [src/save_slots.inc](../src/sav
 
 | `item_type` | Name | Payload bound | Payload layout | PC export artifacts |
 | --- | --- | ---: | --- | --- |
-| `1` | `PictureRecipe` | `<= 128 B` | `caption_len(1)` + `caption(1..=64)` + `seed(u16)` + `kit(0..=2)` + `flags(gallery:1, time:2)` + `n_items(0..=6)` + `(concept,count)*n` + `n_rels(0..=4)` + `(a,r,b)*n` + `n_srels(0..=4)` + `(o,r)*n` + `frames(u16)` | `slot-NN.png` (256x224 integer Scene Composer render), `slot-NN.txt`, portable `slot-NN.srm` |
-| `2` | `SongRecipe` | `<= 512 B` | `title_len(1)` + `title(1..=32)` + `bpm(30..=240 u16)` + `preset(0..=127)` + `swing(0..=4)` + `n_notes(1..=128)` + `(midi_pitch, dur16, vel)*n` | `slot-NN.mid` (SMF Type 0, 96 PPQN), `slot-NN.txt`, portable `slot-NN.srm` |
+| `1` | `PictureRecipe` | `<= 128 B` | `caption_len(1)` + `caption(1..=64)` + `seed(u16)` + `kit(0..=2)` + `flags(gallery:1, time:2)` + `n_items(1..=6)` + `(concept,count)*n` + `n_rels(0..=4)` + `(a,r,b)*n` (`a,b < n_items`) + `n_srels(0..=4)` + `(o,r)*n` (`o < n_items`) + `frames(u16)` | `slot-NN.png` (256x224 integer Scene Composer render), `slot-NN.txt`, portable `slot-NN.srm` |
+| `2` | `SongRecipe` | `<= 512 B` | Generic (`title_len(1)` + `title(1..=32)` + `bpm(30..=240 u16)` + `preset(0..=127)` + `swing(0..=4)` + `n_notes(1..=128)` + `(midi_pitch, dur16, vel)*n`) OR exact 48-byte A Good Measure recipe (`#198`, strictly validated before compile) | `slot-NN.mid` (SMF Type 0, 96 PPQN), `slot-NN.wav` (32 kHz stereo S-DSP render, `#99`), `slot-NN.txt`, portable `slot-NN.srm` |
 | `3` | `TextTokens` | `<= 512 B` | `vocab_id(0=ASCII, 1=tok512)` + `n_tokens(1..=128)` + `tokens(u16 LE)*n` + `preview_len(1)` + `preview(1..=64)` | `slot-NN.txt` (decoded text + token IDs), portable `slot-NN.srm` |
 | `4` | `IdeaPitch` | `<= 128 B` | `genre_len(1)` + `genre(1..=24)` + `hook_len(1)` + `hook(1..=48)` + `twist_len(1)` + `twist(1..=48)` + `seed(u16)` | `slot-NN.txt`, portable `slot-NN.srm` |
 
