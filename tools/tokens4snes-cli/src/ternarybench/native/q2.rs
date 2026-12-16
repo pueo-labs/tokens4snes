@@ -188,7 +188,7 @@ fn inputs() -> impl Iterator<Item = (String, Vec<i8>)> {
         }))
 }
 
-pub(super) fn verify(repo: &Path, cores: &[(&str, &str)]) -> Result<Vec<String>, String> {
+pub(super) fn verify(repo: &Path, cores: &[(&str, std::path::PathBuf)]) -> Result<Vec<String>, String> {
     let mut lines = Vec::new();
     for (name, input) in inputs() {
         let layout = control(input.len());
@@ -227,8 +227,8 @@ pub(super) fn verify(repo: &Path, cores: &[(&str, &str)]) -> Result<Vec<String>,
             prove(&cpu.wram, fast, &input, &expected)?;
             trace(&cpu.rom_reads, fast, &input, &packed)?;
             let mapping = if fast { "FastROM" } else { "SlowROM" };
-            for &(core, path) in cores {
-                let run = emu::run_core(Path::new(path), &rom, 0x10, 1, 8, core == "snes9x")?;
+            for (core, path) in cores {
+                let run = emu::run_core(path, &rom, 0x10, 1, 8, *core == "snes9x")?;
                 prove(&run.wram, fast, &input, &expected)
                     .map_err(|e| format!("{core} {mapping} {name}: {e}"))?;
                 let receipt = timing(&run.wram, layout)

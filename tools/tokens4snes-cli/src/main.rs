@@ -44,6 +44,7 @@ mod cpu;
 mod emu;
 mod previews;
 mod fixup;
+mod hostpath;
 mod hygiene;
 mod mac;
 mod macbench;
@@ -227,7 +228,9 @@ fn dispatch() -> Result<(), String> {
         "radio-study" => finish("radio-study", json, radio::study(&repo, &args)),
         "museum-check" => finish("museum-check", json, museum::check(&repo, &args)),
         "midnight-check" => {
-            let core = flag_path(&args, "--core").unwrap_or_else(|| PathBuf::from("/usr/lib/libretro/snes9x_libretro.so"));
+            let core = flag_path(&args, "--core")
+                .or_else(|| hostpath::find_libretro_core("snes9x"))
+                .ok_or("midnight-check needs --core <libretro library>, or snes9x_libretro on TOKENS4SNES_LIBRETRO, PATH, or /usr/lib/libretro")?;
             if args.iter().any(|s| s == "--model-on") { return finish("midnight-check", json, projection::night_check(&repo, &args, &core)); }
             if args.iter().any(|s| s == "--cutoffs" || s == "--fastrom") { return Err("receiver options --fastrom and --cutoffs require --model-on".into()); }
             finish("midnight-check", json, midnight::verify(&repo, &core, midnight::Language::parse(&args)?, flag_path(&args, "--capture").as_deref()))
@@ -364,6 +367,7 @@ fn cmd_doctor(repo: &Path, args: &[String], json: bool) -> Result<(), String> {
     let ca65 = rombuild::tool_version("ca65")?;
     let ld65 = rombuild::tool_version("ld65")?;
     let mut detail = format!("ca65: {ca65}\nld65: {ld65}");
+    detail.push_str(&hostpath::core_report());
     let model = flag_path(args, "--model");
     let tok = flag_path(args, "--tokenizer");
     let allow = args.iter().any(|a| a == "--allow-custom-hashes");

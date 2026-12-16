@@ -194,11 +194,8 @@ pub fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     run(&rom, &ids)?;
     let mut cores = vec!["65816"];
     if args.iter().any(|arg| arg == "--emu") {
-        for &(name, path) in emu::CORES {
-            if !Path::new(path).is_file() {
-                continue;
-            }
-            let got = emu::run_core(Path::new(path), &rom, 0x10, 1, 600, name == "snes9x")?;
+        for (name, path) in emu::installed_cores() {
+            let got = emu::run_core(&path, &rom, 0x10, 1, 600, name == "snes9x")?;
             if got.wram.is_empty() {
                 continue;
             }

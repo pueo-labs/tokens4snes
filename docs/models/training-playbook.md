@@ -395,7 +395,7 @@ The comparator checks case and family IDs, settings, population, missing rows, d
 
 ### Stage 9. Pack and two-emulator parity
 
-- **Command (today, stock shape).** On Windows run it inside WSL, where the pinned Snes9x and Mesen-S libretro cores are installed in `/usr/lib/libretro` and `ca65` and `ld65` are on the path ([make-your-own.md](make-your-own.md), "Before you start").
+- **Command (today, stock shape).** Build the CLI on the host. The two-emulator parity step needs the pinned Snes9x and Mesen-S libretro cores, which CI builds for Linux. On Windows, run that step in WSL or pass cores through `TOKENS4SNES_LIBRETRO` ([make-your-own.md](make-your-own.md), "Before you start").
 
 ```sh
 tokens4snes-cli console-bench --suite inference --emu --model runs/sft-a/step0001000.bin --model-sha256 <sha>

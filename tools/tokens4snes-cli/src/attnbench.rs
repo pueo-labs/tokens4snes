@@ -224,12 +224,9 @@ pub fn checkpoint(repo: &Path, args: &[String]) -> Result<String, String> {
                 clocks += cpu.clocks;
                 if args.iter().any(|arg| arg == "--emu") {
                     let mut cores = 0;
-                    for &(name, path) in crate::emu::CORES {
-                        if !Path::new(path).is_file() {
-                            continue;
-                        }
+                    for (name, path) in crate::emu::installed_cores() {
                         let run = crate::emu::run_core(
-                            Path::new(path),
+                            &path,
                             &rom,
                             0x10,
                             1,
