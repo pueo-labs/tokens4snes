@@ -576,6 +576,14 @@ LEITNER_INT:
     lda #$1e
     sta CGDATA
 
+    stz BGMODE
+    stz TM
+    stz TS
+    rep #$20
+    .a16
+    stz z:DP_LAST_PAD
+    sep #$20
+    .a8
     lda #$0f
     sta INIDISP
     lda #1

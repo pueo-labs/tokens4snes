@@ -544,6 +544,11 @@ CANARY_VAL   = $ac35
     sta a:W_PREV_WORD
     jsr load_sram
     jsr refresh_chips
+    rep #$20
+    .a16
+    stz z:DP_LAST_PAD
+    sep #$20
+    .a8
     lda #1
     sta a:W_READY
     lda #$81

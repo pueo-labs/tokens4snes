@@ -36,7 +36,7 @@ W_RESULTS    = $0400 ; 8 cases * 192 B = $0400..$09ff
 
 MODEL_BANK   = $01
 CANARY_VAL   = $ac35
-MAX_MORAE    = 32
+MAX_MORAE    = 31    ; 4 + 31*6 = 190 B <= 192 B per-case result stride
 
 ; Bank 1 ($01:8000, segment SOUND1) tables:
 JA_NUM_CASES = $8008 ; u16

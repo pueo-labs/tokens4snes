@@ -991,8 +991,17 @@ slip_table:
     lda #$10
     sta BG3SC
     stz BG34NBA
+    stz BG3HOFS
+    stz BG3HOFS
+    stz BG3VOFS
+    stz BG3VOFS
     lda #$04
     sta TM
+    rep #$20
+    .a16
+    stz z:DP_LAST_PAD
+    sep #$20
+    .a8
 
     jsr refresh_hud
     jsr dma_hud

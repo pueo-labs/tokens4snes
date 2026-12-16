@@ -379,12 +379,16 @@ CANARY_VAL   = $ac35
     sta a:BGMODE
     lda #$14                ; OBJ ($10) + BG3 ($04)
     sta a:TM
-    lda #$02                ; 8x8 and 16x16 sprites, OBJ base $0000
+    lda #$00                ; 8x8 and 16x16 sprites, OBJ base $0000 (non-overlapping with BG3 $4000)
     sta a:OBJSEL
     lda #$40
     sta a:BG3SC
     lda #$03
     sta a:BG34NBA
+    stz a:BG3HOFS
+    stz a:BG3HOFS
+    stz a:BG3VOFS
+    stz a:BG3VOFS
 
     ; Period palette: deep slate field ($24C4), cream ink ($6F7B), brass highlight ($1EFE)
     stz a:CGADD

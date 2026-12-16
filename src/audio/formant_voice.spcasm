@@ -392,8 +392,7 @@ play_voiced:
     mov $f2,#$03
     mov a,tmp_hi
     mov $f3,a
-    mov $f2,#$5c
-    mov $f3,#$00
+    ; Leave KOFF=$06 set (voices 1 & 2) so real S-DSP 64-cycle polling never drops KOFF
     mov $f2,#$4c
     mov $f3,#$01
     ret
@@ -411,8 +410,7 @@ use_v1:
     mov $f2,#$13
     mov a,tmp_hi
     mov $f3,a
-    mov $f2,#$5c
-    mov $f3,#$00
+    ; Leave KOFF=$05 set (voices 0 & 2) across the 64-cycle S-DSP polling period
     mov $f2,#$4c
     mov $f3,#$02
     ret
@@ -443,8 +441,7 @@ fric_set:
     mov $f2,#$3c
     mov $f3,#$44
 fric_kon:
-    mov $f2,#$5c
-    mov $f3,#$00
+    ; KOFF=$03 keeps voices 0 & 1 off across 64-cycle polling while Voice 2 keys on
     mov $f2,#$4c
     mov $f3,#$04
     ret
@@ -462,8 +459,7 @@ play_stop:
     mov $f3,#$00
     mov $f2,#$23
     mov $f3,#$04
-    mov $f2,#$5c
-    mov $f3,#$00
+    ; KOFF=$03 keeps voices 0 & 1 off across 64-cycle polling while Voice 2 keys on
     mov $f2,#$4c
     mov $f3,#$04
     ret

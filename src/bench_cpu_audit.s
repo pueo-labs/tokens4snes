@@ -101,6 +101,7 @@ DP_RELOC   = $0250          ; Relocated direct page for V2
     lda #$8f
     sta a:INIDISP
     stz a:NMITIMEN
+    stz a:HDMAEN
     ppu_quiet
 
     ; Zero result block $0400..$043F and status $0010..$001F

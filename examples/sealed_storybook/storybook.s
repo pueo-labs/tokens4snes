@@ -684,6 +684,8 @@ BOOK_BITS:
     beq @dsh
     cmp #'*'
     beq @st
+    cmp #'/'
+    beq @sl
 @sp:
     lda #0
     rts
@@ -695,6 +697,9 @@ BOOK_BITS:
     rts
 @st:
     lda #40
+    rts
+@sl:
+    lda #42
     rts
 .endproc
 
@@ -782,6 +787,12 @@ BOOK_BITS:
 @st_draw:
     ldy #(15*32+4)*2
     jsr draw_wram_str
+    lda a:W_PROOF_VIEW
+    beq @no_pv
+    ldx #str_proof & $ffff
+    ldy #(18*32+4)*2
+    jsr draw_wram_str
+@no_pv:
     rts
 .endproc
 
@@ -860,6 +871,10 @@ BOOK_BITS:
     sta BG3SC
     lda #$03
     sta BG34NBA
+    stz BG3HOFS
+    stz BG3HOFS
+    stz BG3VOFS
+    stz BG3VOFS
 
     ; Upload 2bpp font ($C2:0000 -> VRAM $3000)
     lda #$80
@@ -987,10 +1002,11 @@ book_pal:
     .word $637b, $14a5, $4294, $14a5
     .word $637b, $0c77, $4294, $0c77
 
-str_hdr:  .asciiz "THE SEALED STORYBOOK"
-str_memo: .asciiz "ROM MEMO - PRESS Y AND A"
-str_wax:  .asciiz "WAX SEAL VERIFIED 16/16"
-str_crk:  .asciiz "CRACKED SEAL - MISMATCH"
+str_hdr:   .asciiz "THE SEALED STORYBOOK"
+str_memo:  .asciiz "ROM MEMO - PRESS Y AND A"
+str_wax:   .asciiz "WAX SEAL VERIFIED 16/16"
+str_crk:   .asciiz "CRACKED SEAL - MISMATCH"
+str_proof: .asciiz "PROOF VIEW - PRESS A TO SEAL"
 
 .segment "HEADER"
 .ifdef STORYBOOK_EXHIROM

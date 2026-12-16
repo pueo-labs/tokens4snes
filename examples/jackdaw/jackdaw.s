@@ -779,7 +779,7 @@ marker_str:
 @lit_lp:
     cpy #16
     bcs @put_act
-    cpx #20
+    cpx #19
     bcs @put_act
     rep #$20
     .a16
@@ -794,10 +794,12 @@ marker_str:
     plx
     cmp #65
     bcc @lit_nx
-    ; Included literal! If lit >= 8, emit '!' then 3-char percept code; else 3-char code.
+    ; Included literal! If lit >= 8, emit '!' then 3-char percept code (needs 5 cols <= 22).
     tya
     cmp #8
     bcc @pos_lit
+    cpx #18
+    bcs @put_act
     lda #'!'
     sta a:W_THOUGHT_TX,x
     inx
@@ -1234,8 +1236,17 @@ str_table:
     lda #$10                ; BG3 tilemap at $1000
     sta BG3SC
     stz BG34NBA             ; BG3 tiles at $0000
+    stz BG3HOFS
+    stz BG3HOFS
+    stz BG3VOFS
+    stz BG3VOFS
     lda #$04                ; BG3 visible
     sta TM
+    rep #$20
+    .a16
+    stz z:DP_LAST_PAD
+    sep #$20
+    .a8
 
     jsr refresh_hud
     jsr dma_hud
@@ -1302,21 +1313,54 @@ str_table:
     ; L ($0020) / R ($0010) -> open / cycle readable "nest of thoughts" viewer!
     lda z:DP_EDGE
     bit #$0030
-    beq @chk_lesson
+    beq @chk_x
+    pha
     sep #$20
     .a8
     lda a:W_THOUGHT_ON
     bne @cyc_th
+    pla
+    pla
     lda #1
     sta a:W_THOUGHT_ON
     stz a:W_THOUGHT_A
     bra @draw_th
 @cyc_th:
+    rep #$20
+    .a16
+    pla
+    bit #$0020              ; L decrements, R increments
+    beq @cyc_inc
+    sep #$20
+    .a8
+    lda a:W_THOUGHT_A
+    dec a
+    and #$03
+    sta a:W_THOUGHT_A
+    bra @draw_th
+@cyc_inc:
+    sep #$20
+    .a8
     lda a:W_THOUGHT_A
     inc a
     and #$03
     sta a:W_THOUGHT_A
 @draw_th:
+    jsr sync_diag
+    jsr refresh_hud
+    jmp @main_loop
+
+@chk_x:
+    .a16
+    ; X ($0040) -> toggle thought viewer open/closed cleanly
+    lda z:DP_EDGE
+    bit #$0040
+    beq @chk_lesson
+    sep #$20
+    .a8
+    lda a:W_THOUGHT_ON
+    eor #1
+    sta a:W_THOUGHT_ON
     jsr sync_diag
     jsr refresh_hud
     jmp @main_loop
@@ -1380,12 +1424,11 @@ str_table:
     sta a:W_FINAL_LFSR
     sep #$20
     .a8
-    ; Refresh thought viewer if open
+    ; Refresh thought viewer + BG3 HUD if open
     lda a:W_THOUGHT_ON
     beq @skip_r
     jsr format_thought
-    lda #1
-    sta a:W_HUD_DIRTY
+    jsr refresh_hud
 @skip_r:
     jmp @main_loop
 .endproc

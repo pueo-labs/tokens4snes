@@ -172,7 +172,12 @@ reset:
     plb
     lda #$80
     sta INIDISP
+    stz NMITIMEN
+    stz HDMAEN
     ppu_quiet
+    stz BGMODE
+    stz TM
+    stz TS
     lda #$0f
     sta INIDISP
     lda #$80

@@ -918,6 +918,7 @@ bit_tbl:
 
     rep #$20
     .a16
+    stz z:DP_LAST_PAD
     lda #CANARY_VAL
     sta a:W_CANARY
     sep #$20

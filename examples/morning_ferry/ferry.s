@@ -69,6 +69,8 @@ W_STATE_CRC   = $0210 ; u16 = CRC-16 of W_REC_STATE[16]
 W_JOURN_CRC   = $0212 ; u16 = CRC-16 of W_TOK_JOURNAL[120]
 W_HUD_DIRTY   = $0214 ; u8
 W_NMI_CNT     = $0216 ; u16
+W_SNAP_COUNT  = $0218 ; u8  = valid snapshots in ring (0..4)
+W_SNAP_TOKS   = $0219 ; 4 B = saved W_TOK_DONE per snapshot slot
 
 W_REC_STATE   = $0240 ; 16 B recurrent hidden state
 W_NEXT_STATE  = $0250 ; 16 B scratch next state
@@ -247,7 +249,7 @@ marker_str:
     rts
 .endproc
 
-; Push current W_REC_STATE[16] into 4-slot WRAM undo ring W_SNAP_RING (#145).
+; Push current W_REC_STATE[16] + W_TOK_DONE into 4-slot WRAM undo ring W_SNAP_RING (#145).
 .proc push_wram_snapshot
     .a8
     .i16
@@ -256,6 +258,14 @@ marker_str:
     rep #$20
     .a16
     and #$00ff
+    tax
+    sep #$20
+    .a8
+    lda a:W_TOK_DONE
+    sta a:W_SNAP_TOKS,x
+    rep #$20
+    .a16
+    txa
     asl
     asl
     asl
@@ -275,13 +285,26 @@ marker_str:
     inc a
     and #$03
     sta a:W_SNAP_HEAD
+    lda a:W_SNAP_COUNT
+    cmp #4
+    bcs @cnt_ok
+    inc a
+    sta a:W_SNAP_COUNT
+@cnt_ok:
     rts
 .endproc
 
-; L button: restore prior snapshot from WRAM ring!
+; L button: restore prior snapshot from WRAM ring when populated!
 .proc undo_wram_snapshot
     .a8
     .i16
+    lda a:W_SNAP_COUNT
+    bne @has_snap
+    stz a:W_UNDO_OK
+    rts
+@has_snap:
+    dec a
+    sta a:W_SNAP_COUNT
     lda a:W_SNAP_HEAD
     dec a
     and #$03
@@ -289,6 +312,21 @@ marker_str:
     rep #$20
     .a16
     and #$00ff
+    tax
+    sep #$20
+    .a8
+    ; Keep MODEL OFF authored completion intact; on MODEL ON restore token count too.
+    lda a:W_AUTH_READY
+    bne @skip_tok
+    lda a:W_SNAP_TOKS,x
+    sta a:W_TOK_DONE
+    cmp #TARGET_TOKS
+    bcs @skip_tok
+    stz a:W_LETTER_DONE
+@skip_tok:
+    rep #$20
+    .a16
+    txa
     asl
     asl
     asl
@@ -948,8 +986,19 @@ str_table:
     lda #$10
     sta BG3SC
     stz BG34NBA
+    stz BG3HOFS
+    stz BG3HOFS
+    stz BG3VOFS
+    stz BG3VOFS
     lda #$04
     sta TM
+    rep #$20
+    .a16
+    stz z:DP_LAST_PAD
+    sep #$20
+    .a8
+    ; Seed initial undo ring slot with booted anchor/resumed state
+    jsr push_wram_snapshot
 
     jsr refresh_hud
     jsr dma_hud
@@ -981,6 +1030,8 @@ str_table:
     .a16
     bit #$2000              ; SELECT: toggle MODEL OFF/ON
     bne @b_sel
+    bit #$0800              ; UP: previous correspondent
+    bne @b_up
     bit #$0400              ; DOWN: next correspondent
     bne @b_dn
     bit #$0020              ; L: undo WRAM snapshot
@@ -999,7 +1050,18 @@ str_table:
     lda a:W_MODEL_ON
     eor #1
     sta a:W_MODEL_ON
+    jsr refresh_hud
     jmp @main_loop
+
+@b_up:
+    sep #$20
+    .a8
+    lda a:W_CORR_ID
+    bne @u_dec
+    lda #3
+@u_dec:
+    dec a
+    bra @c_ok
 
 @b_dn:
     sep #$20
@@ -1011,8 +1073,15 @@ str_table:
     lda #0
 @c_ok:
     sta a:W_CORR_ID
+    stz a:W_TOK_DONE
+    stz a:W_LETTER_DONE
+    stz a:W_AUTH_READY
+    stz a:W_SNAP_HEAD
+    stz a:W_SNAP_COUNT
     jsr load_rom_anchor
+    jsr push_wram_snapshot
     jsr update_crcs
+    jsr refresh_hud
     jmp @main_loop
 
 @b_l:
@@ -1020,6 +1089,7 @@ str_table:
     .a8
     jsr undo_wram_snapshot
     jsr update_crcs
+    jsr refresh_hud
     jmp @main_loop
 
 @b_st:
