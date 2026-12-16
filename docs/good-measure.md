@@ -93,8 +93,12 @@ Connect a recorder to the audio output, press Select in the notebook and choose 
 
 ## How the song is made
 
-Every stage is a rule, and the footer says so: RULE WRITER   MODEL OFF.
-No trained model chooses anything on this cartridge.
+Every stage on the default 256 KiB cartridge is a rule, and the footer says
+so: RULE WRITER   MODEL OFF. No trained model runs on the default volatile
+cartridge; the Wave 16B learned lyric-fix model (`#83`, `#200`), blind-listening
+pack builder (`song-listen-pack`, `#42`), and opt-in 2-slot `T4S Slot v1`
+battery favorites harness (`#198`) are verified separately via
+`song-writer-check` while keeping the shipped default ROM volatile pending `#171`.
 [Songwriter on the 65816](../examples/good_measure/writer.inc) |
 [Rust reference](../tools/tokens4snes-cli/src/measure_song.rs) |
 [Word lists](../tools/tokens4snes-cli/src/measure_words.rs)
@@ -155,10 +159,13 @@ reproduces the performance exactly; the encore does that. The songbook is
 a ring of the last four records in powered WRAM. The cartridge has no SRAM,
 by design for this title, so songs last for the session (#40, #82).
 
-Any stage can be swapped for a learned one later. A model that proposes the
-topic, the lines or the melody only has to fill the same recipe fields, and
-the compiler, the band and the screens stay as they are. Issue #83 tracks
-that songwriter. Until it lands, the footer keeps saying MODEL OFF.
+Any stage can be swapped for a learned one without changing the compiler, band,
+or screens. Wave 16B (`#83`, `#42`, `#200`, `#198`, PR `#235`) landed the
+`t4s-pkg-v1` family 6 song writer, 16 runtime-hooked Matt notebook poses,
+`song-listen-pack --out <dir>` equal-loudness blind-listening pack builder, and
+an opt-in `T4S Slot v1` 2-slot battery favorites bench (`song-writer-check`).
+On the default volatile cartridge, the footer keeps saying MODEL OFF until
+blind listening beats the rule writer and `#171` approves any default change.
 
 ## The band
 
@@ -344,10 +351,10 @@ recognizable recurring motif remain open in issue #42.
 
 ## Remaining work
 
-- A human listening comparison of the three feels and of fixed against
-  unfixed drafts (#41).
-- A learned songwriter that fills the same recipe (#83), and saves for the
-  songbook if the owner decides this title should keep songs (#82).
+- A human listening comparison of the three feels, of fixed against unfixed
+  drafts (`#41`), and of the randomized `song-listen-pack` blind set (`#42`, `#83`).
+- Owner decision (`#171`) on whether to promote the opt-in `#198` `T4S Slot v1`
+  favorites edition or keep the default cartridge volatile (`#82`).
 - Bigger word lists, more forms, and a key change for the last chorus.
 - Audio timing under concurrent inference (#43).
 [Game design](https://github.com/pueo-labs/tokens4snes/issues/40) |

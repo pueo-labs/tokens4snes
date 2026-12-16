@@ -6,7 +6,7 @@
 
 Machine learning on a stock Super Nintendo, from games and a text terminal to speech and music tools.
 
-The cartridge models run on the console's own 5A22 CPU in original 65816 assembly, on plain LoROM with no added chip. Sound comes from native SPC700 code. The Rust tools train, pack and check each model. A host experiment becomes a cartridge result only after two independent emulators match the Rust integer reference.
+The cartridge models run on the console's own 5A22 CPU in original 65816 assembly, on plain LoROM, 4 MiB HiROM, or 6 MiB ExHiROM (D24) with no added chip. Sound comes from native SPC700 code. The Rust tools train, pack and check each model. A host experiment becomes a cartridge result only after two independent emulators match the Rust integer reference.
 
 | **T4S Chat v1** · [Try the assistant](docs/models/chat-v1.md) | **Super Midnight Signal** · [Follow the beam](docs/games.md) |
 | :--- | :--- |
@@ -45,25 +45,28 @@ Open `build/midnight.sfc` or `build/good-measure.sfc` in a SNES emulator. For th
 
 For [Quick mode](docs/models/chat-v1.md#quick-mode), add `--quick` and open `build/chat-quick.sfc`. Start reuses six fixed prompt positions. Press R, Y, then X to calculate SIX TIMES NINE directly on the SNES. X also searches 64 reference cards. Both paths fit beside the same model in 512 KiB.
 
-`"$cli" playtest-kit` builds the [playtest lineup](docs/playtest.md) into `build/playtest/`. Use `"$cli" playtest-check` to verify the copied kit. For a kit without external checkpoints, add `--authored-only` to both commands.
+`"$cli" playtest-kit` builds the 42-cartridge plain LoROM [playtest lineup](docs/playtest.md) into `build/playtest/`. Use `"$cli" playtest-check` to verify the copied kit. Add `--authored-only` for a kit without external checkpoints, and add `--extended` to include all 19 Wave 14-19 cartridges (61 total, including 4 MiB HiROM builds).
 
 ## Games
 
 | Game | What you do | Model | Guide |
 | --- | --- | --- | --- |
 | Super Midnight Signal | Keep the night watch, investigate a transmission and file the logbook while the console writes the radio reply. English and Japanese. | `stories260K`, optional | [Guide](docs/midnight-signal.md) |
-| A Good Measure | Watch Matt write a full song page by page and play it in the backyard. Hand him a word or hum a lick if you like. | Rule writer, model next (#83) | [Guide](docs/good-measure.md) |
-| Postcard Harbor, Scene Composer | Type a caption and the console draws a four-ink print, or composes a scene with a painter's show. | Learned print model, rule planner | [Catalog](docs/games.md#scene-composer) |
-| The Vanishing Act | Fool a volunteer whose gaze comes from a 32-byte learned policy. | Decision policy | [Model lab](docs/model-lab.md#the-vanishing-act) |
+| A Good Measure | Watch Matt write a full song page by page and play it in the backyard. Hand him a word or hum a lick if you like. | Rule writer + opt-in `#83`/`#198`/`#200` | [Guide](docs/good-measure.md) |
+| Postcard Harbor, Scene Composer, Parlor Sketch | Type a caption for a four-ink print, watch Wren compose a scene, or buzz in on MOSAIC reveals and Fix It clues (4M/6M). | Learned print/planner/critic models | [Catalog](docs/games.md#scene-composer) |
+| The Vanishing Act, Riposte, Jackdaw | Fool a gaze-policy volunteer, fence an adaptive 8-state rival, or praise-teach a 16-clause SRAM Tsetlin bird. | Decision policies, on-console Tsetlin learner | [Catalog](docs/games.md) · [Model lab](docs/model-lab.md#the-vanishing-act) |
 | The Last Waltz and Moon Post | Choose a passenger for the ball, or deliver three parcels and unlock a [midnight tap dance](docs/audio/moon-post.wav). | None | [Board the ferry](docs/playtest.md#the-last-waltz) |
-| Comet Dispatch, Ferry Chest, Notice Board, Turtle, Intermission Club, Ferry Post | Orbital routing, a museum case, a village mystery, a pond walk, a comedy club and a harbor voyage. | Optional live lines | [Catalog](docs/games.md) |
-| Night Bus | Ride three electronic tracks and [play the drop](docs/audio/salt-air-break.wav). [House](docs/audio/salt-air.wav) · [Drum and bass](docs/audio/slipstream.wav) · [Swing](docs/audio/blue-hour.wav) | None | [Ride the bus](docs/night-bus.md) |
+| Comet Dispatch, Ferry Chest, Notice Board, Turtle, Intermission Club, Ferry Post, Signal Watch, The Bell Below | Orbital routing, a museum case, village mysteries, a pond walk, a comedy club, a harbor voyage, weather watch, and a layered-town mystery. | Optional live lines, `bell-below-v1` | [Catalog](docs/games.md) |
+| Night Bus, Woodshed, Singing Telegram | Three electronic tracks, a 12-bar blues trio living inside the SPC700 (`2 KiB` resident model), and a formant-sung telegram. | SPC700 Markov trio, Option A voice | [Night Bus](docs/night-bus.md) · [Catalog](docs/games.md) |
 | Pulse Deck, Afterimage Sessions | A six-voice call and response game, a blind listening quiz and [shareable mixes](docs/save-format.md#afterimage-sessions) of [Glass Ferry](docs/audio/glass-ferry.wav). | None | [Pulse Deck](docs/pulse-deck.md) · [Afterimage](docs/afterimage-sessions.md) |
-| Voice Workshop, Signal Voice | Type a phrase and hear it, with a portrait that follows the sound CPU. | Duration model | [Voice](docs/voice-and-portrait.md) |
+| Voice Workshop, Signal Voice, Night Line, Night School | Speak typed phrases, dial late-night callers with Option A speech, or study kana with Leitner SRAM boxes. | Duration/LTS front end, Option A voice | [Voice](docs/voice-and-portrait.md) · [Catalog](docs/games.md) |
+| Lantern Quiz, Copy Desk, Fair Copy, The Sealed Storybook | Zero-stall ROM fact-card quiz and wire fact-checker, pad-only poetry desk, and wax-sealed memoized tales. | Shared `#146` fact cards, live proof view | [Catalog](docs/games.md) |
+| Harbor Almanac, Morning Ferry, Super Midnight Desk, Super Agent Studio | Three-thread assistant desk with Quill chips and tools, 120-token power-cut-safe pen pal, 256-pos character desk, and tool studio. | Closed tools, `#145` recurrent SRAM runtime | [Catalog](docs/games.md) |
+| Idea Machine, Bindery | Generate and revise buildable game pitches (`IP1` hand-off matrix) or author a 5-scene branching sound novel into Game Maker. | `idea-critic-v1`, `#73` planner | [Idea Machine](docs/idea-machine.md) · [Catalog](docs/games.md) |
 | Rune's Desk, Action Desk | The model as an instrument: decoding controls, a cache inspector and legal-action scoring. | `stories260K` | [Verification](docs/verification.md#playable-terminal-decoding-settings) |
 | T4S Chat v1 | Type up to 30 letters and spaces, interrupt a turn or inspect its cache. | Local chat checkpoint | [Build and replay](docs/models/chat-v1.md) |
 
-You can [export Postcard Harbor saves](docs/save-format.md) as PNG artwork, full captions and single-card batteries, or restore a complete backup.
+You can export legacy 2 KiB creative saves ([save format](docs/save-format.md)) and 8/32 KiB unified `T4S Slot v1` batteries ([save slots](docs/save-slots.md)) as PNG artwork, MIDI, 32 kHz S-DSP WAV audio, text, and single-slot batteries, or restore a complete backup.
 
 ## How it is verified
 
@@ -83,7 +86,7 @@ Public CI builds pinned Snes9x and Mesen-S cores and replays controller input, k
 
 ## Roadmap
 
-Waves 1 to 11 built and proved the platform. Waves 12 to 20 bring console-made models for text, pictures, speech, music and decisions into the games, then qualify hardware and regions. [Issue-by-issue plan](docs/delivery-plan.md) · [Unattended playtests](docs/watch-check.md) · [Roadmap](ROADMAP.md) · [Open issues](https://github.com/pueo-labs/tokens4snes/issues)
+Waves 1 to 11 built and proved the stock platform. Waves 12 through 21 have landed code, integer references, dual-core Snes9x/Mesen-S CI receipts, extended preflight, rights auditing (`rights-check`), publication dry runs (`publish-dryrun`), and bug-hunt/security hardening across the 4 MiB HiROM and 6 MiB ExHiROM catalog. Local RTX 4090 multi-100M training runs, human playtests/blind listening, physical SNES hardware qualification (`#68`), and owner policy decisions (`#171`) remain explicitly gated. [Issue-by-issue plan](docs/delivery-plan.md) · [Unattended playtests](docs/watch-check.md) · [Roadmap](ROADMAP.md) · [Open issues](https://github.com/pueo-labs/tokens4snes/issues)
 
 Harbor Almanac is the planned flagship assistant, targeting 4 MiB HiROM and 6 MiB ExHiROM. The model shape depends on native kernel measurements and routing experiments. [Model program](docs/models/model-program.md) · [Decision D25](docs/decisions.md#d25-a-general-assistant-cartridge-is-the-flagship-text-product) · [Model work index](https://github.com/pueo-labs/tokens4snes/issues/86)
 
@@ -97,8 +100,8 @@ The [native ternary benchmark](docs/verification.md#native-ternary-projections) 
 
 | If you want to... | Start here |
 | --- | --- |
-| Design a game around an on-console model | [Game design field guide](docs/model-game-design.md) · [Native agent research](docs/native-agent-research.md) |
-| Train and compare models for the console | [Custom models](docs/models/README.md) · [Model lab](docs/model-lab.md) |
+| Design a game around an on-console model | [Game design field guide](docs/model-game-design.md) · [Native agent research](docs/native-agent-research.md) · [Route Finder](docs/route-finder.md) · [Idea Machine](docs/idea-machine.md) |
+| Train and compare models for the console | [Custom models](docs/models/README.md) · [Model lab](docs/model-lab.md) · [Save slots](docs/save-slots.md) |
 | Understand the cartridge, arithmetic and timing | [Architecture](docs/architecture.md) · [Math](docs/math.md) · [Optimization](docs/optimization.md) · [Measured kernels](docs/65816-optimization.md) |
 | Trace a decision or compare related work | [Decisions](docs/decisions.md) · [Principles](PRINCIPLES.md) · [Hardware research](docs/research.md) · [Prior art](docs/prior-art.md) |
 | See how it relates to the NES sibling | [Feature parity](docs/feature-parity.md) · [Tokens4NES](https://github.com/pueo-labs/Tokens4NES) |

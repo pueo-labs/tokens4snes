@@ -205,11 +205,11 @@ Image 24. A plays Early Return. B holds the kick for two more bars. Y plays [Gla
 
 Image 25. A guitarist writes a song in his notebook, then plays it for the neighbors in the backyard with the words on screen. Image 26 is the earlier cadence cartridge with a learned bass answer.
 
-**Controls:** image 25 plays by itself. X opens the idea card: Left and Right choose a word, A hands it over, B closes it, and Y switches to humming. When humming, Down, Left, Up and Right hum four notes, up to eight, and A hands the lick over. In the notebook, Select opens the songbook: Select steps through the last four songs, A plays one outside and X plays a studio tape. Press B to stop the tape or close the book. Start rests or wakes outside the tape deck. Image 26, after a take with the notebook open: Y chooses FITTED, CONTOUR RULE or AUTHORED, Left leaves space and Right answers.
+**Controls:** image 25 plays by itself. Press R to toggle cozy mode (COZY OFF asks READY FOR THE CONCERT? and waits for A). X opens the idea card: Left and Right choose a word, A hands it over, B closes it, and Y switches to humming. When humming, Down, Left, Up and Right hum four notes, up to eight, and A hands the lick over. In the notebook, Select opens the songbook: Select steps through the last four songs, A plays one outside and X plays a studio tape. Press B to stop the tape or close the book. Start rests or wakes outside the tape deck. Image 26, after a take with the notebook open: Y chooses FITTED, CONTOUR RULE or AUTHORED, Left leaves space and Right answers.
 
-**Try this:** image 25: watch one whole song without touching the pad. Then hand him the word STARS, and later hum a lick that climbs. Does each song sound like a guitar song? Do the words fit the tune? Image 26: audition all three bass choices.
+**Try this:** image 25: watch one whole song without touching the pad. Toggle R to test cozy mode off, then hand him the word STARS, and later hum a lick that climbs. Does each song sound like a guitar song? Do the words fit the tune? Image 26: audition all three bass choices.
 
-**Battery** none. **Waits** about 30 s of notebook pages before each song. Each song lasts 2 to 3 minutes.
+**Battery** none on the default volatile ROM (an opt-in `T4S Slot v1` 2-slot favorites harness is verified separately in `song-writer-check`, #198). **Waits** about 30 s of notebook pages before each song. Each song lasts 2 to 3 minutes.
 
 ## Super story terminal
 
@@ -273,7 +273,7 @@ Image 35. A portrait speaks two syllable orders from three shared sound units, a
 
 ## Kana listening
 
-Image 36 plays ASA, SAMA and MAMA with two timing policies. This kit builds the fixture edition, whose durations exist for regression tests. Listening judgments need the fitted edition from `voice-duration --listen --labels`.
+Image 36 plays ASA, SAMA and MAMA with two timing policies. This kit builds the fixture edition, whose durations exist for regression tests. Under the December 2026 Japanese data rules (#80), JSUT/JVS/JSSS/ReazonSpeech are retired and rejected fail-closed; new timing fits use permitted sources (Kokoro Speech Dataset, Common Voice JA CC0, ITA Unlicense, or owned fixtures) verified by `speech-ja-check`.
 
 **Controls:** D-pad Left and Right choose the reading. A plays per-phone timing, X plays phrase-edge timing and B stops.
 
@@ -324,3 +324,155 @@ Tap Up for one bar without drums, Down for a rising snare build or Right for a [
 Hold L to cut new drum hits. Let go just before the next downbeat. Hold R to roll the snare, then release it to return to the written part. L wins if both are down. Try a roll in the last bar of the break, then bring the kick back yourself. The top lights show hits, the lower row counts bars.
 
 **Battery** none. **Waits** a short sample upload on power-up.
+
+## Parlor Sketch
+
+Image 43 (4 MiB FastROM HiROM; add `--exhirom` for 6 MiB ExHiROM, D24). A drawing-room guessing game where the console reveals Scene Composer pictures through hardware MOSAIC (`$2106`) stages, plus Wren's Fix It repair round.
+
+**Controls:** Up and Down choose among six captions, A buzzes in early for more points, and X switches to Fix It mode.
+
+**Battery** 32 KiB SRAM (best score and skill byte). **Waits** none.
+
+## Woodshed
+
+Image 44 (4 MiB FastROM HiROM; `--exhirom` optional). A 12-bar blues in F trio living inside the SPC700's 64 KiB audio RAM (`2 KiB` resident Markov model, `999 B` BRR samples, stereo echo).
+
+**Controls:** Up and Down step tempo (`96/120/144/160 BPM`), A cues a drum fill, L toggles stop-time/trading fours, Select switches MODEL ON/OFF, X/Y/B play live vibraphone solo voices, and Start restarts cleanly at bar 1.
+
+**Battery** none. **Waits** a short SPC700 bank upload at power-up.
+
+## Singing Telegram
+
+Image 45 (4 MiB FastROM HiROM; `--exhirom` optional). Pick an occasion and let the 65816 draft a 4-line verse while the SPC700 vamps, then sing it syllable-by-syllable with Option A formant synthesis and karaoke highlight.
+
+**Controls:** Up and Down choose the occasion, A drafts and sings, B cancels mid-line, and X replays the finished telegram.
+
+**Battery** none. **Waits** none.
+
+## Jackdaw
+
+Image 46 (4 MiB FastROM HiROM; `--exhirom` optional). A praise-taught bird powered by a multiplication-free 16-clause Tsetlin learner that updates live in battery SRAM and shows its readable clauses on screen.
+
+**Controls:** Left and Right browse shiny/drab trinkets, A offers and praises, Y withholds praise, L opens the readable thought viewer, X checks the second lesson, and Start resets to a verified clean slate.
+
+**Battery** 32 KiB two-copy SRAM. **Waits** none.
+
+## Riposte
+
+Image 47 (4 MiB FastROM HiROM; `--exhirom` optional). A fencing salle comparing an authored rival with an adaptive 8-state rival that reads your habits inside the bout while showing visible stance tells.
+
+**Controls:** Left (feint), Up (parry), Right (lunge), A confirms the bout action, Select toggles Authored vs Adaptive rival, and Start starts a rematch after a bout ends.
+
+**Battery** none. **Waits** none.
+
+## Super Agent Studio
+
+Image 48 (32 KiB SlowROM LoROM). A four-tab pad instrument (`SCENE`, `SKILLS`, `CONTEXT`, `BENCH`) hosting the closed Wave 17B tool kernels, wire codec v2, and Wave 1 benchmark summary.
+
+**Controls:** L and R switch tabs, Up and Down select items, A runs the selected kernel/tool trace, and B cancels.
+
+**Battery** none. **Waits** none.
+
+## Lantern Quiz
+
+Image 49 (4 MiB FastROM HiROM; `--exhirom` optional). A zero-stall trivia host refereed by 16 shared ROM fact cards (`#146`) with an interactive Fact-Card Challenge check.
+
+**Controls:** Up and Down highlight an answer, A submits, L opens the Fact-Card Challenge view, and Start begins a rematch when the round ends.
+
+**Battery** none. **Waits** none.
+
+## Copy Desk
+
+Image 50 (4 MiB FastROM HiROM; `--exhirom` optional). Fact-check 20 wire items against shared `#146` ROM fact cards: spot plausible false numbers before they go to print.
+
+**Controls:** A approves (`PRINT`), B spikes (`KILL`), X inspects the Clippings File card, and Start opens a fresh edition after the shift ends.
+
+**Battery** none. **Waits** none.
+
+## Harbor Almanac
+
+Image 51 (4 MiB FastROM HiROM; `--exhirom` optional). Three-thread assistant desk (Rune, Mara, Rune #2) combining Quill next-word chips, verified closed tools, ROM fact cards, and battery tray notes.
+
+**Controls:** L and R switch threads, D-pad and A type or accept chips, X runs tool/card lookup, Start submits, and B cancels safely.
+
+**Battery** 32 KiB SRAM. **Waits** none in authored/tool mode.
+
+## Super Midnight Desk
+
+Image 52 (32 KiB SlowROM LoROM + 8 KiB SRAM). Original-character 256-position conversation desk with isolated contact threads, explicit forgetting, and cold-boot SRAM recall.
+
+**Controls:** L and R switch contacts, D-pad and A select prompts, Start logs the turn, and B resets the active draft.
+
+**Battery** 8 KiB SRAM. **Waits** none.
+
+## Morning Ferry
+
+Image 53 (4 MiB FastROM HiROM; `--exhirom` optional). Pen-pal letter writer demonstrating 120-token recurrent generation with a 16-token two-copy battery SRAM journal (`#145`, `#158`) built to survive mid-letter power cuts.
+
+**Controls:** A steps or resumes the letter, L undoes via the 4-slot WRAM snapshot ring, Select toggles MODEL ON/OFF, Up/Down navigate fact slips, and Start begins a new crossing.
+
+**Battery** 32 KiB two-copy SRAM. **Waits** none in deterministic replay.
+
+## Night School
+
+Image 54 (4 MiB FastROM HiROM; `--exhirom` optional). A 16-card Kana spaced-repetition tutor using Leitner boxes in two-copy battery SRAM with zero-leak hints and clean learner reset.
+
+**Controls:** Up and Down choose an answer, A checks it, X opens the card hint, and Start resets the learner journal.
+
+**Battery** 32 KiB two-copy SRAM. **Waits** none.
+
+## Fair Copy
+
+Image 55 (4 MiB FastROM HiROM; `--exhirom` optional). A pad-only poetry and prose desk with opt-in ROM rhyme chips (never auto-inserted), explicit before/after diff rewrites, and CRC-16 battery SRAM export.
+
+**Controls:** D-pad and A select words or chips, L previews a rewrite diff (A accepts, B cancels), and Start commits to battery SRAM.
+
+**Battery** 32 KiB SRAM. **Waits** none.
+
+## Night Line
+
+Image 56 (4 MiB FastROM HiROM; `--exhirom` optional). A late-night telephone drama where dialing `100` (Speaking Clock), `204` (Harbor Baker), or `999` (Operator) plays Option A formant speech with speaker isolation and SRAM redial.
+
+**Controls:** D-pad and A dial digits, B hangs up immediately with audio mute, X redials the saved number after cold boot, and Select toggles captions-only mute.
+
+**Battery** 32 KiB SRAM. **Waits** none.
+
+## The Sealed Storybook
+
+Image 57 (4 MiB FastROM HiROM; `--exhirom` optional). Four ROM-memoized stories where you can read instantly or open Proof View to watch the 65816 recompute all 16 tokens live and stamp a `WAX SEAL` in battery SRAM.
+
+**Controls:** Left and Right choose a book, A turns pages (or runs live recomputation in Proof View), Y toggles Proof View, and B steps back.
+
+**Battery** 32 KiB two-copy SRAM. **Waits** none.
+
+## Signal Watch
+
+Image 58 (32 KiB SlowROM LoROM + 8 KiB SRAM). Standalone harbor weather watch built as the second `#20` Game Maker genre, using the shared Wait Companion (`#97`).
+
+**Controls:** Up and Down inspect barometer/buoy/radio clues, A records a clue or files `HOLD CLEAR` / `SOUND WARNING`, X requests a live forecast, and B cancels cleanly.
+
+**Battery** 8 KiB SRAM. **Waits** none.
+
+## The Bell Below
+
+Image 59 (32 KiB SlowROM LoROM + 8 KiB SRAM). A Mode 1 layered-town mystery with pad keyboard, fast verb/object strip, SPC700 return-visit bell motifs, and a bounded 65816 witness-juxtaposition classifier with authored fallback.
+
+**Controls:** L and R switch focus between Scene, Command Line, and Notebook; D-pad and A type or select discovered words; Select toggles MODEL ON/OFF; B mutes the bell motif.
+
+**Battery** 8 KiB SRAM (cold-boot return visits alter both the town sky and the bell motif). **Waits** none.
+
+## Idea Machine
+
+Image 60 (32 KiB SlowROM LoROM + 8 KiB `T4S Slot v1` SRAM). Generates, critiques, and revises buildable game pitches on the 65816, saves `IdeaPitch` records to `T4S Slot v1` SRAM, and draws a `21x21` RGB hand-off matrix (`IP1-...`) that feeds `game-maker new --from-idea`.
+
+**Controls:** A runs `PLAN -> CRITIQUE -> REVISE`, B cancels mid-round cleanly, Y browses pitches, and X saves/shows the hand-off matrix.
+
+**Battery** 8 KiB `T4S Slot v1` SRAM. **Waits** none.
+
+## Bindery
+
+Image 61 (4 MiB FastROM HiROM; `--exhirom` optional for 6 MiB ExHiROM, D24). Build a 5-scene branching sound novel on the console with `#73` planner backdrops, Quill text, a native Proof Checker, Play Mode, two-copy `BN01` battery SRAM, and PC export into `game-maker new --from-save`.
+
+**Controls:** L and R switch Outline, Proof Check, and Play Mode; D-pad and A edit scene captions, backdrops, flags, and exits; Start binds to battery SRAM.
+
+**Battery** 32 KiB two-copy SRAM. **Waits** none.
