@@ -1,6 +1,6 @@
 # Delivery plan for the open issues
 
-Refreshed on 2026-12-16 against `main` plus Wave 21 (PRs `#248` to `#250`), covering **all 101 open issues** (`#1` through `#222`) and recording the **21 issues closed** across Waves 12 and 13 (`#5`, `#19`, `#44`, `#45`, `#87`, `#88`, `#94`, `#96`, `#98`, `#100`, `#101`, `#102`, `#103`, `#104`, `#105`, `#111`, `#112`, `#124`, `#127`, `#180`, `#207`).
+Refreshed on 2026-12-16 against Wave 21 (PRs `#248` to `#250`) and the closures made after merge `e80770b`. The review covers issues `#1` through `#222`. **29 issues are closed:** the 21 closed across Waves 12 and 13 (`#5`, `#19`, `#44`, `#45`, `#87`, `#88`, `#94`, `#96`, `#98`, `#100`, `#101`, `#102`, `#103`, `#104`, `#105`, `#111`, `#112`, `#124`, `#127`, `#180`, `#207`) plus `#15`, `#16`, `#17`, `#97`, `#99`, `#141`, `#151`, and `#153`. **93 issues remain open.**
 
 Each open issue has exactly one primary row below, mapped to a wave, its landed PR receipts, and the exact remaining gate (`Code + dual-core CI`, `Local 4090 GPU`, `Human playtest / blind listening`, `Physical SNES hardware`, or `Owner decision`). The linked issue keeps its full acceptance criteria. Read [the roadmap](../ROADMAP.md#waves) for release gates and [the model program](models/model-program.md) for the two board profiles.
 
@@ -11,14 +11,14 @@ Each open issue has exactly one primary row below, mapped to a wave, its landed 
 | Wave 12 | Baseline, controls, budgets, playable controls | 9 | 5 | Complete (`#209` to `#215`) | Human playtest / listening (`#40`, `#41`, `#43`, `#55`), slate review (`#156`) |
 | Wave 13 | Custom-model foundation, trainer, boards, kernels | 12 | 19 | Complete (`#216` to `#226`, `#231`) | Local 4090 GPU runs, alternate GPU hardware, owner judge labels, `#133`/`#171` packing decision |
 | Wave 14 | Pictures, critic, shape writer, save slots, Parlor Sketch | 0 | 7 | Complete (`#227` to `#231`) | Human 2AFC / recognizability, NES cross-repo link (`#72`), flash-cart save test, Quick Draw approval (`#171`) |
-| Wave 15 | Independent S-DSP, English/JA speech, Signal Voice | 0 | 4 | Complete (`#232`, `#233`) | Blinded human intelligibility, native JA review, Kokoro corpus alignment, live 5-layer listening |
+| Wave 15 | Independent S-DSP, English/JA speech, Signal Voice | 1 | 3 | Complete (`#232`, `#233`); `#99` closed | Blinded human intelligibility, native JA review, Kokoro corpus alignment, live 5-layer listening |
 | Wave 16 | Music, SPC700 models, Woodshed, Singing Telegram | 0 | 9 | Complete (`#234`, `#235`) | Blind listening (`#42`, `#83`, `#161`, `#169`), edition decision (`#198`/`#171`) |
-| Wave 17 | Decisions, on-console learners, tools, fact cards | 0 | 14 | Complete (`#236` to `#238`) | Human playtest (`#159`, `#160`, `#162`, `#170`), real-cart SRAM drills |
+| Wave 17 | Decisions, on-console learners, tools, fact cards | 2 | 12 | Complete (`#236` to `#238`); `#141` and `#151` closed | Human playtest (`#159`, `#160`, `#162`, `#170`), real-cart SRAM drills |
 | Wave 18 | Assistant reliability, Quill, Harbor-2, flagship & games | 0 | 22 | Complete (`#239` to `#242`) | 4090 flagship/dense training runs, human usability, overnight physical battery trial |
-| Wave 19 | Finish games, The Bell Below, kit, maker, route finder | 0 | 14 | Complete (`#243` to `#245`) | Human playtest across catalog, second-author modding trial (`#20`), blind club tags (`#9`), pitch ranking (`#69`/`#79`) |
-| Wave 20 | Preflight, auditor, rights, publication, hardware | 0 | 7 | Code/CI complete (`#246`, `#247`) | Physical NTSC-J / NTSC-U / PAL runs (`#68`), owner decisions (`#171`), parked compute (`#154`), release sign-off (`#49`) |
-| Wave 21 | Full-tree 65816/SPC700 bug hunt, Rust security/clippy, docs & extended playtest kit | - | - | Complete (`#248`, `#249`, `#250`) | Source-only `v0.11.0` tag; `v1.0.0` waits on `#68` + `#171` |
-| **Total** | **Waves 12 through 21** | **21** | **101** | **98/101 code/CI complete; 3 pure owner/hardware gates (`#68`, `#154`, `#171`)** | **Separated clearly per issue below** |
+| Wave 19 | Finish games, The Bell Below, kit, maker, route finder | 2 | 12 | Complete (`#243` to `#245`); `#15` and `#97` closed | Human playtest across catalog, second-author modding trial (`#20`), blind club tags (`#9`), pitch ranking (`#69`/`#79`) |
+| Wave 20 | Preflight, auditor, rights, publication, hardware | 3 | 4 | Code/CI complete (`#246`, `#247`); `#16`, `#17`, and `#153` closed | Physical NTSC-J / NTSC-U / PAL runs (`#68`), owner decisions (`#171`), parked compute (`#154`), release sign-off (`#49`) |
+| Wave 21 | Full-tree 65816/SPC700 bug hunt, Rust security/clippy, docs & extended playtest kit | - | - | Complete (`#248`, `#249`, `#250`) | Source-only `v0.11.0` tag on this green `main`; `v1.0.0` waits on `#68` + `#171` |
+| **Total** | **Waves 12 through 21** | **29** | **93** | **90/93 still-open issues are code/CI complete; 3 pure owner/hardware gates (`#68`, `#154`, `#171`)** | **Separated clearly per issue below** |
 
 ## Execution order and rules
 
@@ -101,11 +101,11 @@ The [MDA framework](https://aaai.org/papers/ws04-04-001-mda-a-formal-approach-to
 
 ## Wave 15. Make speech useful
 
-**All 4 issues have landed code, integer references, and dual-core Snes9x/Mesen-S CI receipts (PR `#232` + Wave 15 speech suite); remaining gates are blinded human listening, native Japanese review, and real-corpus alignment runs:**
+**`#99` is closed. The other 3 issues have landed code, integer references, and dual-core Snes9x/Mesen-S CI receipts (PR `#232` + Wave 15 speech suite). Their remaining gates are blinded human listening, native Japanese review, and real-corpus alignment runs:**
 
 | Issue | Area | Landed receipts | Next evidence and remaining gate |
 | --- | --- | --- | --- |
-| [#99](https://github.com/pueo-labs/tokens4snes/issues/99) | S-DSP reference | PR `#232` (`sdsp-check`, Apache-2.0 32 kHz S-DSP + SPC700 runner, `r >= 0.980`, 3/3 planted defects, WAV export) | **Hardware audio cross-check** on recorded physical SNES output (`#68`). |
+| [#99](https://github.com/pueo-labs/tokens4snes/issues/99) | S-DSP reference | PR `#232` (`sdsp-check`, Apache-2.0 32 kHz S-DSP + SPC700 runner, `r >= 0.980`, 3/3 planted defects, WAV export) | **Closed** 2026-12-16. Physical audio comparison stays on `#68`. |
 | [#77](https://github.com/pueo-labs/tokens4snes/issues/77) | Speech front end | Wave 15 PR 2 (`speech-fe-check`, `3,677 B <= 16 KiB`, `99.0%` OOV CART vs `59.6%` rules, `7.75 ms` MAE, T0 exact) | **Sealed evaluation + blinded human listening** on held-out English words. |
 | [#8](https://github.com/pueo-labs/tokens4snes/issues/8) | Signal Voice | Wave 15 PR 2 (`signal-voice-check`, `2,500 B <= 4 KiB` ARAM Option A formant voice, `0f` onset, `1f` NMI mouth skew, mute/cancel/fault) | **Blinded human word transcription + full 5-layer `stories260K` live listening integration.** |
 | [#80](https://github.com/pueo-labs/tokens4snes/issues/80) | Japanese | Wave 15 PR 2 (`speech-ja-check`, JSUT/JVS/JSSS/ReazonSpeech rejected, 128 B mora timing, 24/24 kana lines, 92-pc mora-BPE, T0 exact) | **Native Japanese speaker review + real Kokoro/Common Voice JA corpus alignment runs.** |
@@ -133,12 +133,12 @@ The [MDA framework](https://aaai.org/papers/ws04-04-001-mda-a-formal-approach-to
 | PR slice | Issue | Area | Landed receipts and remaining gate |
 | --- | --- | --- | --- |
 | `17A` (`#236`) | [#78](https://github.com/pueo-labs/tokens4snes/issues/78) | Game decisions | **Landed (`decisions-check`):** unified decision benchmark across Vanishing Act, Comet Dispatch and TURTLE (`t4s-pkg-v1` family 5); **remaining:** broader challengers + human playtest. |
-| `17A` (`#236`) | [#151](https://github.com/pueo-labs/tokens4snes/issues/151) | On-console learners | **Landed (`learners-check`):** multiplication-free 65816 Tsetlin learner + bit-exact Rust twin verifying online updates, forgetting, overflow, SRAM bounds and training parity. |
+| `17A` (`#236`) | [#151](https://github.com/pueo-labs/tokens4snes/issues/151) | On-console learners | **Closed** 2026-12-16. **Landed (`learners-check`):** multiplication-free 65816 Tsetlin learner + bit-exact Rust twin verifying online updates, forgetting, overflow, SRAM bounds and training parity. |
 | `17A` (`#236`, `#248`) | [#159](https://github.com/pueo-labs/tokens4snes/issues/159) | Jackdaw | **Landed (`jackdaw-check`):** 4M/6M praise-taught bird (`examples/jackdaw/`) with readable `L` thought viewer, preference reversal, and clean-slate `Start` reset; **remaining:** human playtest + real-cart SRAM drill. |
 | `17A` (`#236`, `#248`) | [#160](https://github.com/pueo-labs/tokens4snes/issues/160) | Riposte | **Landed (`riposte-check`):** 4M/6M fencing salle (`examples/riposte/`) with visible tells, fixed vs adaptive 8-state rival, `Start` rematch; **remaining:** human playtest. |
 | `17B` (`#237`) | [#139](https://github.com/pueo-labs/tokens4snes/issues/139) | Turn machine | **Landed (`studio-check` + unit tests):** typed Rust turn machine (`initial state -> action -> final state`), frozen benchmark, direct + rules controls. |
 | `17B` (`#237`) | [#140](https://github.com/pueo-labs/tokens4snes/issues/140) | Wire codec v2 | **Landed (`studio-check` + unit tests):** speaker/tool/slot/mode codec round-tripping calculator/note frames and failing closed on malformed frames. |
-| `17B` (`#237`) | [#141](https://github.com/pueo-labs/tokens4snes/issues/141) | Tool catalog | **Landed (`studio-check`):** closed tool catalog (`Pure`, `Session`, `ConfirmPersist`), Rust refs, 65816 kernels, cancel/duplicate/refusal proofs. |
+| `17B` (`#237`) | [#141](https://github.com/pueo-labs/tokens4snes/issues/141) | Tool catalog | **Closed** 2026-12-16. **Landed (`studio-check`):** closed tool catalog (`Pure`, `Session`, `ConfirmPersist`), Rust refs, 65816 kernels, cancel/duplicate/refusal proofs. |
 | `17B` (`#237`) | [#138](https://github.com/pueo-labs/tokens4snes/issues/138) | Tool data | **Landed (`ci host` + unit tests):** execution-first verified trace generator with template-disjoint splits and negative families. |
 | `17B` (`#237`) | [#144](https://github.com/pueo-labs/tokens4snes/issues/144) | Policy margin | **Landed (`studio-check`):** calibrated first-token margin with abstention vs strict rules scoring action, args and state separately. |
 | `17B` (`#237`) | [#27](https://github.com/pueo-labs/tokens4snes/issues/27) | Tool selection | **Landed (`studio-check` + `action-desk-check`):** first-token vs phrase tie-break vs abstaining selector with coverage and wrong-call reporting. |
@@ -182,10 +182,10 @@ The [MDA framework](https://aaai.org/papers/ws04-04-001-mda-a-formal-approach-to
 
 | PR slice | Issue | Area | Landed receipts and remaining gate |
 | --- | --- | --- | --- |
-| `19A` (`#243`) | [#15](https://github.com/pueo-labs/tokens4snes/issues/15) | 65816 kit | **Landed (`kit-companion-check`):** relocatable direct-page (`D=$1200`) DMA-safe kit lifecycle with live `B`-cancel and second consumer (`Signal Watch`). |
+| `19A` (`#243`) | [#15](https://github.com/pueo-labs/tokens4snes/issues/15) | 65816 kit | **Closed** 2026-12-16. **Landed (`kit-companion-check`):** relocatable direct-page (`D=$1200`) DMA-safe kit lifecycle with live `B`-cancel and second consumer (`Signal Watch`). |
 | `19A` (`#243`) | [#3](https://github.com/pueo-labs/tokens4snes/issues/3) | Notice Board | **Landed (`maker-wave19-check`):** edited Notice Board deterministic regeneration across all 12 graph edges and 31 pad checkpoints on both cores. |
 | `19A` (`#243`, `#248`) | [#20](https://github.com/pueo-labs/tokens4snes/issues/20) | SNES game maker | **Landed (`maker-wave19-check`, `idea-machine-check`, `bindery-check`):** second genre (`signal-watch`), `game-maker new --from-idea` / `--from-save`, standalone verify; **remaining:** second-author usability trial. |
-| `19A` (`#243`, `#248`) | [#97](https://github.com/pueo-labs/tokens4snes/issues/97) | Wait companion | **Landed (`kit-companion-check`):** reusable `wait_companion.inc` with 10 step poses, 0 extra frames, 4-scanline peak, identical T2 token CRC (`$8318`) with companion ON vs OFF. |
+| `19A` (`#243`, `#248`) | [#97](https://github.com/pueo-labs/tokens4snes/issues/97) | Wait companion | **Closed** 2026-12-16. **Landed (`kit-companion-check`):** reusable `wait_companion.inc` with 10 step poses, 0 extra frames, 4-scanline peak, identical T2 token CRC (`$8318`) with companion ON vs OFF. |
 | `19B` (`#244`) | [#2](https://github.com/pueo-labs/tokens4snes/issues/2) | Midnight Signal | **Landed (`catalog-wave19-check`):** bilingual EN/JA second-visit battery callbacks verified on both cores; **remaining:** longer live weights + human playtest. |
 | `19B` (`#244`) | [#4](https://github.com/pueo-labs/tokens4snes/issues/4) | Super Museum | **Landed (`catalog-wave19-check`):** Ferry Chest SRAM second-visit and turntable/live guard verified; **remaining:** additional cases + human playtest. |
 | `19B` (`#244`) | [#9](https://github.com/pueo-labs/tokens4snes/issues/9) | Intermission Club | **Landed (`catalog-wave19-check`):** two-room SRAM set-list second visit verified; **remaining:** blind club-tag listening study. |
@@ -203,10 +203,10 @@ The [MDA framework](https://aaai.org/papers/ws04-04-001-mda-a-formal-approach-to
 
 | PR slice | Issue | Area | Landed receipts and remaining gate |
 | --- | --- | --- | --- |
-| `20A` (`#246`, `#249`) | [#16](https://github.com/pueo-labs/tokens4snes/issues/16) | SNES preflight | **Landed (`preflight-check` in `ci host`):** LoROM 64 KiB SRAM aliasing, far-bank OOB, static D3 HDMA `BBAD`/`HDMAEN`, weight-column/header overlap (5/5 planted twins rejected fail-closed). |
-| `20A` (`#246`) | [#17](https://github.com/pueo-labs/tokens4snes/issues/17) | Native auditor | **Landed (`cpu-audit-check`):** 3-way 65816 cross-check (`0/32` disagreements across analytical, Rust `Cpu`, Snes9x 1.63, Mesen-S) + planted 1-bit divergence + auto-joypad phase bench. |
+| `20A` (`#246`, `#249`) | [#16](https://github.com/pueo-labs/tokens4snes/issues/16) | SNES preflight | **Closed** 2026-12-16. **Landed (`preflight-check` in `ci host`):** LoROM 64 KiB SRAM aliasing, far-bank OOB, static D3 HDMA `BBAD`/`HDMAEN`, weight-column/header overlap (5/5 planted twins rejected fail-closed). |
+| `20A` (`#246`) | [#17](https://github.com/pueo-labs/tokens4snes/issues/17) | Native auditor | **Closed** 2026-12-16. **Landed (`cpu-audit-check`):** 3-way 65816 cross-check (`0/32` disagreements across analytical, Rust `Cpu`, Snes9x 1.63, Mesen-S) + planted 1-bit divergence + auto-joypad phase bench. |
 | `20B` (`#247`, `#249`) | [#49](https://github.com/pueo-labs/tokens4snes/issues/49) | Rights gate | **Landed (`rights-check` in `ci host`):** digest-verified inventory across all tracked assets, 69 PNGs, 20 WAVs, 43 sealed-manifest entries, homebrew notice, 6/6 planted controls; **remaining:** owner sign-off before any binary/weight publication. |
-| `20B` (`#247`, `#249`) | [#153](https://github.com/pueo-labs/tokens4snes/issues/153) | Publication | **Landed (`model-card`, `publish-dryrun` in `ci host`):** model cards with Wilson 95% CIs, local `t4s-pkg-v1` candidate repo stager/validator (`bell-below-v1`, `idea-critic-v1`, `harbor-3.5m-pre1` blocked), 5/5 planted controls, 0 uploads; **remaining:** manual upload after `#171`. |
+| `20B` (`#247`, `#249`) | [#153](https://github.com/pueo-labs/tokens4snes/issues/153) | Publication | **Closed** 2026-12-16. **Landed (`model-card`, `publish-dryrun` in `ci host`):** model cards with Wilson 95% CIs, local `t4s-pkg-v1` candidate repo stager/validator (`bell-below-v1`, `idea-critic-v1`, `harbor-3.5m-pre1` blocked), 5/5 planted controls, 0 uploads. Hugging Face upload stays on `#171`. |
 | `Gate` | [#68](https://github.com/pueo-labs/tokens4snes/issues/68) | Hardware & regions | **Physical SNES hardware gate (pause for console run):** run bilingual routes under NTSC-J, NTSC-U and PAL 50 Hz; record board, console, controller, video, token IDs and CRC for every profile. |
 | `Gate` | [#171](https://github.com/pueo-labs/tokens4snes/issues/171) | Owner decisions | **Owner decision gate (pause before flipping defaults):** record explicit choices on publishing host, share-alike eligibility, 4-vs-5 ternary packing, peripherals, Quick Draw, and edition defaults. |
 | `Gate` | [#154](https://github.com/pueo-labs/tokens4snes/issues/154) | Rented compute | **Parked owner-spend gate:** keep local 4090 path reproducible; zero rental, external job or spend without explicit approval. |

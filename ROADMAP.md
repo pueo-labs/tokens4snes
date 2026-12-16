@@ -6,12 +6,12 @@ The evidence and decision history for Waves 1 to 11 is in [docs/roadmap-history.
 
 ## What to work on next
 
-The [issue-by-issue delivery plan](docs/delivery-plan.md) maps **all 101 open issues** reviewed on 2026-12-16 (plus the 21 issues closed across Waves 12 and 13) across Waves 12 through 21 with concrete PR receipts and explicit remaining gates. **Waves 12 through 20B and Wave 21 (full-tree 65816/SPC700 bug hunt, Rust security/clippy hardening, and documentation refresh)** have landed their cartridge code, integer references, host tooling, and dual-core Snes9x/Mesen-S CI receipts (PRs `#209` through `#250`).
+The [issue-by-issue delivery plan](docs/delivery-plan.md) maps the issues reviewed on 2026-12-16 across Waves 12 through 21 with concrete PR receipts and explicit remaining gates. **29 issues are closed** (21 across Waves 12 and 13, plus `#15`, `#16`, `#17`, `#97`, `#99`, `#141`, `#151`, and `#153` after merge `e80770b`). **93 remain open.** **Waves 12 through 20B and Wave 21 (full-tree 65816/SPC700 bug hunt, Rust security/clippy hardening, and documentation refresh)** have landed their cartridge code, integer references, host tooling, and dual-core Snes9x/Mesen-S CI receipts (PRs `#209` through `#250`).
 
 What remains next sits cleanly behind four non-CI gates:
 1. **Local RTX 4090 multi-100M training runs** (`#39`, `#122` to `#135`, `#142`, `#143`, `#76`, `#149`, `#150`, `#90`) and owner judge labels (`#137`).
 2. **Human playtest, blind listening, and second-author usability trials** across the playable catalog (`#40` to `#43`, `#55`, `#73` to `#80`, `#83`, `#20`, `#157` to `#170`, `#222`).
-3. **Recorded physical SNES hardware qualification** across NTSC-J, NTSC-U, and PAL 50 Hz (`#68`, `#82`, `#99`).
+3. **Recorded physical SNES hardware qualification** across NTSC-J, NTSC-U, and PAL 50 Hz (`#68`, `#82`). The S-DSP reference (`#99`) is closed. A physical audio comparison still belongs to `#68`.
 4. **Explicit owner decisions** on publishing host, share-alike policy, 4-vs-5 ternary packing, peripherals, Quick Draw, and edition defaults (`#171`, `#133`, `#49`, `#23`, `#72`, `#154`, `#156`).
 
 ## Where things stand
@@ -162,7 +162,8 @@ Waves describe release gates. Run host experiments and playtest existing cartrid
 
 ### Wave 21: bug hunt, security hardening, and documentation refresh (code/CI complete)
 - Landed PRs `#248` through `#250`: full-tree 65816/SPC700 bug hunt, real-hardware PPU/S-DSP init hardening, and controller/HUD polish across 32 assembly/SPC700 files (`#248`); Rust CLI/trainer security/panic hardening, unified `SealedBinding` manifest parity, `--force` consistency, refreshed `--help`, and zero strict Rust 1.96 `clippy -D warnings` issues (`#249`); refreshed roadmap/delivery plan/catalog/verification docs and opt-in 61-cartridge `playtest-kit --extended` (`#250`).
-- **Exit:** source-only tag `v0.11.0` on a single green `main`; `v1.0.0` remains reserved for physical SNES hardware qualification (`#68`) and owner sign-off (`#171`).
+- After merge `e80770b`, issues `#15`, `#16`, `#17`, `#97`, `#99`, `#141`, `#151`, and `#153` were closed. This revision records those closures. 93 issues stay open.
+- **Exit:** source-only tag `v0.11.0` on this green `main`. `v1.0.0` remains reserved for physical SNES hardware qualification (`#68`) and owner sign-off (`#171`).
 
 ## How a wave lands
 
