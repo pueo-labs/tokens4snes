@@ -36,7 +36,7 @@ On the shorter run both cores returned to the notebook after the first concert a
 | Item | SHA-256 |
 | --- | --- |
 | TURTLE ROM | `585fe8073c59fd9415c20719a393e1dabd83008768c97812df5a5fb6e7eae674` |
-| A Good Measure ROM | `de32a45ee69d74a8e1b882d10bb4470dfe5f812f90024428f8a1c5e1dc3feb29` |
+| A Good Measure ROM | `c1ad0fd11690294dc28a4e49c3e112ae6cb3a506b40e4c953b597572e4579f58` |
 | Snes9x core | `29d3df5ab3f5d26b4ac1feff67e5b8b5b2cd0ec3b8bb8cf38c34ba65b99daec7` |
 | Mesen-S core | `8083168bc455a689bee89f0a329e8d91d82e6649583791a6c69de282b19fb397` |
 | Pond event sequence, both 72,200-field runs | `e7a86b14a455a964afcc1e28e3fecd376843787a5f4de5f18f17516f5f45f57f` |

@@ -213,7 +213,7 @@ Choose fresh paths for captures and recordings. An existing file stops the expor
 applause for each route, plus the studio tape screen. `--songs` writes the three outdoor performances and `studio-tape.wav`, a dry take of PORCH LIGHT ON with its lead-in and three seconds after the last sample above 32 in either channel.
 
 The cartridge is a 256 KiB (2 Mbit) SlowROM LoROM with no SRAM:
-`de32a45ee69d74a8e1b882d10bb4470dfe5f812f90024428f8a1c5e1dc3feb29`.
+`c1ad0fd11690294dc28a4e49c3e112ae6cb3a506b40e4c953b597572e4579f58`.
 Code and text are in bank 0, the two halves of the sound bank in banks 1
 and 2, the songwriter's tables and words in bank 3, the 676 background tiles
 in bank 4, and the maps, palettes and the 160 crowd sprite tiles in bank 5.
@@ -323,7 +323,7 @@ respectively. Both rooms use one DSP voice. The composition build takes
 ```
 
 The 32 KiB composition cartridge has SHA-256
-`5a12fcd3b02c6b2652ec29f249e911f74a0addd79e10ddbc304bb9203959a098`.
+`9035f63d443c016f66f4f414309e18e379f6f8f3fb16184bc8c44334298ed4ea`.
 Snes9x 1.63 and Mesen-S replayed all twelve combinations of released tune,
 chooser and request. Before each edit they also checked the open notebook's
 chooser line and both footer rows. The notebook capture and linked WAVs come from Snes9x. Four diagnostic score substitutions also render each remaining

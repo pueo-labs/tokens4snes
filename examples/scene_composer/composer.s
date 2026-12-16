@@ -365,6 +365,9 @@ ROW25 = TEXT+320
     stz HDMAEN
     rep #$20
     .a16
+    ; Clear DONE immediately so a dirty-WRAM boot never exposes stale $0010=1
+    ; before the full low-RAM wipe completes past frame 1.
+    stz DONE
     ; Clear low RAM below the stack.
     ldx #$1efe
 @clear:

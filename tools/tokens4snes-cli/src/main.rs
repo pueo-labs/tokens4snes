@@ -94,6 +94,8 @@ mod route_finder;
 mod idea_machine;
 mod bindery;
 mod cpu_audit;
+mod rights_gate;
+mod publish_dryrun;
 mod rune;
 mod reading_room;
 mod composer;
@@ -295,6 +297,9 @@ fn dispatch() -> Result<(), String> {
         "bindery-check" => finish("bindery-check", json, bindery::run_check(&args)),
         "preflight-check" => finish("preflight-check", json, sfc::preflight_self_test(&repo)),
         "cpu-audit-check" => finish("cpu-audit-check", json, cpu_audit::check(&repo, &args)),
+        "rights-check" => finish("rights-check", json, rights_gate::check_repo(&repo)),
+        "model-card" => finish("model-card", json, publish_dryrun::run_model_card(&repo, &args)),
+        "publish-dryrun" => finish("publish-dryrun", json, publish_dryrun::run_publish_dryrun(&repo, &args)),
         cmd @ ("ferry-post" | "ferry-check") => finish(cmd, json, projection::ferry_post::run(&repo, &args, cmd == "ferry-check")),
         "screens" => finish("screens",json,screens::run(&repo,&args)),
         "save" | "saves" => finish(&args[0], json, save::run(&args)),
