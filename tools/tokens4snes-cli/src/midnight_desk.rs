@@ -89,9 +89,10 @@ pub(crate) fn build_rom(repo: &Path) -> Result<Vec<u8>, String> {
     Ok(rom)
 }
 
-pub(crate) fn build_target(repo: &Path, out: &Path) -> Result<String, String> {
+pub(crate) fn build_target(repo: &Path, args: &[String], out: &Path) -> Result<String, String> {
+    let force = args.iter().any(|a| a == "--force");
     let rom = build_rom(repo)?;
-    rombuild::publish_file(out, &rom, false)?;
+    rombuild::publish_file(out, &rom, force)?;
     Ok(format!(
         "built {} (LoROM 32K + 8K SRAM, {}, 256-pos Super Midnight Desk character host)",
         out.display(),

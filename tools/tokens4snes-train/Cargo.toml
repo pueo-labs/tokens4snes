@@ -6,7 +6,7 @@ license = "Apache-2.0"
 description = "Optional GPU trainer for Tokens4SNES stock-fit students (decision D21)"
 publish = false
 
-# Separate from the CLI so the CLI keeps its sha2-only dependency rule.
+# Separate from the CLI so the CLI keeps its minimal dependency rule (sha2 + flate2).
 # The default build trains on the CPU; GPU backends are opt-in features.
 [features]
 default = ["flex"]

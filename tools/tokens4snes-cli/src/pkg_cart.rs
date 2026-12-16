@@ -391,6 +391,16 @@ fn derive_pack_dims(pkg: &VerifiedPackage) -> Result<PackDims, String> {
             .find(|t| t.name == name)
             .ok_or_else(|| format!("package {:?} missing tensor {name:?}", m.name))
     };
+    let emb_dim = || -> Result<usize, String> {
+        let emb = find_t("emb")?;
+        if emb.shape.len() < 2 || emb.shape[0] == 0 || emb.shape[1] == 0 {
+            return Err(format!(
+                "package {:?} emb tensor must have 2D shape [vocab, d_model], got {:?}",
+                m.name, emb.shape
+            ));
+        }
+        Ok(emb.shape[1])
+    };
     let find_l = |name: &str| {
         m.layers
             .iter()
@@ -404,11 +414,11 @@ fn derive_pack_dims(pkg: &VerifiedPackage) -> Result<PackDims, String> {
         .len();
     match m.family {
         ModelFamily::StockTransformer => {
-            let emb = find_t("emb")?;
+            let d_model = emb_dim()?;
             let w1 = find_l("w1")?;
             let whead = find_l("whead")?;
             Ok(PackDims {
-                d_model: emb.shape[1],
+                d_model,
                 d_hidden: w1.rows,
                 d_out: whead.rows,
                 n_experts: 1,
@@ -419,12 +429,12 @@ fn derive_pack_dims(pkg: &VerifiedPackage) -> Result<PackDims, String> {
             })
         }
         ModelFamily::RecurrentText => {
-            let emb = find_t("emb")?;
+            let d_model = emb_dim()?;
             let wrouter = find_l("wrouter")?;
             let wup = find_l("wup_e0")?;
             let whead = find_l("whead")?;
             Ok(PackDims {
-                d_model: emb.shape[1],
+                d_model,
                 d_hidden: wup.rows,
                 d_out: whead.rows,
                 n_experts: wrouter.rows,
@@ -435,11 +445,11 @@ fn derive_pack_dims(pkg: &VerifiedPackage) -> Result<PackDims, String> {
             })
         }
         ModelFamily::PicturePlanner => {
-            let emb = find_t("emb")?;
+            let d_model = emb_dim()?;
             let wenc = find_l("wenc")?;
             let wplan = find_l("wplan")?;
             Ok(PackDims {
-                d_model: emb.shape[1],
+                d_model,
                 d_hidden: wenc.rows,
                 d_out: wplan.rows,
                 n_experts: 1,
@@ -450,10 +460,10 @@ fn derive_pack_dims(pkg: &VerifiedPackage) -> Result<PackDims, String> {
             })
         }
         ModelFamily::Critic => {
-            let emb = find_t("emb")?;
+            let d_model = emb_dim()?;
             let whid = find_l("whid")?;
             Ok(PackDims {
-                d_model: emb.shape[1],
+                d_model,
                 d_hidden: whid.rows,
                 d_out: 1,
                 n_experts: 1,
@@ -464,10 +474,10 @@ fn derive_pack_dims(pkg: &VerifiedPackage) -> Result<PackDims, String> {
             })
         }
         ModelFamily::SpeechFrontend => {
-            let emb = find_t("emb")?;
+            let d_model = emb_dim()?;
             Ok(PackDims {
-                d_model: emb.shape[1],
-                d_hidden: emb.shape[1],
+                d_model,
+                d_hidden: d_model,
                 d_out: 3,
                 n_experts: 1,
                 n_steps: (input_len / 2).max(1),
@@ -491,11 +501,11 @@ fn derive_pack_dims(pkg: &VerifiedPackage) -> Result<PackDims, String> {
             })
         }
         ModelFamily::SongWriter => {
-            let emb = find_t("emb")?;
+            let d_model = emb_dim()?;
             let whid = find_l("whid")?;
             let wevt = find_l("wevt")?;
             Ok(PackDims {
-                d_model: emb.shape[1],
+                d_model,
                 d_hidden: whid.rows,
                 d_out: wevt.rows,
                 n_experts: 1,
@@ -564,14 +574,24 @@ pub fn pack_verified(
                 .iter()
                 .find(|x| x.name == name)
                 .ok_or("missing tensor spec")?;
-            let rows = t.shape[0];
+            let rows = *t.shape.first().ok_or("empty tensor shape")?;
             let cols = *t.shape.get(1).unwrap_or(&1);
+            let (rows_u8, cols_u8) = if name == "luts" {
+                ((rows & 0xFF) as u8, (cols & 0xFF) as u8)
+            } else {
+                (
+                    u8::try_from(rows)
+                        .map_err(|_| format!("tensor {name:?} rows {rows} exceeds 255"))?,
+                    u8::try_from(cols)
+                        .map_err(|_| format!("tensor {name:?} cols {cols} exceeds 255"))?,
+                )
+            };
             descs[slot] = DescEntry {
                 addr: p.addr,
                 bank: p.bank,
                 format: format_code(t.format),
-                rows: (rows & 0xFF) as u8,
-                cols: (cols & 0xFF) as u8,
+                rows: rows_u8,
+                cols: cols_u8,
                 shift: 0,
                 scale_slot: 0xFF,
             };
@@ -590,6 +610,10 @@ pub fn pack_verified(
         let wp = placements
             .get(&l.tensor_name)
             .ok_or_else(|| format!("missing placement for {:?}", l.tensor_name))?;
+        let l_rows = u8::try_from(l.rows)
+            .map_err(|_| format!("layer {:?} rows {} exceeds 255", l.tensor_name, l.rows))?;
+        let l_cols = u8::try_from(l.cols)
+            .map_err(|_| format!("layer {:?} cols {} exceeds 255", l.tensor_name, l.cols))?;
         let scale_slot = if let Some(sname) = &l.scale_tensor {
             let sslot = scale_slot_for_weight_slot(wslot)?;
             let sp = placements
@@ -599,7 +623,7 @@ pub fn pack_verified(
                 addr: sp.addr,
                 bank: sp.bank,
                 format: format_code(TensorFormat::RowScaleU16U8),
-                rows: (l.rows & 0xFF) as u8,
+                rows: l_rows,
                 cols: 3,
                 shift: 0,
                 scale_slot: 0xFF,
@@ -612,8 +636,8 @@ pub fn pack_verified(
             addr: wp.addr,
             bank: wp.bank,
             format: format_code(l.format),
-            rows: (l.rows & 0xFF) as u8,
-            cols: (l.cols & 0xFF) as u8,
+            rows: l_rows,
+            cols: l_cols,
             shift: l.shift,
             scale_slot,
         };
@@ -624,14 +648,21 @@ pub fn pack_verified(
     hdr[0..8].copy_from_slice(b"T4SPKG1\0");
     hdr[8] = pkg.manifest.family.id();
     hdr[9] = pkg.manifest.rounding as u8;
-    hdr[10] = dims.d_model as u8;
-    hdr[11] = dims.d_hidden as u8;
-    hdr[12] = (dims.d_out & 0xFF) as u8;
+    hdr[10] = u8::try_from(dims.d_model)
+        .map_err(|_| format!("d_model {} exceeds 255", dims.d_model))?;
+    hdr[11] = u8::try_from(dims.d_hidden)
+        .map_err(|_| format!("d_hidden {} exceeds 255", dims.d_hidden))?;
+    hdr[12] = u8::try_from(dims.d_out)
+        .map_err(|_| format!("d_out {} exceeds 255", dims.d_out))?;
     hdr[13] = 1; // n_layers
-    hdr[14] = dims.n_experts as u8;
-    hdr[15] = dims.n_steps as u8;
-    hdr[16] = dims.input_len as u8;
-    hdr[17] = dims.frag_len as u8;
+    hdr[14] = u8::try_from(dims.n_experts)
+        .map_err(|_| format!("n_experts {} exceeds 255", dims.n_experts))?;
+    hdr[15] = u8::try_from(dims.n_steps)
+        .map_err(|_| format!("n_steps {} exceeds 255", dims.n_steps))?;
+    hdr[16] = u8::try_from(dims.input_len)
+        .map_err(|_| format!("input_len {} exceeds 255", dims.input_len))?;
+    hdr[17] = u8::try_from(dims.frag_len)
+        .map_err(|_| format!("frag_len {} exceeds 255", dims.frag_len))?;
     hdr[18] = 1; // cancel_step (substep 1)
     hdr[19] = 0; // flags
     hdr[20..22].copy_from_slice(&dims.threshold_i16.to_le_bytes());
@@ -957,8 +988,15 @@ struct FamilyRefOut {
 fn eval_package_ref(pkg: &VerifiedPackage) -> Result<FamilyRefOut, String> {
     let m = &pkg.manifest;
     let dims = derive_pack_dims(pkg)?;
-    let luts = ParsedLuts::from_bytes(&pkg.tensor_bytes["luts"])?;
-    let input = &pkg.tensor_bytes["input"];
+    let luts_raw = pkg
+        .tensor_bytes
+        .get("luts")
+        .ok_or("package missing 'luts' tensor")?;
+    let luts = ParsedLuts::from_bytes(luts_raw)?;
+    let input = pkg
+        .tensor_bytes
+        .get("input")
+        .ok_or("package missing 'input' tensor")?;
     let rounding = m.rounding;
 
     let layer_by_name = |name: &str| -> Result<&LayerSpec, String> {
@@ -972,9 +1010,19 @@ fn eval_package_ref(pkg: &VerifiedPackage) -> Result<FamilyRefOut, String> {
         let sc = l
             .scale_tensor
             .as_ref()
-            .map(|sn| decode_row_scales(&pkg.tensor_bytes[sn]));
+            .map(|sn| {
+                pkg.tensor_bytes
+                    .get(sn)
+                    .map(|b| decode_row_scales(b))
+                    .ok_or_else(|| format!("missing scale tensor {sn:?}"))
+            })
+            .transpose()?;
+        let weights = pkg
+            .tensor_bytes
+            .get(name)
+            .ok_or_else(|| format!("missing weight tensor {name:?}"))?;
         Ok(t3_matvec_ref(
-            &pkg.tensor_bytes[name],
+            weights,
             l.rows,
             l.cols,
             x,
@@ -988,9 +1036,19 @@ fn eval_package_ref(pkg: &VerifiedPackage) -> Result<FamilyRefOut, String> {
         let sc = l
             .scale_tensor
             .as_ref()
-            .map(|sn| decode_row_scales(&pkg.tensor_bytes[sn]));
+            .map(|sn| {
+                pkg.tensor_bytes
+                    .get(sn)
+                    .map(|b| decode_row_scales(b))
+                    .ok_or_else(|| format!("missing scale tensor {sn:?}"))
+            })
+            .transpose()?;
+        let weights = pkg
+            .tensor_bytes
+            .get(name)
+            .ok_or_else(|| format!("missing weight tensor {name:?}"))?;
         Ok(i8_matvec_ref(
-            &pkg.tensor_bytes[name],
+            weights,
             l.rows,
             l.cols,
             x,
@@ -999,12 +1057,18 @@ fn eval_package_ref(pkg: &VerifiedPackage) -> Result<FamilyRefOut, String> {
             rounding,
         ))
     };
-    let embed_scaled4 = |tok: usize| -> Vec<i16> {
-        let emb = &pkg.tensor_bytes["emb"];
-        let base = tok * dims.d_model;
-        (0..dims.d_model)
-            .map(|c| i16::from(emb[base + c] as i8) << 2)
-            .collect()
+    let embed_scaled4 = |tok: usize| -> Result<Vec<i16>, String> {
+        let emb = pkg
+            .tensor_bytes
+            .get("emb")
+            .ok_or("package missing 'emb' tensor")?;
+        let base = tok
+            .checked_mul(dims.d_model)
+            .ok_or("embedding index overflow")?;
+        let slice = emb
+            .get(base..base + dims.d_model)
+            .ok_or_else(|| format!("token {tok} out of bounds for emb tensor"))?;
+        Ok(slice.iter().map(|&b| i16::from(b as i8) << 2).collect())
     };
 
     let mut state_h = vec![0i16; dims.d_model];
@@ -1016,6 +1080,13 @@ fn eval_package_ref(pkg: &VerifiedPackage) -> Result<FamilyRefOut, String> {
             .iter()
             .map(|b| i16::from_le_bytes([b[0], b[1]]))
             .collect();
+        if words.len() < dims.d_model * 2 {
+            return Err(format!(
+                "init_state has {} i16 entries, expected at least {}",
+                words.len(),
+                dims.d_model * 2
+            ));
+        }
         state_h.copy_from_slice(&words[0..dims.d_model]);
         state_p.copy_from_slice(&words[dims.d_model..dims.d_model * 2]);
     }
@@ -1026,11 +1097,11 @@ fn eval_package_ref(pkg: &VerifiedPackage) -> Result<FamilyRefOut, String> {
 
     match m.family {
         ModelFamily::StockTransformer => {
-            let mut cur_tok = usize::from(input[0]);
+            let mut cur_tok = usize::from(*input.first().ok_or("empty 'input' tensor")?);
             let mut k_cache: Vec<Vec<i8>> = Vec::new();
             let mut v_cache: Vec<Vec<i8>> = Vec::new();
             for _step in 0..dims.n_steps {
-                let mut x = embed_scaled4(cur_tok);
+                let mut x = embed_scaled4(cur_tok)?;
                 let qn = rmsnorm_quant_ref(&x, &luts);
                 let q_raw = run_i8("wq", &qn)?;
                 let q_vec: Vec<i8> = q_raw.iter().map(|&v| (v >> 2).clamp(-127, 127) as i8).collect();
@@ -1104,16 +1175,38 @@ fn eval_package_ref(pkg: &VerifiedPackage) -> Result<FamilyRefOut, String> {
             })
         }
         ModelFamily::RecurrentText => {
+            if input.len() < 3 {
+                return Err("recurrent-text 'input' tensor requires at least 3 bytes".into());
+            }
             let mut prev2 = input[0];
             let mut prev1 = input[1];
             let mut cur = input[2];
-            let ngram_rows = m.tensors.iter().find(|t| t.name == "ngram_bi").unwrap().shape[0];
+            let ngram_spec = m
+                .tensors
+                .iter()
+                .find(|t| t.name == "ngram_bi")
+                .ok_or("recurrent-text package missing 'ngram_bi' tensor")?;
+            let ngram_rows = *ngram_spec
+                .shape
+                .first()
+                .ok_or("recurrent-text 'ngram_bi' has empty shape")?;
+            if ngram_rows == 0 || ngram_rows > 256 || !ngram_rows.is_power_of_two() {
+                return Err(format!(
+                    "recurrent-text ngram_bi rows {ngram_rows} must be power of two in 1..=256"
+                ));
+            }
             let mask = (ngram_rows - 1) as u8;
-            let bi = &pkg.tensor_bytes["ngram_bi"];
-            let tri = &pkg.tensor_bytes["ngram_tri"];
+            let bi = pkg
+                .tensor_bytes
+                .get("ngram_bi")
+                .ok_or("recurrent-text missing 'ngram_bi' bytes")?;
+            let tri = pkg
+                .tensor_bytes
+                .get("ngram_tri")
+                .ok_or("recurrent-text missing 'ngram_tri' bytes")?;
 
             for _step in 0..dims.n_steps {
-                let mut x = embed_scaled4(usize::from(cur));
+                let mut x = embed_scaled4(usize::from(cur))?;
                 let b2 = (prev1.wrapping_mul(73) ^ cur.wrapping_mul(131) ^ 0x5A) & mask;
                 let b3 = (prev2.wrapping_mul(37) ^ b2 ^ 0xFF) & mask;
                 for (c, xc) in x.iter_mut().enumerate() {
@@ -1185,7 +1278,7 @@ fn eval_package_ref(pkg: &VerifiedPackage) -> Result<FamilyRefOut, String> {
         ModelFamily::PicturePlanner => {
             let mut x = vec![0i16; dims.d_model];
             for &tok in input {
-                let e = embed_scaled4(usize::from(tok));
+                let e = embed_scaled4(usize::from(tok))?;
                 for (xc, &ec) in x.iter_mut().zip(e.iter()) {
                     *xc = xc.wrapping_add(ec);
                 }
@@ -1208,7 +1301,7 @@ fn eval_package_ref(pkg: &VerifiedPackage) -> Result<FamilyRefOut, String> {
         ModelFamily::Critic => {
             let mut x = vec![0i16; dims.d_model];
             for &tok in input {
-                let e = embed_scaled4(usize::from(tok));
+                let e = embed_scaled4(usize::from(tok))?;
                 for (xc, &ec) in x.iter_mut().zip(e.iter()) {
                     *xc = xc.wrapping_add(ec);
                 }
@@ -1217,7 +1310,7 @@ fn eval_package_ref(pkg: &VerifiedPackage) -> Result<FamilyRefOut, String> {
             let h = run_i8("whid", &q)?;
             let qh = relu2_ref(&h, &luts);
             let logits = run_i8("wscore", &qh)?;
-            let score = logits[0];
+            let score = *logits.first().ok_or("critic wscore produced 0 logits")?;
             out_stream.extend_from_slice(&score.to_le_bytes());
             out_stream.push(u8::from(score >= dims.threshold_i16));
             Ok(FamilyRefOut {
@@ -1229,12 +1322,21 @@ fn eval_package_ref(pkg: &VerifiedPackage) -> Result<FamilyRefOut, String> {
             })
         }
         ModelFamily::SpeechFrontend => {
-            let dur = &pkg.tensor_bytes["dur_table"];
+            let dur = pkg
+                .tensor_bytes
+                .get("dur_table")
+                .ok_or("speech-frontend package missing 'dur_table' tensor")?;
+            if input.len() < dims.n_steps * 2 {
+                return Err("speech-frontend 'input' tensor too short for phone pairs".into());
+            }
             for step in 0..dims.n_steps {
                 let phone = usize::from(input[step * 2]);
                 let is_end = usize::from(input[step * 2 + 1] & 1);
-                let dur_ticks = dur[(phone << 1) | is_end];
-                let x = embed_scaled4(phone);
+                let dur_idx = (phone << 1) | is_end;
+                let dur_ticks = *dur
+                    .get(dur_idx)
+                    .ok_or_else(|| format!("speech-frontend dur_table index {dur_idx} out of bounds"))?;
+                let x = embed_scaled4(phone)?;
                 let q = rmsnorm_quant_ref(&x, &luts);
                 let logits = run_i8("wprosody", &q)?;
                 out_stream.push(dur_ticks);
@@ -1270,7 +1372,7 @@ fn eval_package_ref(pkg: &VerifiedPackage) -> Result<FamilyRefOut, String> {
         }
         ModelFamily::SongWriter => {
             for &sym in input.iter().take(dims.n_steps) {
-                let x = embed_scaled4(usize::from(sym));
+                let x = embed_scaled4(usize::from(sym))?;
                 let q = rmsnorm_quant_ref(&x, &luts);
                 let z_raw = run_t3("wz", &q)?;
                 let v_raw = run_t3("wv", &q)?;
@@ -1773,17 +1875,13 @@ pub(crate) fn run_model(args: &[String]) -> Result<String, String> {
             let path = args
                 .get(2)
                 .map(PathBuf::from)
-                .ok_or("usage: tokens4snes-cli model emit-asm <manifest> --out <file.inc>")?;
+                .ok_or("usage: tokens4snes-cli model emit-asm <manifest> --out <file.inc> [--force]")?;
             let out = flag_path(args, "--out")
                 .ok_or("model emit-asm requires --out <file.inc>")?;
+            let force = args.iter().any(|a| a == "--force");
             let pkg = model_pkg::check_package(&path)?;
             let asm = model_pkg::emit_asm_tables(&pkg)?;
-            if let Some(parent) = out.parent()
-                && !parent.as_os_str().is_empty()
-            {
-                fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
-            }
-            fs::write(&out, &asm).map_err(|e| format!("write {}: {e}", out.display()))?;
+            crate::rombuild::publish_file(&out, asm.as_bytes(), force)?;
             Ok(format!(
                 "model emit-asm wrote {} ({} bytes payload, sha256={})",
                 out.display(),
@@ -1799,7 +1897,7 @@ pub(crate) fn run_pack(repo: &Path, args: &[String]) -> Result<String, String> {
     let manifest_path = args
         .get(1)
         .map(PathBuf::from)
-        .ok_or("usage: tokens4snes-cli pack <manifest> --board lorom256|hirom4m|exhirom6m --out <rom.sfc> [--receipt <file>] [--allow-research]")?;
+        .ok_or("usage: tokens4snes-cli pack <manifest> --board lorom256|hirom4m|exhirom6m --out <rom.sfc> [--receipt <file>] [--allow-research] [--force]")?;
     let board = TargetBoard::parse(
         flag_value(args, "--board")
             .as_deref()
@@ -1809,24 +1907,13 @@ pub(crate) fn run_pack(repo: &Path, args: &[String]) -> Result<String, String> {
     let receipt_path = flag_path(args, "--receipt");
     let allow_research = args.iter().any(|a| a == "--allow-research");
     let place_upper = args.iter().any(|a| a == "--place-upper");
+    let force = args.iter().any(|a| a == "--force");
 
     let pkg = model_pkg::check_package(&manifest_path)?;
     let packed = pack_verified(repo, &pkg, board, allow_research, place_upper)?;
-    if let Some(parent) = out_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
-    }
-    fs::write(&out_path, &packed.rom)
-        .map_err(|e| format!("write ROM {}: {e}", out_path.display()))?;
+    crate::rombuild::publish_file(&out_path, &packed.rom, force)?;
     if let Some(rp) = receipt_path {
-        if let Some(parent) = rp.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
-        }
-        fs::write(&rp, &packed.receipt)
-            .map_err(|e| format!("write receipt {}: {e}", rp.display()))?;
+        crate::rombuild::publish_file(&rp, packed.receipt.as_bytes(), force)?;
     }
     Ok(format!(
         "packed {} ({}) onto {} -> {} ({} bytes, SHA-256 {})",
@@ -2085,6 +2172,36 @@ mod tests {
                 let asm = model_pkg::emit_asm_tables(&pkg)?;
                 assert!(asm.contains(".byte "));
             }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn model_pkg_rejects_directories_and_symlinks() -> Result<(), String> {
+        let temp = Scratch::new("pkg-sec")?;
+        // Directory passed as manifest must fail closed.
+        assert!(model_pkg::check_package(temp.path()).is_err());
+
+        #[cfg(unix)]
+        {
+            let real_dir = temp.path().join("real");
+            let real_manifest = synthetic_package(&real_dir, ModelFamily::DecisionPolicy)?;
+            let link_manifest = temp.path().join("link.t4s");
+            std::os::unix::fs::symlink(&real_manifest, &link_manifest)
+                .map_err(|e| format!("symlink: {e}"))?;
+            assert!(
+                model_pkg::check_package(&link_manifest).is_err(),
+                "manifest symlink must be rejected"
+            );
+            // Tensor symlink inside package must also be rejected.
+            let tpath = real_dir.join("tensors/whid.t4t");
+            let target = temp.path().join("external.t4t");
+            fs::rename(&tpath, &target).map_err(|e| e.to_string())?;
+            std::os::unix::fs::symlink(&target, &tpath).map_err(|e| e.to_string())?;
+            assert!(
+                model_pkg::check_package(&real_manifest).is_err(),
+                "tensor symlink must be rejected"
+            );
         }
         Ok(())
     }

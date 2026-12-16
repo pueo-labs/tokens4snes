@@ -224,7 +224,7 @@ impl StaticActScales {
     }
 }
 
-/// Canonical ROM lookup tables matching `tools/tokens4snes-cli/src/convert.rs` and `candidate.rs`.
+/// Canonical ROM lookup tables matching `tools/tokens4snes-cli/src/convert.rs` and `ref_model/candidate.rs`.
 pub(crate) struct RomLuts {
     pub(crate) sq256: [u16; 256],
     pub(crate) rsqrt: Vec<u16>,

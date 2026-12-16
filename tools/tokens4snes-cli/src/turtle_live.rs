@@ -141,7 +141,7 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
     let mut reports = Vec::new();
     let mut late = 0;
     let mut completed = 0;
-    for pair in 0..2 {
+    for (pair, &input_name) in INPUTS.iter().enumerate() {
         let reverse = pair == 1;
         let pad = |f| path(f, reverse);
         let waiting = emu::drive_pad(&core, &rom, None, 1014, pad)?;
@@ -241,7 +241,7 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
         }
         reports.push(format!(
             "{} {:?} => {:?}, scores {:?}, {line}, field {}, {} pad samples, queue peak {}",
-            if fixture { "fixture" } else { INPUTS[pair] },
+            if fixture { "fixture" } else { input_name },
             words.prompts[pair],
             expected.ids,
             expected.scores,

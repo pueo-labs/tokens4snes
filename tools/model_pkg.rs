@@ -8,11 +8,13 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
+use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
 pub const PKG_FORMAT: &str = "t4s-pkg-v1";
 pub const ASM_TABLE_MAX_BYTES: usize = 4096;
 pub const MAX_SCALE_SHIFT: u8 = 24;
+pub const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
 pub const MAX_TENSOR_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -818,10 +820,44 @@ impl PackageManifest {
     }
 }
 
+fn read_regular_capped(path: &Path, max_bytes: u64, label: &str) -> Result<Vec<u8>, String> {
+    let lmeta = fs::symlink_metadata(path)
+        .map_err(|e| format!("{label} ({}): {e}", path.display()))?;
+    if lmeta.file_type().is_symlink() {
+        return Err(format!("{label} ({}): symlinks are not allowed", path.display()));
+    }
+    if !lmeta.file_type().is_file() {
+        return Err(format!("{label} ({}): expected a regular file", path.display()));
+    }
+    if lmeta.len() > max_bytes {
+        return Err(format!(
+            "{label}: file size {} exceeds limit {max_bytes}",
+            lmeta.len()
+        ));
+    }
+    let file = fs::File::open(path)
+        .map_err(|e| format!("open {label} ({}): {e}", path.display()))?;
+    let fmeta = file
+        .metadata()
+        .map_err(|e| format!("stat {label} ({}): {e}", path.display()))?;
+    if !fmeta.file_type().is_file() {
+        return Err(format!("{label} ({}): expected a regular file", path.display()));
+    }
+    let mut bytes = Vec::new();
+    file.take(max_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("read {label} ({}): {e}", path.display()))?;
+    if (bytes.len() as u64) > max_bytes {
+        return Err(format!(
+            "{label}: file grew past limit {max_bytes} bytes"
+        ));
+    }
+    Ok(bytes)
+}
+
 /// Validate a manifest file and every referenced little-endian tensor file on disk.
 pub fn check_package(manifest_path: &Path) -> Result<VerifiedPackage, String> {
-    let raw_manifest = fs::read(manifest_path)
-        .map_err(|e| format!("read manifest {}: {e}", manifest_path.display()))?;
+    let raw_manifest = read_regular_capped(manifest_path, MAX_MANIFEST_BYTES, "manifest")?;
     let manifest_sha256 = sha256_hex(&raw_manifest);
     let text = std::str::from_utf8(&raw_manifest)
         .map_err(|_| format!("manifest {} is not valid UTF-8", manifest_path.display()))?;
@@ -849,17 +885,11 @@ pub fn check_package(manifest_path: &Path) -> Result<VerifiedPackage, String> {
             ));
         }
         let full = root.join(&t.rel_path);
-        let meta = fs::metadata(&full)
-            .map_err(|e| format!("tensor {:?} ({}): {e}", t.name, full.display()))?;
-        if meta.len() > MAX_TENSOR_FILE_BYTES {
-            return Err(format!(
-                "tensor {:?}: file size {} exceeds limit {MAX_TENSOR_FILE_BYTES}",
-                t.name,
-                meta.len()
-            ));
-        }
-        let bytes = fs::read(&full)
-            .map_err(|e| format!("read tensor {:?} ({}): {e}", t.name, full.display()))?;
+        let bytes = read_regular_capped(
+            &full,
+            MAX_TENSOR_FILE_BYTES,
+            &format!("tensor {:?}", t.name),
+        )?;
         if bytes.len() != t.bytes {
             return Err(format!(
                 "tensor {:?}: file length {} != manifest bytes {}",

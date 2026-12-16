@@ -166,7 +166,11 @@ pub(crate) fn read_novel_srm(sram: &[u8]) -> Result<BoundNovel, String> {
     let a = parse_sram_page(&sram[PAGE_A_OFF..PAGE_A_OFF + RECORD_LEN], 0);
     let b = parse_sram_page(&sram[PAGE_B_OFF..PAGE_B_OFF + RECORD_LEN], 1);
     match (a, b) {
-        (Some(na), Some(nb)) => Ok(if nb.epoch >= na.epoch { nb } else { na }),
+        (Some(na), Some(nb)) => {
+            // Wrap-safe u16 serial-number comparison (handles 0xFFFF -> 0x0000 wrap).
+            let b_newer = nb.epoch.wrapping_sub(na.epoch) < 0x8000;
+            Ok(if b_newer { nb } else { na })
+        }
         (Some(na), None) => Ok(na),
         (None, Some(nb)) => Ok(nb),
         (None, None) => Err("Bindery .srm contains no valid BN01 committed page".into()),
@@ -177,9 +181,8 @@ pub(crate) fn read_novel_srm(sram: &[u8]) -> Result<BoundNovel, String> {
 pub(crate) fn scaffold_from_save(srm_path: &Path, project: &Path) -> Result<String, String> {
     let bytes = sfc::read_capped(srm_path, 128 * 1024)?;
     let novel = read_novel_srm(&bytes)?;
-    maker::scaffold_genre(project, false, "signal-watch")?;
 
-    // Weave Scene 0's hand-typed text and title into the standalone cartridge fact.
+    // Validate Scene 0's hand-typed text and title BEFORE creating the output directory.
     let s0 = &novel.scenes[0];
     let fact = format!("{} {}", novel.title, s0.text);
     let fact_clean: String = fact
@@ -187,9 +190,15 @@ pub(crate) fn scaffold_from_save(srm_path: &Path, project: &Path) -> Result<Stri
         .filter(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || *c == ' ')
         .take(24)
         .collect();
+    let fact_trimmed = fact_clean.trim();
+    if fact_trimmed.is_empty() || fact_trimmed == "BAROMETER DROPPED FAST" {
+        return Err("Bindery .srm Scene 0 has no distinct uppercase fact text to patch".into());
+    }
+    maker::scaffold_genre(project, false, "signal-watch")?;
+
     let src_path = project.join("examples/signal_watch/watch.s");
     let orig = fs::read_to_string(&src_path).map_err(|e| e.to_string())?;
-    let replaced = orig.replace("BAROMETER DROPPED FAST", fact_clean.trim());
+    let replaced = orig.replace("BAROMETER DROPPED FAST", fact_trimmed);
     if replaced == orig {
         return Err("could not patch Signal Watch fact from Bindery .srm".into());
     }
@@ -296,9 +305,15 @@ pub(crate) fn build_rom(repo: &Path, exhirom: bool) -> Result<Vec<u8>, String> {
     Ok(rom)
 }
 
-pub(crate) fn build_target(repo: &Path, out: &Path, exhirom: bool) -> Result<String, String> {
+pub(crate) fn build_target(
+    repo: &Path,
+    args: &[String],
+    out: &Path,
+    exhirom: bool,
+) -> Result<String, String> {
+    let force = args.iter().any(|a| a == "--force");
     let rom = build_rom(repo, exhirom)?;
-    rombuild::publish_file(out, &rom, false)?;
+    rombuild::publish_file(out, &rom, force)?;
     let label = if exhirom {
         "ExHiROM 6M FastROM + 32K SRAM (D24)"
     } else {
@@ -544,5 +559,27 @@ mod tests {
         let bds = planner_backdrop_ids();
         let uniq: std::collections::HashSet<u8> = bds.into_iter().collect();
         assert!(uniq.len() >= 4, "expected distinct #73 planner backdrops, got {bds:?}");
+    }
+
+    #[test]
+    fn epoch_wraparound_selects_newer_page() {
+        let make_page = |epoch: u16, title: &[u8; 6]| -> [u8; RECORD_LEN] {
+            let mut p = [0u8; RECORD_LEN];
+            p[0..4].copy_from_slice(b"BN01");
+            p[4..6].copy_from_slice(&epoch.to_le_bytes());
+            p[6] = 5;
+            p[8..14].copy_from_slice(title);
+            let crc = crc16_ccitt(&p[0..116], 0xffff);
+            p[116..118].copy_from_slice(&crc.to_le_bytes());
+            p[118..120].copy_from_slice(&COMMIT_WORD.to_le_bytes());
+            p
+        };
+        let mut sram = vec![0u8; SRAM_32K];
+        sram[PAGE_A_OFF..PAGE_A_OFF + RECORD_LEN].copy_from_slice(&make_page(u16::MAX, b"OLDNOV"));
+        sram[PAGE_B_OFF..PAGE_B_OFF + RECORD_LEN].copy_from_slice(&make_page(0, b"NEWNOV"));
+        let active = read_novel_srm(&sram).unwrap();
+        assert_eq!(active.active_page, 1);
+        assert_eq!(active.epoch, 0);
+        assert_eq!(active.title, "NEWNOV");
     }
 }

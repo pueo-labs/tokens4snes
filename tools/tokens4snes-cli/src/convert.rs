@@ -665,9 +665,9 @@ mod tests {
         let x = [3_i32, -2, 0, 5];
         let mut signed = 0_i32;
         let mut offset = 0_i32;
-        for j in 0..4 {
-            signed += x[j] * (q.w[j] as i32);
-            offset += x[j] * ((q.w[j] as i32) + 128);
+        for (&xv, &wv) in x.iter().zip(q.w.iter()) {
+            signed += xv * (wv as i32);
+            offset += xv * ((wv as i32) + 128);
         }
         let correction = 128 * x.iter().sum::<i32>();
         assert_eq!(signed, offset - correction);

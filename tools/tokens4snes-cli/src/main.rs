@@ -355,7 +355,7 @@ fn dispatch() -> Result<(), String> {
         "emu" => finish("emu", json, emu::check(&repo)),
         "all" => cmd_all(&repo, json),
         other => Err(format!(
-            "unknown verb '{other}'. Verbs: doctor, audit, hygiene, build, rom-check, mac-check, layout, tokenize, index-read, attention-replay, sequence, first-token, projection, convert, t3, t0, fixup, prefill, context, tools, prefix, stress, agent, emu, all"
+            "unknown verb '{other}'. Run `tokens4snes-cli --help` for the full verb list (core verbs: doctor, audit, hygiene, build, rom-check, preflight-check, cpu-audit-check, rights-check, model-card, publish-dryrun, model, pack, pkg-check, save-slots, game-maker, playtest-kit, ci, all)"
         )),
     }
 }
@@ -442,7 +442,7 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     }
     if target == "agent-studio" {
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/agent-studio.sfc"));
-        return studio::build_target(repo, &out);
+        return studio::build_target(repo, args, &out);
     }
     if target == "lantern-quiz" {
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/lantern-quiz.sfc"));
@@ -458,7 +458,7 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     }
     if target == "midnight-desk" {
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/midnight-desk.sfc"));
-        return midnight_desk::build_target(repo, &out);
+        return midnight_desk::build_target(repo, args, &out);
     }
     if target == "morning-ferry" {
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/morning-ferry.sfc"));
@@ -482,21 +482,21 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     }
     if target == "signal-watch" {
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/signal-watch.sfc"));
-        return signal_watch::build_target(repo, &out);
+        return signal_watch::build_target(repo, args, &out);
     }
     if target == "bell-below" {
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/bell-below.sfc"));
-        return bell_below::build_target(repo, &out);
+        return bell_below::build_target(repo, args, &out);
     }
     if target == "idea-machine" {
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/idea-machine.sfc"));
-        return idea_machine::build_target(repo, &out);
+        return idea_machine::build_target(repo, args, &out);
     }
     if target == "bindery" {
         let exhirom = args.iter().any(|a| a == "--exhirom");
         let default_name = if exhirom { "build/bindery-6m.sfc" } else { "build/bindery-4m.sfc" };
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join(default_name));
-        return bindery::build_target(repo, &out, exhirom);
+        return bindery::build_target(repo, args, &out, exhirom);
     }
     if target == "intermission-club" { return club::run(repo, args, false); }
     if target == "good-measure" { return measure::run(repo, args, false); }
@@ -515,7 +515,7 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     if target == "chat" { return chat_v1::build(repo, args); }
     if target != "blank" {
         return Err(format!(
-            "unknown build target '{target}', expected blank, fragment-card, chat, terminal, midnight, action-desk, comet-dispatch, good-measure, intermission-club, pulse-deck, scene-composer, parlor-sketch, museum, notice-board, turtle, picture, signal-voice, station-sound, voice-workshop or vanishing-act"
+            "unknown build target '{target}', expected blank, fragment-card, chat, terminal, midnight, action-desk, comet-dispatch, good-measure, intermission-club, afterimage-sessions, night-bus, pulse-deck, scene-composer, parlor-sketch, woodshed, singing-telegram, jackdaw, riposte, agent-studio, lantern-quiz, copy-desk, harbor-almanac, midnight-desk, morning-ferry, night-school, fair-copy, night-line, sealed-storybook, signal-watch, bell-below, idea-machine, bindery, museum, notice-board, turtle, picture, signal-voice, station-sound, voice-workshop or vanishing-act"
         ));
     }
     let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/blank.sfc"));
@@ -947,6 +947,9 @@ VERBS:
   pulse-check --core <libretro.so> [--echo | --jam] [--capture <deck.png>] [--wav <performance.wav>]
   build     --target scene-composer [--out <file.sfc>] [--force] [--dry-run]
   composer-check --core <libretro.so> [--caption <0-7>] [--frames <dir>] [--sequence <dir>]
+  build     --target parlor-sketch [--out <file.sfc>] [--force] [--dry-run]
+  build     --target woodshed|singing-telegram|jackdaw|riposte|lantern-quiz|copy-desk|harbor-almanac|morning-ferry|night-school|fair-copy|night-line|sealed-storybook|bindery [--exhirom] [--out <file.sfc>] [--force]
+  build     --target agent-studio|midnight-desk|signal-watch|bell-below|idea-machine [--out <file.sfc>] [--force]
   build     --target intermission-club [--model-on|--fixture-model [--long-set]] [--out <file.sfc>] [--force]
   build     --target good-measure [--composition] [--out <file.sfc>] [--force]
   build     --target comet-dispatch [--model-on] [--out <file.sfc>] [--force] [--dry-run]
@@ -954,8 +957,8 @@ VERBS:
   build     --target blank [--out <file.sfc>] [--force] [--dry-run] [--json]
             Assemble the blank SlowROM LoROM and patch its checksum.
   build     --target turtle [--model-on | --fixture-model] [--out <file.sfc>]
-  rom-check <file.sfc> [--packed-tables <dir>] [--midnight-live | --midnight-fast | --midnight-tape | --postcard-harbor | --picture-letters | --vanishing-act | --stage-trial | --museum | --museum-hdma | --turtle | --intermission] [--json]
-            Check LoROM geometry, header, checksum, and the SEI/CLC/XCE reset.
+  rom-check <file.sfc> [--packed-tables <dir>] [--hirom-4m | --exhirom-6m | --midnight-live | --midnight-fast | --midnight-tape | --postcard-harbor | --picture-letters | --vanishing-act | --stage-trial | --museum | --museum-hdma | --turtle | --intermission] [--json]
+            Check LoROM, HiROM (up to 4 MiB), or ExHiROM (up to 6 MiB, D24) geometry, header, checksum, and the SEI/CLC/XCE reset.
             The fourth byte must be CLD.
             The stock map byte is $20 or $30. A low nibble of 0 is not enough.
             The stock chipset byte is $00, $01, or $02. A coprocessor chipset is rejected.
@@ -1048,10 +1051,21 @@ VERBS:
   build --target action-desk [--station-policy indexed|full|authored]
   screens --core <libretro.so> --rom <file.sfc> --shots F1,F2 [--press F:a+b/hold,...] [--out-dir <dir>]
             Save PNG frames at chosen fields of a scripted controller replay.
+  ci host | snes9x --core <libretro.so> | mesen --core <libretro.so> | receipts [--check-git-freshness]
   ci gallery-mesen --core <libretro.so> [--diagnostic-dir <new-dir>]
   ci gallery-snes9x --core <libretro.so>
+  model check <manifest.t4s> | emit-asm <manifest.t4s> --out <file.inc> [--force]
+  pack <manifest.t4s> --board lorom256|hirom4m|exhirom6m --out <rom.sfc> [--receipt <file>] [--allow-research] [--force]
+  pkg-check --core <libretro.so>
+  preflight-check | cpu-audit-check | rights-check
+  model-card [--profile bell-below-v1|idea-critic-v1|harbor-3.5m-pre1] [--out <file>] [--rights-out <file>] [--force]
+  publish-dryrun [--profile bell-below-v1|idea-critic-v1] [--out <new-dir>]
   save export <battery.srm> <new-directory>
   save import <backup.t4s> <new.srm>
+  save-slots export <battery.srm> <new-directory> | import <backup.t4s|portable.srm> <new.srm>
+  save-slots-check --core <libretro.so>
+  song-listen-pack --out <new-dir> [--seed 0xace1]
+  boards-check | paired-kv-check | recurrent-check | planner-cart-check | shape-dsl-check | composer-critic-check | speech-fe-check | parlor-check | woodshed-check | song-writer-check | telegram-check | jackdaw-check | riposte-check | studio-check | lantern-quiz-check | copy-desk-check | harbor-almanac-check | midnight-desk-check | morning-ferry-check | night-school-check | fair-copy-check | night-line-check | sealed-storybook-check | wait-companion-check | signal-watch-check | bell-below-check | route-finder-check | idea-machine-check | bindery-check --core <libretro.so>
   playtest-check [--out-dir <dir>] [--authored-only] [--core <libretro.so>]
   playtest-kit [--out-dir <dir>] [--authored-only] [--force]
             Build and check every playable cartridge for a hardware playtest.
@@ -1070,7 +1084,8 @@ VERBS:
   tile-spans --setup <clocks> --cell <clocks> --dirty <sorted cells in one row>
   game-maker lineage --library <sibling examples directory> --out <new plan directory>
   game-maker lineage --source <sibling game directory> --out <new plan file>
-  game-maker scaffold --project <new-directory> [--with-pin]
+  game-maker scaffold --project <new-directory> [--genre notice-board|signal-watch] [--with-pin]
+  game-maker new (--from-idea <IP1-...> | --from-save <novel.srm>) --project <new-directory>
   game-maker self-test --core <libretro.so>
   game-maker play --rom <notice.sfc> --core <libretro.so> [--goal return-kettle | read-lamp | kettle-rumor | lamp-rumor | fold-rumor | keep-pin | fold-pin]
   game-maker verify --project <directory> --core <libretro.so> --out <new-directory> [--model-on | --fixture-model] [--repo-root <runtime-checkout>]
@@ -1191,8 +1206,8 @@ VERBS:
             script, not the five-station model round, and not a
             seconds-per-token figure. That picture is an emulator framebuffer,
             not a console photo. H/V clocks are the latch, not a console time.
-            It is not part of all. The GitHub runner has no cores. Issue #22
-            stays open.
+            It is not part of all. CI builds pinned Snes9x and Mesen-S libretro
+            cores and verifies them via `ci snes9x` and `ci mesen`.
   all       Run audit, build build/blank.sfc, mac-check, t0, context, the
             model-free tools rule, the model-free prefix rule, the model-free
             stress rule, the model-free agent rule, the same rule on the 65816,

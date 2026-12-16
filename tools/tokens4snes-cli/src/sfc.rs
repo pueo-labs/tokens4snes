@@ -858,8 +858,8 @@ pub fn check_far_bank_accesses(rom: &[u8], map: RomMap, reset: u16) -> Result<()
                 let pc_bus = bus_of_file_map(map, start + i);
                 match map {
                     RomMap::Lo => {
-                        let max_banks = (rom.len() / 0x8000) as u8;
-                        let phys_bank = bank & 0x7f;
+                        let max_banks = rom.len() / 0x8000;
+                        let phys_bank = usize::from(bank & 0x7f);
                         if addr < 0x8000 || phys_bank >= max_banks {
                             return Err(format!(
                                 "far-bank LoROM access at {pc_bus} targets ${bank:02X}:{addr:04X}, outside {} KiB image ({max_banks} banks at $8000-$FFFF)",
@@ -868,8 +868,8 @@ pub fn check_far_bank_accesses(rom: &[u8], map: RomMap, reset: u16) -> Result<()
                         }
                     }
                     RomMap::Hi => {
-                        let max_banks = (rom.len() / 0x10000) as u8;
-                        let phys_bank = bank & 0x3f;
+                        let max_banks = rom.len() / 0x10000;
+                        let phys_bank = usize::from(bank & 0x3f);
                         if phys_bank >= max_banks {
                             return Err(format!(
                                 "far-bank HiROM access at {pc_bus} targets ${bank:02X}:{addr:04X}, outside {} KiB image ({max_banks} 64 KiB banks)",
@@ -988,7 +988,11 @@ pub fn check_range_bank_bounds(
                 "range {label} at ${bank:02X}:{addr:04X} starts below LoROM $8000 window"
             ));
         }
-        let end = usize::from(addr) + len;
+        let Some(end) = usize::from(addr).checked_add(len) else {
+            return Err(format!(
+                "range {label} at ${bank:02X}:{addr:04X} ({len} B) overflows address space"
+            ));
+        };
         if end > bank_end {
             return Err(format!(
                 "range {label} at ${bank:02X}:{addr:04X} ({len} B) crosses bank boundary past ${bank:02X}:FFFF"
@@ -1002,7 +1006,12 @@ pub fn check_range_bank_bounds(
             ));
         };
         let hdr = map.header_offset();
-        if f0 < hdr + 64 && f0 + len > hdr {
+        let Some(f_end) = f0.checked_add(len) else {
+            return Err(format!(
+                "range {label} at ${bank:02X}:{addr:04X} ({len} B) overflows file offset"
+            ));
+        };
+        if f0 < hdr + 64 && f_end > hdr {
             return Err(format!(
                 "range {label} at ${bank:02X}:{addr:04X} overlaps reserved header/vectors at file 0x{hdr:X}"
             ));

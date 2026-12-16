@@ -450,7 +450,21 @@ fn normalize_wav_rms(wav: &[u8], target_rms: f64) -> Result<Vec<u8>, String> {
 /// containing Rule Writer, Learned Song Writer, Authored Control, and a hidden duplicate control,
 /// rendered emulator-free via independent `sdsp::render_song_recipe_wav`.
 pub(crate) fn build_blind_listening_pack(out_dir: &Path, seed: u16) -> Result<String, String> {
-    fs::create_dir_all(out_dir).map_err(|e| format!("create {}: {e}", out_dir.display()))?;
+    if let Some(parent) = out_dir.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|e| format!("create parent {}: {e}", parent.display()))?;
+    }
+    fs::create_dir(out_dir).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!(
+                "refusing to overwrite existing output directory {}",
+                out_dir.display()
+            )
+        } else {
+            format!("create {}: {e}", out_dir.display())
+        }
+    })?;
 
     let rule_song = write_rule_song(seed, &Idea::Own);
     let mut learned_recipe = rule_song.recipe;
@@ -494,8 +508,7 @@ pub(crate) fn build_blind_listening_pack(out_dir: &Path, seed: u16) -> Result<St
         let raw_wav = sdsp::render_song_recipe_wav(&sr)?;
         let norm_wav = normalize_wav_rms(&raw_wav, 4_096.0)?;
         let clip_name = format!("clip-{:02}.wav", slot_idx + 1);
-        fs::write(out_dir.join(&clip_name), &norm_wav)
-            .map_err(|e| format!("write {clip_name}: {e}"))?;
+        rombuild::publish_file(&out_dir.join(&clip_name), &norm_wav, false)?;
         let _ = writeln!(responses, "{clip_name}\t\t\t");
         let _ = writeln!(
             reveal,
@@ -505,10 +518,12 @@ pub(crate) fn build_blind_listening_pack(out_dir: &Path, seed: u16) -> Result<St
             &sfc::sha256_hex(&norm_wav)[..12]
         );
     }
-    fs::write(out_dir.join("responses.tsv"), responses)
-        .map_err(|e| format!("write responses.tsv: {e}"))?;
-    fs::write(out_dir.join("reveal-after-listening.tsv"), reveal)
-        .map_err(|e| format!("write reveal-after-listening.tsv: {e}"))?;
+    rombuild::publish_file(&out_dir.join("responses.tsv"), responses.as_bytes(), false)?;
+    rombuild::publish_file(
+        &out_dir.join("reveal-after-listening.tsv"),
+        reveal.as_bytes(),
+        false,
+    )?;
     Ok(format!(
         "song-listen-pack {} OK (4 RMS-normalized 32 kHz stereo clips including hidden duplicate, seed ${seed:04x})",
         out_dir.display()
@@ -711,7 +726,19 @@ fn check_measure_favorites(repo: &Path, core: &Path) -> Result<String, String> {
 pub(crate) fn run_listen_pack(args: &[String]) -> Result<String, String> {
     let out = flag_path(args, "--out")
         .ok_or("song-listen-pack requires --out <dir>")?;
-    build_blind_listening_pack(&out, 0xace1)
+    let seed = match crate::flag_value(args, "--seed") {
+        Some(s) => {
+            if let Some(hex) = s.strip_prefix("0x").or_else(|| s.strip_prefix("0X")) {
+                u16::from_str_radix(hex, 16)
+                    .map_err(|_| format!("invalid hex --seed {s:?}"))?
+            } else {
+                s.parse::<u16>()
+                    .map_err(|_| format!("invalid --seed {s:?}"))?
+            }
+        }
+        None => 0xace1,
+    };
+    build_blind_listening_pack(&out, seed)
 }
 
 /// Dual-core check `song-writer-check --core <libretro.so>`: verifies #83, #42, #200, and #198!
@@ -743,7 +770,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
 
     // 2. Blind-listening pack generation (4 RMS-normalized 32 kHz stereo WAVs + hidden duplicate)
     let lp_scratch = Scratch::new("song-listen-pack-check")?;
-    let _ = build_blind_listening_pack(lp_scratch.path(), 0xace1)?;
+    let _ = build_blind_listening_pack(&lp_scratch.path().join("pack"), 0xace1)?;
 
     // 3. Native 65816 replay of #83/#42/#200 (normal run + live B-cancel fallback run!)
     let cases = diagnostic_candidate_cases(&base_song.recipe);
@@ -885,10 +912,13 @@ mod tests {
 
         // Verify blind listening pack builds 4 RMS-normalized WAVs + TSVs cleanly
         let dir = Scratch::new("sw-listen-test").unwrap();
-        let msg = build_blind_listening_pack(dir.path(), 0xace1).unwrap();
+        let pack_dir = dir.path().join("pack");
+        let msg = build_blind_listening_pack(&pack_dir, 0xace1).unwrap();
         assert!(msg.contains("OK"));
-        assert!(dir.path().join("clip-01.wav").exists());
-        assert!(dir.path().join("clip-04.wav").exists());
-        assert!(dir.path().join("reveal-after-listening.tsv").exists());
+        assert!(pack_dir.join("clip-01.wav").exists());
+        assert!(pack_dir.join("clip-04.wav").exists());
+        assert!(pack_dir.join("reveal-after-listening.tsv").exists());
+        // Refuses to overwrite existing directory.
+        assert!(build_blind_listening_pack(&pack_dir, 0xace1).is_err());
     }
 }

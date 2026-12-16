@@ -165,7 +165,7 @@ impl JuxtModel {
             emit_mode: model_pkg::EmitMode::RomPack,
             recipe: "witness-juxtaposition-linear-i8-v1".into(),
             seed: 222,
-            trainer_rev: "dev".into(),
+            trainer_rev: "rust-std-bell-below-v1".into(),
             backend: "cpu".into(),
             optimizer: "exact-margin-i8".into(),
             schedule: "fixed".into(),
@@ -179,11 +179,11 @@ impl JuxtModel {
             corpus_sha256: sfc::sha256_hex(b"tokens4snes-bell-below-v1"),
             teacher_spec: "owned-witness-rubric-v1".into(),
             judge_rubric: "juxtaposition-accuracy-vs-recombination-v1".into(),
-            eval_dev_summary: "8/8 held-out vs 5/8 naive recombination".into(),
+            eval_dev_summary: "8/8 held-out vs 4/8 authored control".into(),
             eval_sealed_sha256: None,
             sealed: vec![model_pkg::SealedBinding {
                 path: "test/sealed/decisions-eval-v1.tsv".into(),
-                sha256: "2040a1e8405da0cc228db9531490f258a1029a8d899280147644f00b76a32211".into(),
+                sha256: "3d632effabe9120137fe2ceaa636ff2be663949af1f8125d76935acf15746456".into(),
             }],
             corpus_docs: Vec::new(),
             layers: vec![model_pkg::LayerSpec {
@@ -429,9 +429,10 @@ pub(crate) fn build_rom(repo: &Path) -> Result<Vec<u8>, String> {
     Ok(rom)
 }
 
-pub(crate) fn build_target(repo: &Path, out: &Path) -> Result<String, String> {
+pub(crate) fn build_target(repo: &Path, args: &[String], out: &Path) -> Result<String, String> {
+    let force = args.iter().any(|a| a == "--force");
     let rom = build_rom(repo)?;
-    rombuild::publish_file(out, &rom, false)?;
+    rombuild::publish_file(out, &rom, force)?;
     Ok(format!(
         "built {} (LoROM 32K + 8K SRAM, {}, The Bell Below layered town + SPC700 bell motif + 65816 juxtaposition)",
         out.display(),

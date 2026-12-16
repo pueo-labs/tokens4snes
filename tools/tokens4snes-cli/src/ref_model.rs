@@ -280,8 +280,8 @@ pub fn attend_head(head: &HeadIn<'_>, exp_lut: &[u16]) -> [i16; 8] {
     let mut scores = Vec::with_capacity(head.keys.len());
     for (t, key) in head.keys.iter().enumerate() {
         let mut dot = 0_i64;
-        for d in 0..8 {
-            dot += i64::from(head.q[d]) * i64::from(key[d]);
+        for (&q_val, &k_val) in head.q.iter().zip(key.iter()) {
+            dot += i64::from(q_val) * i64::from(k_val);
         }
         scores.push(qk_score_q6(
             dot, head.mq, head.eq, head.mk[t], head.ek[t], &mut sat,
@@ -302,8 +302,8 @@ pub fn attend_head(head: &HeadIn<'_>, exp_lut: &[u16]) -> [i16; 8] {
             if pw == 0 {
                 continue;
             }
-            for d in 0..8 {
-                acc[d] += pw * i64::from(head.vals[t][d]);
+            for (slot, &v_val) in acc.iter_mut().zip(head.vals[t].iter()) {
+                *slot += pw * i64::from(v_val);
             }
         }
         let sh = i32::from(min_ev) - Q_RES;
@@ -881,8 +881,8 @@ impl FloatTransformer {
                 for t in window.keys(pos) {
                     let ko = (l * context + t) * kv + kvh;
                     let mut s = 0.0_f32;
-                    for d in 0..head_size {
-                        s += self.key_cache[ko + d] * qh[d];
+                    for (&k_val, &q_val) in self.key_cache[ko..ko + head_size].iter().zip(qh.iter()) {
+                        s += k_val * q_val;
                     }
                     att.push((s * scale) as f64);
                 }
@@ -1824,8 +1824,8 @@ impl IntTransformer {
                                 continue;
                             }
                             let vbase = ts * 32 + kvh;
-                            for d in 0..8 {
-                                acc_v[d] += pw * (self.v_cache_q[vbase + d] as i64);
+                            for (slot, &vq) in acc_v.iter_mut().zip(&self.v_cache_q[vbase..vbase + 8]) {
+                                *slot += pw * (vq as i64);
                             }
                         }
                         let extra_bits = if let Some(s) = study.as_deref_mut() {
