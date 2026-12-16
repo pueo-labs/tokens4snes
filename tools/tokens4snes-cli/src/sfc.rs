@@ -441,9 +441,11 @@ pub fn preflight(rom: &[u8]) -> Result<Vec<String>, String> {
     check_sram_header(rom, report.map)?;
     check_destination(rom, report.map)?;
     check_nmi_latch(rom, report.map)?;
+    check_far_bank_accesses(rom, report.map, report.reset)?;
+    check_hdma_d3_hazards(rom, report.map, report.reset)?;
     let mut notes = vec![
-        "HDMA tables are not checked; a table is not separable from other bytes without a map or an execution trace".to_string(),
-        "weight column bank boundaries are not checked without the converter layout".to_string(),
+        "dynamic HDMA table reconfiguration is not checked without an execution trace (#17; static reset-window D3 register scan passed)".to_string(),
+        "weight column bank boundaries are not checked without a range manifest or --packed-tables".to_string(),
         "game save allocation is not checked without a game-specific layout".to_string(),
     ];
     if let display_init::Outcome::NotChecked(why) = display_init::check(rom, report.map, report.reset)? {
@@ -808,7 +810,265 @@ fn check_sram_header(rom: &[u8], map: RomMap) -> Result<(), String> {
             "chipset $00 at $00:FFD6 is ROM only but RAM size at $00:FFD8 is {ram}"
         ));
     }
+    // Real board/emulator aliasing check (#16, proven in #1 on Mesen-S):
+    // On plain LoROM < 2 MiB, declaring >= 64 KiB SRAM ($FFD8 >= $06) aliases
+    // bank $71 onto $70 in hardware/Mesen-S decoders. Require 4 MiB HiROM ($31)
+    // or >= 2 MiB LoROM for 64 KiB+ SRAM.
+    if map == RomMap::Lo && rom.len() < 2 * 1024 * 1024 && ram >= 6 {
+        let kib = 1usize << ram;
+        return Err(format!(
+            "LoROM SRAM aliasing hazard at $00:FFD8 (file 0x{:X}): {kib} KiB SRAM on a {} KiB LoROM aliases bank $71 onto $70; use <= 32 KiB SRAM ($FFD8 <= $05) or 4 MiB HiROM ($31)",
+            hdr + 0x18,
+            rom.len() / 1024
+        ));
+    }
     Ok(())
+}
+
+/// Bounded read-only scan of the reset window for 24-bit long instructions
+/// (`$0F/$2F/$4F/$6F/$8F/$9F/$AF/$BF/$CF/$EF/$22/$5C`) targeting far banks
+/// (`$40-$7D` or `$C0-$FF`), rejecting out-of-bounds ROM accesses before flash (#16).
+pub fn check_far_bank_accesses(rom: &[u8], map: RomMap, reset: u16) -> Result<(), String> {
+    let hdr = map.header_offset();
+    let Some(start) = map.boot_file_offset(reset) else {
+        return Ok(());
+    };
+    let end = (start + 256).min(hdr).min(rom.len());
+    let path = &rom[start..end];
+    let mut m16 = false;
+    let mut x16 = false;
+    let mut i = 0usize;
+    while i < path.len() {
+        let op = path[i];
+        let len = op_len(op, m16, x16);
+        if i + len > path.len() {
+            break;
+        }
+        let is_long = matches!(
+            op,
+            0x0f | 0x2f | 0x4f | 0x6f | 0x8f | 0x9f | 0xaf | 0xbf | 0xcf | 0xef | 0x22 | 0x5c
+        );
+        if is_long && len == 4 {
+            let addr = u16::from_le_bytes([path[i + 1], path[i + 2]]);
+            let bank = path[i + 3];
+            let far_bank = (0x40..=0x7d).contains(&bank) || bank >= 0xc0;
+            // LoROM battery SRAM sits in $70-$7D:0000-$7FFF; skip valid LoROM SRAM stores/loads.
+            let is_lorom_sram = map == RomMap::Lo && (0x70..=0x7d).contains(&bank) && addr < 0x8000;
+            if far_bank && !is_lorom_sram {
+                let pc_bus = bus_of_file_map(map, start + i);
+                match map {
+                    RomMap::Lo => {
+                        let max_banks = (rom.len() / 0x8000) as u8;
+                        let phys_bank = bank & 0x7f;
+                        if addr < 0x8000 || phys_bank >= max_banks {
+                            return Err(format!(
+                                "far-bank LoROM access at {pc_bus} targets ${bank:02X}:{addr:04X}, outside {} KiB image ({max_banks} banks at $8000-$FFFF)",
+                                rom.len() / 1024
+                            ));
+                        }
+                    }
+                    RomMap::Hi => {
+                        let max_banks = (rom.len() / 0x10000) as u8;
+                        let phys_bank = bank & 0x3f;
+                        if phys_bank >= max_banks {
+                            return Err(format!(
+                                "far-bank HiROM access at {pc_bus} targets ${bank:02X}:{addr:04X}, outside {} KiB image ({max_banks} 64 KiB banks)",
+                                rom.len() / 1024
+                            ));
+                        }
+                    }
+                    RomMap::ExHi => {
+                        if map.file_of(rom.len(), bank, addr).is_none() {
+                            return Err(format!(
+                                "far-bank ExHiROM access at {pc_bus} targets unmapped ${bank:02X}:{addr:04X} outside {} KiB image",
+                                rom.len() / 1024
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        if matches!(op, 0xc2 | 0xe2) && i + 1 < path.len() {
+            apply_width(op, path[i + 1], &mut m16, &mut x16);
+        }
+        i += len;
+        if matches!(op, 0x00 | 0x02 | 0x40 | 0x4c | 0x5c | 0x60 | 0x6b | 0x6c | 0x80 | 0x82 | 0xdb | 0xdc) {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Bounded read-only scan of the reset window for static HDMA setups that write
+/// a D3 forbidden PPU register (`$210D-$2114` or `$211B-$2120`) into any DMA
+/// channel's `BBADx` (`$43x1`) alongside an `HDMAEN` (`$420C`) enable (#16).
+pub fn check_hdma_d3_hazards(rom: &[u8], map: RomMap, reset: u16) -> Result<(), String> {
+    let hdr = map.header_offset();
+    let Some(start) = map.boot_file_offset(reset) else {
+        return Ok(());
+    };
+    let end = (start + 256).min(hdr).min(rom.len());
+    let path = &rom[start..end];
+    let mut m16 = false;
+    let mut x16 = false;
+    let mut last_imm_a: Option<u8> = None;
+    let mut d3_bbad: [Option<(u8, usize)>; 8] = [None; 8];
+    let mut i = 0usize;
+    while i < path.len() {
+        let op = path[i];
+        let len = op_len(op, m16, x16);
+        if i + len > path.len() {
+            break;
+        }
+        if op == 0xa9 && !m16 && i + 1 < path.len() {
+            last_imm_a = Some(path[i + 1]);
+        } else if matches!(op, 0x8d | 0x8f) {
+            let abs = u16::from_le_bytes([path[i + 1], path[i + 2]]);
+            let bank_ok = op == 0x8d || (path[i + 3] & 0x40 == 0);
+            if bank_ok {
+                if (0x4301..=0x4371).contains(&abs) && (abs & 0x000f) == 1 {
+                    let ch = ((abs - 0x4301) >> 4) as usize;
+                    if let Some(reg) = last_imm_a {
+                        let d3_forbidden = (0x0d..=0x14).contains(&reg) || (0x1b..=0x20).contains(&reg);
+                        d3_bbad[ch] = d3_forbidden.then_some((reg, start + i));
+                    } else {
+                        d3_bbad[ch] = None;
+                    }
+                } else if abs == 0x420c
+                    && let Some(mask) = last_imm_a
+                {
+                    for (ch, slot) in d3_bbad.iter().enumerate() {
+                        if (mask & (1 << ch)) != 0
+                            && let Some((reg, at)) = *slot
+                        {
+                            return Err(format!(
+                                "D3 HDMA multiplier/scroll hazard: channel {ch} sets BBAD{ch} = ${reg:02X} (PPU $21{reg:02X}) at {} and enables HDMAEN=${mask:02X} at {}",
+                                bus_of_file_map(map, at),
+                                bus_of_file_map(map, start + i)
+                            ));
+                        }
+                    }
+                }
+            }
+            last_imm_a = None;
+        } else if op == 0x9c {
+            let abs = u16::from_le_bytes([path[i + 1], path[i + 2]]);
+            if abs == 0x420c {
+                // Disabling HDMA is always safe.
+            }
+            last_imm_a = None;
+        } else if !matches!(op, 0xc2 | 0xe2 | 0xea) {
+            last_imm_a = None;
+        }
+        if matches!(op, 0xc2 | 0xe2) && i + 1 < path.len() {
+            apply_width(op, path[i + 1], &mut m16, &mut x16);
+        }
+        i += len;
+        if matches!(op, 0x00 | 0x02 | 0x40 | 0x4c | 0x5c | 0x60 | 0x6b | 0x6c | 0x80 | 0x82 | 0xdb | 0xdc) {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// Verify a declared linker/converter range manifest has zero bank-boundary
+/// straddles and zero overlaps with reserved header/vector bytes ($FFC0..$FFFF) (#16).
+pub fn check_range_bank_bounds(
+    map: RomMap,
+    rom_len: usize,
+    ranges: &[(&str, u8, u16, usize)],
+) -> Result<(), String> {
+    let bank_end: usize = 0x10000;
+    for &(label, bank, addr, len) in ranges {
+        if len == 0 {
+            continue;
+        }
+        if map == RomMap::Lo && addr < 0x8000 {
+            return Err(format!(
+                "range {label} at ${bank:02X}:{addr:04X} starts below LoROM $8000 window"
+            ));
+        }
+        let end = usize::from(addr) + len;
+        if end > bank_end {
+            return Err(format!(
+                "range {label} at ${bank:02X}:{addr:04X} ({len} B) crosses bank boundary past ${bank:02X}:FFFF"
+            ));
+        }
+        let Some(f0) = map.file_of(rom_len, bank, addr) else {
+            return Err(format!(
+                "range {label} at ${bank:02X}:{addr:04X} is outside {} KiB {} image",
+                rom_len / 1024,
+                map.name()
+            ));
+        };
+        let hdr = map.header_offset();
+        if f0 < hdr + 64 && f0 + len > hdr {
+            return Err(format!(
+                "range {label} at ${bank:02X}:{addr:04X} overlaps reserved header/vectors at file 0x{hdr:X}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Self-test verb (`preflight-check`, wired into `ci host`, #16):
+/// Proves real builds pass extended preflight and ALL 5 planted failure twins
+/// (recomputed checksums, zero ROM execution) fail closed with bank/address evidence.
+pub(crate) fn preflight_self_test(repo: &Path) -> Result<String, String> {
+    let blank = crate::rombuild::diagnostic(repo, "rom_blank.s", &[], b"TOKENS4SNES-BLANK")?;
+    preflight(&blank)?;
+
+    // Plant 1: LoROM < 2 MiB claiming 64 KiB SRAM ($FFD8 = $06) -> aliasing hazard!
+    let mut p_sram = blank.clone();
+    p_sram[LOROM_HEADER + 0x16] = 0x02;
+    p_sram[LOROM_HEADER + 0x18] = 0x06;
+    fix_lorom_checksum(&mut p_sram)?;
+    match preflight(&p_sram) {
+        Err(e) if e.contains("aliasing hazard") && e.contains("$00:FFD8") => {}
+        other => return Err(format!("preflight missed planted LoROM 64 KiB SRAM alias: {other:?}")),
+    }
+
+    // Plant 2: Out-of-bounds far-bank long read (`LDA f:$C40000`) on 32 KiB LoROM!
+    let mut p_far = blank.clone();
+    let reset_off = RomMap::Lo.boot_file_offset(inspect(&blank)?.reset).unwrap();
+    // Keep SEI/CLC/XCE/CLD at +0..+3, plant `AF 00 00 C4` (`LDA f:$C40000`) at +4..+7
+    p_far[reset_off + 4..reset_off + 8].copy_from_slice(&[0xaf, 0x00, 0x00, 0xc4]);
+    fix_lorom_checksum(&mut p_far)?;
+    match preflight(&p_far) {
+        Err(e) if e.contains("far-bank LoROM") && e.contains("$C4:0000") => {}
+        other => return Err(format!("preflight missed planted far-bank $C4:0000 access: {other:?}")),
+    }
+
+    // Plant 3: Static D3 HDMA hazard (`LDA #$1B / STA $4301 / LDA #$01 / STA $420C`)!
+    let mut p_hdma = blank.clone();
+    p_hdma[reset_off + 4..reset_off + 14].copy_from_slice(&[
+        0xa9, 0x1b, // LDA #$1B (PPU $211B M7A multiply latch!)
+        0x8d, 0x01, 0x43, // STA $4301 (BBAD0)
+        0xa9, 0x01, // LDA #$01
+        0x8d, 0x0c, 0x42, // STA $420C (HDMAEN ch 0)
+    ]);
+    fix_lorom_checksum(&mut p_hdma)?;
+    match preflight(&p_hdma) {
+        Err(e) if e.contains("D3 HDMA") && e.contains("$211B") => {}
+        other => return Err(format!("preflight missed planted D3 HDMA $211B hazard: {other:?}")),
+    }
+
+    // Plant 4: Weight column crossing a LoROM bank boundary (`$81:FF80 + 256 B`)!
+    check_range_bank_bounds(RomMap::Lo, 512 * 1024, &[("layer0_wq", 0x81, 0x8000, 0x4000)])?;
+    match check_range_bank_bounds(RomMap::Lo, 512 * 1024, &[("straddle_wq", 0x81, 0xff80, 256)]) {
+        Err(e) if e.contains("crosses bank boundary") && e.contains("$81:FF80") => {}
+        other => return Err(format!("preflight missed planted bank-straddling range: {other:?}")),
+    }
+
+    // Plant 5: Weight range overlapping LoROM header/vectors (`$00:FF00 + 256 B`)!
+    match check_range_bank_bounds(RomMap::Lo, 512 * 1024, &[("hdr_hit", 0x00, 0xff00, 256)]) {
+        Err(e) if e.contains("overlaps reserved header") => {}
+        other => return Err(format!("preflight missed planted header overlap: {other:?}")),
+    }
+
+    Ok(
+        "preflight-check OK (blank LoROM passes; 5/5 planted hazards caught with bank/address evidence: LoROM 64K SRAM alias, far-bank $C4:0000 OOB, D3 HDMA $211B, bank straddle $81:FF80, header overlap)".into()
+    )
 }
 
 fn check_destination(rom: &[u8], map: RomMap) -> Result<(), String> {

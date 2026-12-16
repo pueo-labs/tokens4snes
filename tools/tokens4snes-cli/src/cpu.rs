@@ -910,6 +910,15 @@ impl Cpu {
                     self.write(self.dbr, addr.wrapping_add(1), 0)?;
                 }
             }
+            0x9E => {
+                let base = self.fetch16()?;
+                let addr = self.indexed(base, self.x);
+                self.write(self.dbr, addr, 0)?;
+                if !self.m8() {
+                    self.write(self.dbr, addr.wrapping_add(1), 0)?;
+                }
+            }
+            0xB8 => self.p &= !FLAG_V,
             0x65 => {
                 let off = self.fetch()?;
                 let addr = self.dp(off);
@@ -963,6 +972,10 @@ impl Cpu {
             0x5B => {
                 self.d = self.a;
                 self.set_nz_width(self.d, false);
+            }
+            0x7B => {
+                self.a = self.d;
+                self.set_nz_width(self.a, false);
             }
             0x9A => {
                 // Native TXS copies X. An 8-bit index has a zero high byte,
@@ -1070,6 +1083,47 @@ impl Cpu {
                 let addr = self.indexed(base, self.y);
                 let value = self.read_m(self.dbr, addr)?;
                 self.load_a(value);
+            }
+            0x89 => {
+                // 65816 BIT #imm updates ONLY Z (N and V remain unchanged!).
+                let imm = self.fetch_m()?;
+                let masked = if self.m8() {
+                    (self.a & 0xFF) & (imm & 0xFF)
+                } else {
+                    self.a & imm
+                };
+                self.set_flag(FLAG_Z, masked == 0);
+            }
+            0xA7 | 0xB7 => {
+                let off = self.fetch()?;
+                let ptr = self.dp(off);
+                let lo = u32::from(self.read(0, ptr)?);
+                let hi = u32::from(self.read(0, ptr.wrapping_add(1))?);
+                let bank = u32::from(self.read(0, ptr.wrapping_add(2))?);
+                let index = if op == 0xA7 { 0 } else { u32::from(self.y) };
+                let address = (bank << 16) | (hi << 8) | lo;
+                let effective = address.wrapping_add(index) & 0x00FF_FFFF;
+                let mut value = u16::from(self.read((effective >> 16) as u8, effective as u16)?);
+                if !self.m8() {
+                    let next = effective.wrapping_add(1) & 0x00FF_FFFF;
+                    value |= u16::from(self.read((next >> 16) as u8, next as u16)?) << 8;
+                }
+                self.load_a(value);
+            }
+            0x87 | 0x97 => {
+                let off = self.fetch()?;
+                let ptr = self.dp(off);
+                let lo = u32::from(self.read(0, ptr)?);
+                let hi = u32::from(self.read(0, ptr.wrapping_add(1))?);
+                let bank = u32::from(self.read(0, ptr.wrapping_add(2))?);
+                let index = if op == 0x87 { 0 } else { u32::from(self.y) };
+                let address = (bank << 16) | (hi << 8) | lo;
+                let effective = address.wrapping_add(index) & 0x00FF_FFFF;
+                self.write((effective >> 16) as u8, effective as u16, self.a as u8)?;
+                if !self.m8() {
+                    let next = effective.wrapping_add(1) & 0x00FF_FFFF;
+                    self.write((next >> 16) as u8, next as u16, (self.a >> 8) as u8)?;
+                }
             }
             0xAF | 0xBF | 0xDF => {
                 let low = u32::from(self.fetch16()?);
