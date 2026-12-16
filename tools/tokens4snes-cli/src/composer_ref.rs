@@ -1322,14 +1322,14 @@ impl<'a> Composer<'a> {
                     self.fill(0);
                     self.fill(1);
                     self.s.dets.clear();
-                    for i in 0..self.s.objs.len() {
+                    for (i, &x) in xs.iter().enumerate().take(self.s.objs.len()) {
                         if self.is_dependent(i) {
                             continue;
                         }
                         if self.s.objs[i].ground == G_SKY {
                             self.s.objs[i].y = 12;
                         }
-                        if !self.move_group(i, xs[i]) {
+                        if !self.move_group(i, x) {
                             self.place_all();
                         }
                     }

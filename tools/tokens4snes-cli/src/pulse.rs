@@ -684,7 +684,7 @@ fn check_game(args: &[String], rom: &[u8], aram: usize, digest: &str) -> Result<
         .iter()
         .find(|&&(f, step, _)| f + restart_boot > 76 && step == 0)
         .map(|&(f, _, _)| f + restart_boot);
-    if restart_views.views.len() != 2 || !bar_one.is_some_and(|f| f < 234) {
+    if restart_views.views.len() != 2 || bar_one.is_none_or(|f| f >= 234) {
         return Err(format!("Start did not restart at the next bar one: {bar_one:?}"));
     }
     verify_hud(&emu::crop_black(&restart_views.views[0].1), 0, true, false)?;

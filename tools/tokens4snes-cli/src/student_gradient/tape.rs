@@ -205,8 +205,8 @@ impl Tape {
                         for ((&k, &v), &p) in keys.iter().zip(values).zip(probs) {
                             let ds = p * (dot(dy, &prior[v].value[shared..shared + 8]) - mean)
                                 / 8f64.sqrt();
-                            for j in 0..8 {
-                                prior[v].gradient[shared + j] += p * dy[j];
+                            for (j, &dy_j) in dy.iter().enumerate() {
+                                prior[v].gradient[shared + j] += p * dy_j;
                                 prior[k].gradient[shared + j] += ds * prior[*q].value[query + j];
                                 prior[*q].gradient[query + j] += ds * prior[k].value[shared + j];
                             }

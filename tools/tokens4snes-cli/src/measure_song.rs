@@ -616,6 +616,86 @@ pub(super) fn phrase_plan() -> Vec<[u8; 6]> {
     out
 }
 
+/// Validate every field of an untrusted 48-byte Good Measure recipe so
+/// `compile(r)` can never index out of bounds or overflow.
+pub(crate) fn validate_recipe(r: &[u8]) -> Result<(), String> {
+    if r.len() != RECIPE_BYTES {
+        return Err(format!("good-measure recipe must be {RECIPE_BYTES} bytes, got {}", r.len()));
+    }
+    if r[0] != RECIPE_VERSION {
+        return Err(format!("good-measure recipe version {} != {RECIPE_VERSION}", r[0]));
+    }
+    if usize::from(r[R_TOPIC]) >= TOPICS.len() {
+        return Err(format!("good-measure topic {} out of range", r[R_TOPIC]));
+    }
+    if r[R_TITLE] >= 3 {
+        return Err(format!("good-measure title {} out of range", r[R_TITLE]));
+    }
+    if r[R_FEEL] >= 3 {
+        return Err(format!("good-measure feel {} out of range", r[R_FEEL]));
+    }
+    if r[R_KEY] >= 12 {
+        return Err(format!("good-measure key {} out of range", r[R_KEY]));
+    }
+    for (label, off) in [("vprog", R_VPROG), ("cprog", R_CPROG), ("bprog", R_BPROG)] {
+        if usize::from(r[off]) >= PROGRESSIONS.len() {
+            return Err(format!("good-measure {label} {} out of range", r[off]));
+        }
+    }
+    if usize::from(r[R_VCON]) >= VERSE_CONTOURS.len() {
+        return Err(format!("good-measure vcon {} out of range", r[R_VCON]));
+    }
+    if usize::from(r[R_CCON]) >= CHORUS_CONTOURS.len() {
+        return Err(format!("good-measure ccon {} out of range", r[R_CCON]));
+    }
+    if usize::from(r[R_BCON]) >= BRIDGE_CONTOURS.len() {
+        return Err(format!("good-measure bcon {} out of range", r[R_BCON]));
+    }
+    if r[R_LIFT] > TOP_DEGREE {
+        return Err(format!("good-measure lift {} > {TOP_DEGREE}", r[R_LIFT]));
+    }
+    if r[R_LICK_N] > 8 {
+        return Err(format!("good-measure lick_n {} > 8", r[R_LICK_N]));
+    }
+    for i in 0..8 {
+        if r[R_LICK + i] > TOP_DEGREE {
+            return Err(format!(
+                "good-measure lick[{i}] {} > {TOP_DEGREE}",
+                r[R_LICK + i]
+            ));
+        }
+    }
+    let topic = &TOPICS[usize::from(r[R_TOPIC])];
+    let check_line = |label: &str, idx: u8| -> Result<(), String> {
+        let Some(line) = topic.lines.get(usize::from(idx)) else {
+            return Err(format!("good-measure {label} line {idx} out of range"));
+        };
+        let (_, ends) = words::syllables(line);
+        if !(5..=11).contains(&ends.len()) {
+            return Err(format!(
+                "good-measure {label} line {idx} syllable count {} out of range",
+                ends.len()
+            ));
+        }
+        Ok(())
+    };
+    check_line("title_hook", 20 + r[R_TITLE])?;
+    for (label, base, count) in [
+        ("verse1", R_VERSE1, 4usize),
+        ("verse2", R_VERSE2, 4usize),
+        ("chorus", R_CHORUS, 3usize),
+        ("bridge", R_BRIDGE, 2usize),
+    ] {
+        for s in 0..count {
+            check_line(label, r[base + s])?;
+        }
+    }
+    if r[42..48] != [0; 6] {
+        return Err("good-measure recipe reserved tail bytes non-zero".into());
+    }
+    Ok(())
+}
+
 /// Compile a recipe into the SPC700 song image.
 pub(crate) fn compile(r: &[u8]) -> Vec<u8> {
     let feel = r[R_FEEL];

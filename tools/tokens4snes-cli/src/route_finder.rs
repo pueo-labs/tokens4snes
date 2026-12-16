@@ -55,20 +55,52 @@ pub(crate) struct LocalPlannerConfig {
 
 impl LocalPlannerConfig {
     pub(crate) fn parse_local(endpoint: &str) -> Result<Self, String> {
+        if endpoint.bytes().any(|b| b <= 0x20 || b == 0x7f)
+            || endpoint.contains(['@', '?', '#', '\\'])
+        {
+            return Err(format!(
+                "refusing malformed or userinfo/query planner endpoint {endpoint:?}"
+            ));
+        }
         let rest = endpoint
             .strip_prefix("http://")
             .ok_or_else(|| format!("local planner requires http:// loopback URL, got {endpoint:?}"))?;
-        let host_port = rest.split('/').next().unwrap_or("");
-        let allowed = host_port == "127.0.0.1"
-            || host_port.starts_with("127.0.0.1:")
-            || host_port == "localhost"
-            || host_port.starts_with("localhost:")
-            || host_port == "[::1]"
-            || host_port.starts_with("[::1]:");
-        if !allowed {
+        let authority = rest.split('/').next().unwrap_or("");
+        let (host, port_opt) = if let Some(after) = authority.strip_prefix("[::1]") {
+            if after.is_empty() {
+                ("[::1]", None)
+            } else if let Some(port) = after.strip_prefix(':') {
+                ("[::1]", Some(port))
+            } else {
+                return Err(format!(
+                    "refusing non-local planner endpoint {endpoint:?}; invalid IPv6 loopback authority"
+                ));
+            }
+        } else if let Some((h, p)) = authority.split_once(':') {
+            (h, Some(p))
+        } else {
+            (authority, None)
+        };
+        let host_ok = matches!(host, "127.0.0.1" | "localhost" | "[::1]");
+        if !host_ok {
             return Err(format!(
                 "refusing non-local planner endpoint {endpoint:?}; only localhost / 127.0.0.1 / [::1] allowed"
             ));
+        }
+        if let Some(port) = port_opt {
+            if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(format!(
+                    "refusing planner endpoint {endpoint:?}; port {port:?} must be numeric"
+                ));
+            }
+            let num: u16 = port.parse().map_err(|_| {
+                format!("refusing planner endpoint {endpoint:?}; port {port:?} out of range")
+            })?;
+            if num == 0 {
+                return Err(format!(
+                    "refusing planner endpoint {endpoint:?}; port 0 is not allowed"
+                ));
+            }
         }
         Ok(Self {
             endpoint: endpoint.to_owned(),
@@ -720,10 +752,21 @@ mod tests {
     #[test]
     fn local_planner_guard_allows_only_loopback_endpoints() {
         assert!(LocalPlannerConfig::parse_local("http://127.0.0.1:11434").is_ok());
+        assert!(LocalPlannerConfig::parse_local("http://127.0.0.1/plan").is_ok());
         assert!(LocalPlannerConfig::parse_local("http://localhost:8080/plan").is_ok());
         assert!(LocalPlannerConfig::parse_local("http://[::1]:11434").is_ok());
+        assert!(LocalPlannerConfig::parse_local("http://[::1]/v1").is_ok());
         assert!(LocalPlannerConfig::parse_local("https://127.0.0.1:11434").is_err());
         assert!(LocalPlannerConfig::parse_local("http://10.0.0.5:11434").is_err());
         assert!(LocalPlannerConfig::parse_local("https://api.openai.com/v1").is_err());
+        // Reject userinfo SSRF bypasses, malformed ports, queries, and control chars.
+        assert!(LocalPlannerConfig::parse_local("http://127.0.0.1:80@evil.com/").is_err());
+        assert!(LocalPlannerConfig::parse_local("http://localhost@evil.com/v1").is_err());
+        assert!(LocalPlannerConfig::parse_local("http://[::1]:80@evil.com/").is_err());
+        assert!(LocalPlannerConfig::parse_local("http://127.0.0.1:/v1").is_err());
+        assert!(LocalPlannerConfig::parse_local("http://127.0.0.1:0/v1").is_err());
+        assert!(LocalPlannerConfig::parse_local("http://127.0.0.1:abc/v1").is_err());
+        assert!(LocalPlannerConfig::parse_local("http://127.0.0.1:8080?x=1").is_err());
+        assert!(LocalPlannerConfig::parse_local("http://127.0.0.1:8080#frag").is_err());
     }
 }

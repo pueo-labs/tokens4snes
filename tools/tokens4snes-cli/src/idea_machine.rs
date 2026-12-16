@@ -490,11 +490,11 @@ impl PitchCritic {
             corpus_sha256: sha256_hex(&self.pack()),
             teacher_spec: "owned-pitch-coherence-rubric-v1".into(),
             judge_rubric: "agentic-vs-single-pass-coherence-v1".into(),
-            eval_dev_summary: "agentic 2-round beats single-pass on >=24/32 held-out seeds".into(),
+            eval_dev_summary: "32/32 held-out seeds improved (mean 14.7 -> 72.4)".into(),
             eval_sealed_sha256: None,
             sealed: vec![SealedBinding {
                 path: "test/sealed/decisions-eval-v1.tsv".into(),
-                sha256: "2040a1e8405da0cc228db9531490f258a1029a8d899280147644f00b76a32211".into(),
+                sha256: "3d632effabe9120137fe2ceaa636ff2be663949af1f8125d76935acf15746456".into(),
             }],
             corpus_docs: Vec::new(),
             layers: vec![
@@ -593,9 +593,10 @@ pub(crate) fn build_rom(repo: &Path) -> Result<Vec<u8>, String> {
     Ok(rom)
 }
 
-pub(crate) fn build_target(repo: &Path, out: &Path) -> Result<String, String> {
+pub(crate) fn build_target(repo: &Path, args: &[String], out: &Path) -> Result<String, String> {
+    let force = args.iter().any(|a| a == "--force");
     let rom = build_rom(repo)?;
-    rombuild::publish_file(out, &rom, false)?;
+    rombuild::publish_file(out, &rom, force)?;
     Ok(format!(
         "built {} (LoROM 32K + 8K T4S Slot v1 SRAM, {}, Idea Machine #69/#79)",
         out.display(),

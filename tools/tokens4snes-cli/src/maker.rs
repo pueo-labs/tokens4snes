@@ -102,7 +102,6 @@ pub(crate) fn scaffold_genre(project: &Path, with_pin: bool, genre: &str) -> Res
 }
 
 fn scaffold(project: &Path, with_pin: bool, genre: &str) -> Result<String, String> {
-    new_directory(project)?;
     let files: &[(&str, &[u8])] = match genre {
         "notice-board" => FILES,
         "signal-watch" => crate::signal_watch::GENRE_FILES,
@@ -112,6 +111,7 @@ fn scaffold(project: &Path, with_pin: bool, genre: &str) -> Result<String, Strin
             ));
         }
     };
+    new_directory(project)?;
     for (relative, contents) in files {
         let file = project.join(relative);
         fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
@@ -124,8 +124,8 @@ fn scaffold(project: &Path, with_pin: bool, genre: &str) -> Result<String, Strin
 }
 
 fn extract_signal_watch_fact(project: &Path) -> Result<String, String> {
-    let text = fs::read_to_string(project.join("examples/signal_watch/watch.s"))
-        .map_err(|e| format!("read signal-watch source: {e}"))?;
+    let raw = sfc::read_capped(&project.join("examples/signal_watch/watch.s"), 2 * 1024 * 1024)?;
+    let text = String::from_utf8(raw).map_err(|_| "signal-watch source is not valid UTF-8")?;
     for line in text.lines() {
         if let Some(rest) = line.trim().strip_prefix("fact_baro:")
             && let Some(quoted) = rest.split('"').nth(1)
@@ -381,7 +381,7 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
             })?;
             Ok(receipt)
         }
-        _ => Err("expected game-maker scaffold, verify, play, self-test or lineage".into()),
+        _ => Err("expected game-maker scaffold, new, verify, play, self-test or lineage".into()),
     }
 }
 

@@ -587,7 +587,21 @@ fn stage_candidate_repo(repo: &Path, profile: CardProfile, out_dir: &Path) -> Re
                 .into(),
         );
     }
-    fs::create_dir_all(out_dir).map_err(|e| format!("create {}: {e}", out_dir.display()))?;
+    if let Some(parent) = out_dir.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|e| format!("create parent {}: {e}", parent.display()))?;
+    }
+    fs::create_dir(out_dir).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            format!(
+                "refusing to overwrite existing output directory {}",
+                out_dir.display()
+            )
+        } else {
+            format!("create {}: {e}", out_dir.display())
+        }
+    })?;
     let pkg_dir = out_dir.join("package");
     let (pkg_sha, spec, symbols_text) = match profile {
         CardProfile::BellBelowV1 => {
@@ -645,6 +659,20 @@ fn stage_candidate_repo(repo: &Path, profile: CardProfile, out_dir: &Path) -> Re
 
 /// Fail-closed validator for a local candidate model repository directory.
 pub(crate) fn validate_publish_bundle(dir: &Path) -> Result<(usize, String), String> {
+    let root_meta =
+        fs::symlink_metadata(dir).map_err(|e| format!("stat {}: {e}", dir.display()))?;
+    if root_meta.file_type().is_symlink() {
+        return Err(format!(
+            "publish bundle root may not be a symlink: {}",
+            dir.display()
+        ));
+    }
+    if !root_meta.file_type().is_dir() {
+        return Err(format!(
+            "publish bundle root is not a directory: {}",
+            dir.display()
+        ));
+    }
     let mut files = BTreeSet::new();
     rights_gate::walk_rel(dir, dir, &mut files)?;
 
@@ -781,26 +809,13 @@ pub(crate) fn run_model_card(repo: &Path, args: &[String]) -> Result<String, Str
         CardProfile::Harbor35mPre1 => harbor_35m_pre1_spec(),
     };
     let card = render_card(&spec);
+    let force = args.iter().any(|a| a == "--force");
     if let Some(out_path) = crate::flag_path(args, "--out") {
-        if out_path.exists() {
-            return Err(format!(
-                "refusing to overwrite existing file {}",
-                out_path.display()
-            ));
-        }
-        fs::write(&out_path, &card)
-            .map_err(|e| format!("write {}: {e}", out_path.display()))?;
+        crate::rombuild::publish_file(&out_path, card.as_bytes(), force)?;
     }
     if let Some(rights_path) = crate::flag_path(args, "--rights-out") {
-        if rights_path.exists() {
-            return Err(format!(
-                "refusing to overwrite existing file {}",
-                rights_path.display()
-            ));
-        }
         let tsv = rights_gate::format_rights_tsv(&spec.rights);
-        fs::write(&rights_path, tsv)
-            .map_err(|e| format!("write {}: {e}", rights_path.display()))?;
+        crate::rombuild::publish_file(&rights_path, tsv.as_bytes(), force)?;
     }
     Ok(card)
 }
@@ -815,12 +830,6 @@ pub(crate) fn run_publish_dryrun(repo: &Path, args: &[String]) -> Result<String,
     };
 
     if let Some(out_dir) = custom_out {
-        if out_dir.exists() {
-            return Err(format!(
-                "refusing to overwrite existing output directory {}",
-                out_dir.display()
-            ));
-        }
         stage_candidate_repo(repo, profile, &out_dir)?;
         let (count, pkg_sha) = validate_publish_bundle(&out_dir)?;
         return Ok(format!(
@@ -982,5 +991,28 @@ mod tests {
         let report = run_publish_dryrun(&repo, &[]).unwrap();
         assert!(report.contains("publish-dryrun OK"));
         assert!(report.contains("5/5 planted controls rejected"));
+    }
+
+    #[test]
+    fn student_packages_match_publish_dryrun_and_sealed_manifest() {
+        let repo = repo_root();
+        let scratch = Scratch::new("pkg-parity-test").unwrap();
+        let bell_pub = stage_bell_below_package(&repo, &scratch.path().join("bell")).unwrap();
+        let bell_mod = bell_below::JuxtModel::train()
+            .validate_package()
+            .unwrap();
+        assert_eq!(
+            bell_mod, bell_pub,
+            "bell_below::validate_package drifted from publish_dryrun sealed manifest"
+        );
+
+        let idea_pub = stage_idea_critic_package(&repo, &scratch.path().join("idea")).unwrap();
+        let idea_mod = idea_machine::train_pitch_critic()
+            .validate_package()
+            .unwrap();
+        assert_eq!(
+            idea_mod, idea_pub,
+            "idea_machine::validate_package drifted from publish_dryrun sealed manifest"
+        );
     }
 }

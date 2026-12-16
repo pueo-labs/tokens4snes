@@ -783,7 +783,8 @@ impl Server {
         }
         let text = String::from_utf8(payload).map_err(|_| "response is not utf-8".to_string())?;
         if !head.starts_with("HTTP/1.1 200") && !head.starts_with("HTTP/1.0 200") {
-            return Err(format!("{}: {}", head.lines().next().unwrap_or(""), &text[..text.len().min(300)]));
+            let preview = &text[..text.floor_char_boundary(300)];
+            return Err(format!("{}: {preview}", head.lines().next().unwrap_or("")));
         }
         Ok(text)
     }
@@ -799,7 +800,10 @@ impl Server {
             self.max_tokens
         );
         let resp = self.post("/v1/chat/completions", &body)?;
-        let msg = resp.find("\"message\"").ok_or_else(|| format!("no message in {}", &resp[..resp.len().min(300)]))?;
+        let msg = resp.find("\"message\"").ok_or_else(|| {
+            let preview = &resp[..resp.floor_char_boundary(300)];
+            format!("no message in {preview}")
+        })?;
         let content = json_field(&resp, "content", msg).ok_or("no content")?;
         let finish = json_field(&resp, "finish_reason", 0).unwrap_or_default();
         if finish == "length" {

@@ -202,8 +202,9 @@ pub(crate) fn build_rom(repo: &Path, exhirom: bool) -> Result<Vec<u8>, String> {
 
 pub(crate) fn build_target(repo: &Path, args: &[String], out: &Path) -> Result<String, String> {
     let exhirom = args.iter().any(|a| a == "--exhirom");
+    let force = args.iter().any(|a| a == "--force");
     let rom = build_rom(repo, exhirom)?;
-    rombuild::publish_file(out, &rom, false)?;
+    rombuild::publish_file(out, &rom, force)?;
     Ok(format!(
         "built {} ({}, {}, 16-card Kana Leitner SRAM tutor)",
         out.display(),

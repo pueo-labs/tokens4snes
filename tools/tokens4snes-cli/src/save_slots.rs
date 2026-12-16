@@ -235,8 +235,8 @@ impl PictureRecipe {
             return Err(format!("picture.time {time} > 2"));
         }
         let n_items = usize::from(read_u8(buf, &mut pos, "picture.n_items")?);
-        if n_items > 6 {
-            return Err(format!("picture.n_items {n_items} > 6"));
+        if !(1..=6).contains(&n_items) {
+            return Err(format!("picture.n_items {n_items} outside 1..=6"));
         }
         let mut items = Vec::with_capacity(n_items);
         for _ in 0..n_items {
@@ -259,6 +259,11 @@ impl PictureRecipe {
             if !(1..=4).contains(&r) {
                 return Err(format!("picture binary rel {r} out of bounds"));
             }
+            if usize::from(a) >= n_items || usize::from(b) >= n_items {
+                return Err(format!(
+                    "picture binary rel indices ({a},{b}) out of bounds for {n_items} items"
+                ));
+            }
             rels.push((a, r, b));
         }
         let n_srels = usize::from(read_u8(buf, &mut pos, "picture.n_srels")?);
@@ -271,6 +276,11 @@ impl PictureRecipe {
             let r = read_u8(buf, &mut pos, "picture.srel.r")?;
             if r != 5 {
                 return Err(format!("picture setting rel {r} out of bounds"));
+            }
+            if usize::from(o) >= n_items {
+                return Err(format!(
+                    "picture setting rel index {o} out of bounds for {n_items} items"
+                ));
             }
             srels.push((o, r));
         }
@@ -315,14 +325,8 @@ impl SongRecipe {
     /// Decode either a generic T4S `SongRecipe` or an exact 48-byte A Good Measure
     /// recipe (`version=1`, `topic<6`, `title<3`, `feel<3`, `key<12`, trailing zeros, #198).
     pub(crate) fn decode(buf: &[u8]) -> Result<Self, String> {
-        if buf.len() == 48
-            && buf[0] == 1
-            && buf[4] < 6
-            && buf[5] < 3
-            && buf[6] < 3
-            && buf[7] < 12
-            && buf[42..48] == [0; 6]
-        {
+        if buf.len() == 48 && buf[0] == 1 && buf[42..48] == [0; 6] {
+            measure::song::validate_recipe(buf)?;
             let topic = &measure::words::TOPICS[usize::from(buf[4])];
             let title = topic.titles[usize::from(buf[5])].to_string();
             let ticks_per_16th = u32::from(buf[8].max(40));
@@ -829,10 +833,11 @@ pub(crate) fn import(input: &[u8], out: &Path) -> Result<String, String> {
                 .try_into()
                 .map_err(|_| "archive length field")?,
         ) as usize;
-        if !is_valid_sram_len(sram_len) || input.len() != hdr_len + sram_len {
+        let expected_len = hdr_len.checked_add(sram_len);
+        if !is_valid_sram_len(sram_len) || expected_len != Some(input.len()) {
             return Err(format!(
                 "invalid T4S Slot v1 archive length (expected {}, got {})",
-                hdr_len + sram_len,
+                (hdr_len as u64).saturating_add(sram_len as u64),
                 input.len()
             ));
         }
@@ -1365,6 +1370,77 @@ mod tests {
             import(&arch, &out_srm).unwrap();
             assert_eq!(fs::read(&out_srm).unwrap(), sram);
             assert!(import(&arch, &out_srm).is_err()); // refuses overwrite
+        }
+    }
+
+    #[test]
+    fn crafted_out_of_bounds_picture_and_good_measure_recipes_return_err() {
+        // PictureRecipe with 0 items rejected.
+        let mut bad_pic = PictureRecipe {
+            caption: "BAD".into(),
+            seed: 1,
+            kit: 0,
+            gallery: false,
+            time: 0,
+            items: vec![],
+            rels: vec![],
+            srels: vec![],
+            frames: 1,
+        }
+        .encode()
+        .unwrap();
+        assert!(PictureRecipe::decode(&bad_pic).is_err());
+
+        // PictureRecipe with out-of-bounds relation index rejected.
+        bad_pic = PictureRecipe {
+            caption: "OOB".into(),
+            seed: 1,
+            kit: 0,
+            gallery: false,
+            time: 0,
+            items: vec![(0, 1)],
+            rels: vec![(0, 1, 5)],
+            srels: vec![],
+            frames: 1,
+        }
+        .encode()
+        .unwrap();
+        assert!(PictureRecipe::decode(&bad_pic).is_err());
+
+        // PictureRecipe with out-of-bounds setting-relation index rejected.
+        bad_pic = PictureRecipe {
+            caption: "SREL".into(),
+            seed: 1,
+            kit: 0,
+            gallery: false,
+            time: 0,
+            items: vec![(0, 1)],
+            rels: vec![],
+            srels: vec![(3, 5)],
+            frames: 1,
+        }
+        .encode()
+        .unwrap();
+        assert!(PictureRecipe::decode(&bad_pic).is_err());
+
+        // Crafted 48-byte Good Measure recipes with invalid progression/contour/line/lick rejected without panic.
+        let valid = measure::song::write(0x1234, &measure::song::Idea::Own).recipe;
+        assert!(SongRecipe::decode(&valid).is_ok());
+        for &(off, bad) in &[
+            (9usize, 99u8),  // vprog out of range
+            (12, 99),        // vcon out of range
+            (14, 99),        // bcon out of range
+            (15, 99),        // lift out of range
+            (16, 12),        // lick_n > 8
+            (19, 255),       // lick degree > TOP_DEGREE
+            (27, 99),        // verse1 line out of range
+        ] {
+            let mut crafted = valid;
+            crafted[off] = bad;
+            assert!(
+                SongRecipe::decode(&crafted).is_err(),
+                "crafted Good Measure byte [{off}]={bad} should return Err"
+            );
         }
     }
 }
