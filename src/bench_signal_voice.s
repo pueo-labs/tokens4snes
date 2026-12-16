@@ -381,7 +381,11 @@ bit_mask: .byte 1, 2, 4, 8
     .a8
     .i16
     sta a:$2141
+    rep #$20
+    .a16
     txa
+    sep #$20
+    .a8
     sta a:$2142
     xba
     sta a:$2143

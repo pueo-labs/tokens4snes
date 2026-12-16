@@ -526,6 +526,11 @@ marker_str:
     stz a:W_P2_SCORE
     stz a:W_LAST_RESULT
     stz a:W_CHALL_OPEN
+    lda a:W_ANS_CNT
+    cmp #16
+    bcc @keep_log
+    stz a:W_ANS_CNT
+@keep_log:
     inc a:W_REMATCHES
     jsr save_sram
     rts
@@ -729,7 +734,14 @@ marker_str:
     sta z:DP_PAL_ATTR
     sep #$20
     .a8
-    ; Draw current question prompt at row 8
+    ; Draw current question prompt (or round-complete banner once Q7 finishes)
+    lda a:W_ROUND_OVER
+    beq @draw_cur_q
+    ldx #96
+    ldy #8
+    jsr draw_row_32
+    bra @chk_chall
+@draw_cur_q:
     lda a:W_SLICE_BASE
     clc
     adc a:W_Q_IN_ROUND
@@ -749,7 +761,8 @@ marker_str:
     ldy #8
     jsr draw_q_prompt
 
-    ; If Fact-Card Challenge open, draw exact ROM card citation + CHECKED banner
+@chk_chall:
+    ; If Fact-Card Challenge open, draw exact CHECKED or GUARD FAILED banner
     lda a:W_CHALL_OPEN
     beq @footer
     rep #$20
@@ -758,7 +771,13 @@ marker_str:
     sta z:DP_PAL_ATTR
     sep #$20
     .a8
+    lda a:W_LAST_CHECK
+    bne @chall_ok
+    ldx #128
+    bra @chall_draw
+@chall_ok:
     ldx #32
+@chall_draw:
     ldy #14
     jsr draw_row_32
     lda a:W_LAST_CARD
@@ -795,6 +814,8 @@ str_table:
     .byte "  LANTERN QUIZ - PARLOR HALL    "
     .byte "  ROM FACT CARD: CHECKED        "
     .byte "B/Y/X/A:BUZZ L:CARD START:NEW   "
+    .byte "  ROUND COMPLETE - START:NEW    "
+    .byte "  ROM FACT CARD: GUARD FAILED   "
 
 .proc fast_entry
     .a8
@@ -898,8 +919,17 @@ str_table:
     lda #$10
     sta BG3SC
     stz BG34NBA
+    stz BG3HOFS
+    stz BG3HOFS
+    stz BG3VOFS
+    stz BG3VOFS
     lda #$04
     sta TM
+    rep #$20
+    .a16
+    stz z:DP_LAST_PAD
+    sep #$20
+    .a8
 
     jsr refresh_hud
     jsr dma_hud

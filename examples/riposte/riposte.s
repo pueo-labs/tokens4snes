@@ -791,6 +791,33 @@ marker_str:
     ldy #10
     jsr draw_row_32
 
+    ; Row 14: Live bout score ("YOU X - Y RIVAL") and mode indicator
+    lda a:W_P_SCORE
+    clc
+    adc #'0'
+    jsr ascii_to_tile
+    sta a:W_BG3_MAP+(14*32+8)*2
+    lda #$24
+    sta a:W_BG3_MAP+(14*32+8)*2+1
+    lda #'-'
+    jsr ascii_to_tile
+    sta a:W_BG3_MAP+(14*32+10)*2
+    lda #$20
+    sta a:W_BG3_MAP+(14*32+10)*2+1
+    lda a:W_R_SCORE
+    clc
+    adc #'0'
+    jsr ascii_to_tile
+    sta a:W_BG3_MAP+(14*32+12)*2
+    lda #$24
+    sta a:W_BG3_MAP+(14*32+12)*2+1
+    lda a:W_BOUT_OVER
+    beq @not_over
+    ldx #160
+    ldy #18
+    jsr draw_row_32
+@not_over:
+
     ldx #128
     ldy #24
     jsr draw_row_32
@@ -805,6 +832,7 @@ str_table:
     .byte "  RIVAL BLADE TELL: MID LINE    "
     .byte "  RIVAL BLADE TELL: LOW LINE    "
     .byte "B:LUNGE Y:PARRY A:FEINT SEL:MODE"
+    .byte "  BOUT COMPLETE - START:REMATCH "
 
 .proc fast_entry
     .a8
@@ -920,8 +948,17 @@ str_table:
     lda #$10
     sta BG3SC
     stz BG34NBA
+    stz BG3HOFS
+    stz BG3HOFS
+    stz BG3VOFS
+    stz BG3VOFS
     lda #$04
     sta TM
+    rep #$20
+    .a16
+    stz z:DP_LAST_PAD
+    sep #$20
+    .a8
 
     jsr refresh_hud
     jsr dma_hud
@@ -1003,13 +1040,18 @@ str_table:
 
 @chk_st:
     .a16
-    ; START ($1000): save 64-byte rival memory & habit card to battery SRAM
+    ; START ($1000): save 64-byte rival memory to SRAM; if bout is over, start a fresh bout!
     lda z:DP_EDGE
     bit #$1000
     beq @chk_act
     sep #$20
     .a8
     jsr save_sram_mem
+    lda a:W_BOUT_OVER
+    beq @st_done
+    jsr reset_bout_scores
+    jsr refresh_hud
+@st_done:
     jmp @main_loop
 
 @chk_act:

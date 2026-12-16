@@ -252,7 +252,11 @@ marker_str:
     .a8
     .i16
     sta a:$2141
+    rep #$20
+    .a16
     txa
+    sep #$20
+    .a8
     sta a:$2142
     xba
     sta a:$2143
@@ -664,6 +668,10 @@ marker_str:
     sta BG3SC
     lda #$03                ; BG3 tiles at VRAM $3000
     sta BG34NBA
+    stz BG3HOFS
+    stz BG3HOFS
+    stz BG3VOFS
+    stz BG3VOFS
 
     ; Upload 2bpp font from $C2:0000 (800 B -> VRAM $3000)
     lda #$80
@@ -836,14 +844,30 @@ marker_str:
     .a16
 
 @chk_solo:
-    ; A ($0080): play F-blues pad solo note + cue trading-fours response
+    ; A ($0080), X ($0040), Y ($4000), B ($8000): F-blues vibraphone solo notes
     lda z:DP_EDGE
     bit #$0080
+    beq @chk_solo_x
+    ldx #$5824              ; vel=$58, pitch_idx=36 (F4)
+    bra @emit_solo
+@chk_solo_x:
+    bit #$0040
+    beq @chk_solo_y
+    ldx #$5827              ; vel=$58, pitch_idx=39 (Ab4)
+    bra @emit_solo
+@chk_solo_y:
+    bit #$4000
+    beq @chk_solo_b
+    ldx #$5829              ; vel=$58, pitch_idx=41 (Bb4)
+    bra @emit_solo
+@chk_solo_b:
+    bit #$8000
     beq @chk_start
+    ldx #$582b              ; vel=$58, pitch_idx=43 (C5)
+@emit_solo:
     sep #$20
     .a8
     lda #$05
-    ldx #$5824              ; vel=$58, pitch_idx=36 (F4 vibraphone solo call)
     jsr send_spc_cmd
     inc a:W_SOLO_SENT
     rep #$20

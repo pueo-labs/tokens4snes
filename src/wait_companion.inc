@@ -143,10 +143,15 @@ WC_POSE_CANCEL = 9
     sta a:WC_OAM_BUF+0      ; spr0 X
     sta a:WC_OAM_BUF+4      ; spr1 X
 
-    ; Tile index changes cleanly per pose (0, 4, 8, ...) in OBJ VRAM
+    ; Non-overlapping 16x16 OBJ VRAM 2D tile roots (2 tile rows per 4 poses)
+    rep #$20
+    .a16
     lda z:WC_POSE
-    asl a
-    asl a
+    and #$000f
+    tax
+    sep #$20
+    .a8
+    lda f:wc_pose_tiles,x
     sta a:WC_OAM_BUF+2      ; spr0 tile
     clc
     adc #2
@@ -317,6 +322,11 @@ WC_POSE_CANCEL = 9
 wc_pose_bits:
     .word $0001, $0002, $0004, $0008, $0010, $0020, $0040, $0080
     .word $0100, $0200, $0400, $0800, $1000, $2000, $4000, $8000
+
+; Non-overlapping 16x16 OBJ tile roots across the 16-tile-wide OBJ VRAM grid
+wc_pose_tiles:
+    .byte $00, $04, $08, $0c, $20, $24, $28, $2c
+    .byte $40, $44, $48, $4c, $60, $64, $68, $6c
 
 ; 10 x 16-byte fixed status strings for BG3 status row
 wc_status_tbl:

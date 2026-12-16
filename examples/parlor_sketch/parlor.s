@@ -1064,7 +1064,20 @@ stage_tm_tbl:
 @fx_fb:
     lda a:W_FEEDBACK
     cmp #3
+    beq @fx_ok
+    cmp #2
     bne @fx_up
+    rep #$20
+    .a16
+    lda #$2400
+    sta z:DP_PAL_ATTR
+    sep #$20
+    .a8
+    ldx #(str_fix_bad & $ffff)
+    ldy #(22*64 + 8)
+    jsr put_str_bg3
+    bra @fx_up
+@fx_ok:
     rep #$20
     .a16
     lda #$2400
@@ -1104,9 +1117,9 @@ stage_tm_tbl:
     inx
     cpx #16
     bne @pal
+    jsr draw_fixit_screen
     lda #$0f
     sta INIDISP
-    jsr draw_fixit_screen
     rts
 .endproc
 
@@ -1523,6 +1536,7 @@ parlor_title_pal:
     .word $1965, $26fe, $1484, $26fe
 
 str_title:   .asciiz "PARLOR SKETCH"
+str_fix_bad: .asciiz "TRY ANOTHER REPAIR"
 str_wren:    .asciiz "WREN"
 str_host:    .asciiz "WREN AT THE EASEL"
 str_opt1:    .asciiz "A  IT DRAWS"

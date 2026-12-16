@@ -339,7 +339,11 @@ R_NEARWATER   = 5
     rep #$20
     .a16
     inc a:W_FRAMES
-    ; Check auto-joypad ready then read JOY1 ($4218); B button is bit 15 ($8000).
+    ; Wait >= 384 master clocks past VBlank start for auto-joypad to begin, then wait until done.
+    ldx #16
+@joy_dly:
+    dex
+    bne @joy_dly
 @wait_joy:
     lda f:REG_HVBJOY
     and #$0001

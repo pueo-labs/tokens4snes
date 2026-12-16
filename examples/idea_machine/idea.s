@@ -1048,6 +1048,7 @@ finder_rows:
     lda #$8f
     sta a:INIDISP
     stz a:NMITIMEN
+    stz a:HDMAEN
     ppu_quiet
 
     ; Clear WRAM $0180..$03FF cleanly (--power-on random:1 safe)

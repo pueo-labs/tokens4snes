@@ -68,6 +68,7 @@ W_RESET_CNT   = $0218 ; u8  = L career reset count
 W_HUD_DIRTY   = $0219 ; u8
 W_NMI_CNT     = $021a ; u16
 W_SRAM_CRC    = $021c ; u16 = CRC-16 of saved SRAM record
+W_PRINTED     = $021e ; u8  = 1 once current shift has been committed to career SRAM
 
 ; Shift decision log ($0280..$02CF): 20 x 4 B = [item_idx, action, cell, card_id]
 W_DEC_LOG     = $0280
@@ -515,10 +516,32 @@ marker_str:
     rts
 .endproc
 
-; START button: Print Morning Edition! Commits career record to battery SRAM.
+; START button: Print Morning Edition! First press commits career record to SRAM;
+; a second press after printing starts a fresh shift without double-counting.
 .proc handle_print_edition
     .a8
     .i16
+    lda a:W_PRINTED
+    beq @do_commit
+    ; Already printed this shift: start a fresh shift cleanly!
+    stz a:W_ITEM_IDX
+    stz a:W_SHIFT_OVER
+    stz a:W_PRINTED
+    stz a:W_FILE_OPEN
+    stz a:W_CARD_VERD
+    stz a:W_CAUGHT
+    stz a:W_FALSE_STRK
+    stz a:W_MISSED
+    stz a:W_CLEAN_PASS
+    stz a:W_FILE_OPENS
+    stz a:W_DEC_CNT
+    rep #$20
+    .a16
+    stz a:W_SHIFT_SCORE
+    sep #$20
+    .a8
+    rts
+@do_commit:
     inc a:W_SHIFTS_PRNT
     rep #$20
     .a16
@@ -541,6 +564,7 @@ marker_str:
     .a8
     lda #1
     sta a:W_SHIFT_OVER
+    sta a:W_PRINTED
     jsr save_sram
     rts
 .endproc
@@ -937,8 +961,17 @@ str_table:
     lda #$10
     sta BG3SC
     stz BG34NBA
+    stz BG3HOFS
+    stz BG3HOFS
+    stz BG3VOFS
+    stz BG3VOFS
     lda #$04
     sta TM
+    rep #$20
+    .a16
+    stz z:DP_LAST_PAD
+    sep #$20
+    .a8
 
     jsr refresh_hud
     jsr dma_hud

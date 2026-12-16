@@ -1,7 +1,10 @@
 ; Unified versioned save slots (T4S Slot v1, #82) for persistent SNES cartridges.
-; Two-copy journaled SRAM layout (4,096 B per page on an 8 KiB LoROM/HiROM board):
+; Two-copy journaled SRAM layout (4,096 B per page on an 8 KiB LoROM board at $70:0000):
 ;   Page 0: $70:0000..$70:0FFF
 ;   Page 1: $70:1000..$70:1FFF
+;
+; Stack invariant: SS_ACTIVE occupies WRAM $1000..$1FFF (4 KiB), so callers MUST
+; initialize the 65816 stack pointer SP <= $0FFF (for example ldx #$0fff / txs).
 ;
 ; Page format:
 ;   +0..+3  : "T4SS" commit magic (zeroed FIRST before write, written LAST on commit)

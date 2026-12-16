@@ -697,8 +697,17 @@ CANARY_VAL   = $ac35
     lda #$10
     sta BG3SC
     stz BG34NBA
+    stz BG3HOFS
+    stz BG3HOFS
+    stz BG3VOFS
+    stz BG3VOFS
     lda #$04
     sta TM
+    rep #$20
+    .a16
+    stz z:DP_LAST_PAD
+    sep #$20
+    .a8
 
     ldx #192
     jsr set_reply
@@ -752,6 +761,32 @@ CANARY_VAL   = $ac35
 
 @chk_dn:
     .a16
+    ; UP ($0800): prev request (Tab 0) or prev skill (Tab 1)
+    lda z:DP_EDGE
+    bit #$0800
+    beq @chk_dn_real
+    sep #$20
+    .a8
+    lda a:W_TAB
+    beq @up_req
+    cmp #1
+    bne @up_skip
+    lda a:W_SKILL_IDX
+    dec a
+    and #$03
+    sta a:W_SKILL_IDX
+    bra @dn_ok
+@up_req:
+    lda a:W_REQ_IDX
+    dec a
+    and #$03
+    sta a:W_REQ_IDX
+    bra @dn_ok
+@up_skip:
+    jmp @main_loop
+
+@chk_dn_real:
+    .a16
     ; DOWN ($0400): cycle request (Tab 0) or skill (Tab 1)
     lda z:DP_EDGE
     bit #$0400
@@ -759,17 +794,19 @@ CANARY_VAL   = $ac35
     sep #$20
     .a8
     lda a:W_TAB
-    bne @dn_sk
-    lda a:W_REQ_IDX
-    inc a
-    and #$03
-    sta a:W_REQ_IDX
-    bra @dn_ok
-@dn_sk:
+    beq @dn_req
+    cmp #1
+    bne @up_skip
     lda a:W_SKILL_IDX
     inc a
     and #$03
     sta a:W_SKILL_IDX
+    bra @dn_ok
+@dn_req:
+    lda a:W_REQ_IDX
+    inc a
+    and #$03
+    sta a:W_REQ_IDX
 @dn_ok:
     jsr refresh_hud
     jmp @main_loop

@@ -498,6 +498,14 @@ W_SRAM_BUF    = $0280 ; 48 B staging buffer
     lda #$16
     sta CGDATA
 
+    stz BGMODE
+    stz TM
+    stz TS
+    rep #$20
+    .a16
+    stz z:DP_LAST_PAD
+    sep #$20
+    .a8
     lda #$0f
     sta INIDISP
     lda #1

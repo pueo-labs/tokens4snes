@@ -154,17 +154,41 @@ CANARY_VAL      = $ac35
     rts
 .endproc
 
-; Overwrite Slot 0 cleanly while preserving Slot 1 (if present) by staging a fresh
-; page in SS_WORK and committing atomically to the inactive SRAM journal page!
+; Overwrite Slot 0 cleanly while preserving Slot 1 (if present) in ONE SINGLE
+; atomic alternating-page commit to SRAM (zero intermediate 1-slot SRAM state)!
 ; Input: SS_SRC = ROM address of 48-byte replacement recipe.
 .proc overwrite_slot0_atomic
     .a8
     .i16
-    ; Save existing Slot 1 payload (if SS_COUNT >= 2) into W_TMP_REC ($0340..$036f)
     lda z:SS_COUNT
     cmp #2
-    bcc @only_one
-    ; Slot 0 is 58 bytes (10 + 48), so Slot 1 payload starts at SS_ACTIVE + 10 + 58 + 8 = SS_ACTIVE + 76
+    bcs @two_slots
+
+    ; Only 0 or 1 slot currently present: commit Slot 0 directly in 1 atomic write.
+    stz z:SS_COUNT
+    rep #$20
+    .a16
+    lda #T4SS_HDR_BYTES
+    sta z:SS_USED
+    lda #CURRENT_WRITER_VER
+    sta z:SS_MVER
+    lda #48
+    sta z:SS_LEN
+    sep #$20
+    .a8
+    lda #2                  ; ItemType::SongRecipe
+    sta z:SS_TYPE
+    jsr slots_append_and_commit
+    bcs @ok_s0
+    sec
+    rts
+@ok_s0:
+    stz a:W_VER_MISMATCH
+    clc
+    rts
+
+@two_slots:
+    ; Copy preserved Slot 1 payload (SS_ACTIVE + 76..124) into W_TMP_REC.
     ldx #0
 @cp_s1:
     lda a:SS_ACTIVE+76,x
@@ -172,43 +196,57 @@ CANARY_VAL      = $ac35
     inx
     cpx #48
     bne @cp_s1
-    lda #1
-    pha ; remember has_slot1 = 1
-    bra @build_pg
-@only_one:
-    lda #0
-    pha ; has_slot1 = 0
 
-@build_pg:
-    ; Reset active count/used in memory ONLY (keeping SS_ACTIVE_PAGE and SS_GEN intact!)
-    ; so slots_append_commit targets the INACTIVE page with SS_GEN+1!
-    stz z:SS_COUNT
-    rep #$20
-    .a16
-    lda #T4SS_HDR_BYTES
-    sta z:SS_USED
-    sep #$20
-    .a8
-    lda #2 ; ItemType::SongRecipe
-    sta z:SS_TYPE
+    ; Stage new Slot 0 header + 48-byte payload + CRC-16 directly in SS_ACTIVE[10..68]
+    ; (pure WRAM staging; SRAM stays untouched until slots_append_and_commit!).
+    lda #'S'
+    sta a:SS_ACTIVE+10
+    lda #'L'
+    sta a:SS_ACTIVE+11
+    lda #2                  ; ItemType::SongRecipe
+    sta a:SS_ACTIVE+12
+    lda #1                  ; format v1
+    sta a:SS_ACTIVE+13
     rep #$20
     .a16
     lda #CURRENT_WRITER_VER
-    sta z:SS_MVER
+    sta a:SS_ACTIVE+14
     lda #48
-    sta z:SS_LEN
+    sta a:SS_ACTIVE+16
     sep #$20
     .a8
-    jsr slots_append_and_commit
-    bcc @err_pop
-
-    pla
-    beq @ok
-    ; Also re-append preserved Slot 1 on the next alternating commit!
-    lda #2
-    sta z:SS_TYPE
+    ldy #0
+@cp_s0:
+    lda (SS_SRC),y
+    sta a:SS_ACTIVE+18,y
+    iny
+    cpy #48
+    bne @cp_s0
+    ; Copy 56 bytes (8B slot hdr + 48B payload) into SS_WORK[10..66) for Slot 0 CRC-16
+    ldx #0
+@cp_h0:
+    lda a:SS_ACTIVE+10,x
+    sta f:SS_WORK+10,x
+    inx
+    cpx #56
+    bne @cp_h0
     rep #$20
     .a16
+    lda #10
+    sta z:SS_PTR
+    lda #66
+    sta z:SS_END
+    sep #$20
+    .a8
+    jsr slots_crc16_work
+    rep #$20
+    .a16
+    lda z:SS_CRC
+    sta a:SS_ACTIVE+66
+    ; Now SS_ACTIVE holds 1 valid Slot 0 (used = 10 + 58 = 68).
+    ; Call slots_append_and_commit ONCE to append preserved Slot 1 and commit BOTH atomically!
+    lda #68
+    sta z:SS_USED
     lda #CURRENT_WRITER_VER
     sta z:SS_MVER
     lda #48
@@ -217,15 +255,17 @@ CANARY_VAL      = $ac35
     sta z:SS_SRC
     sep #$20
     .a8
+    lda #1
+    sta z:SS_COUNT
+    lda #2                  ; ItemType::SongRecipe
+    sta z:SS_TYPE
     jsr slots_append_and_commit
-    bcc @err
-@ok:
-    clc
-    rts
-@err_pop:
-    pla
-@err:
+    bcs @ok_s1
     sec
+    rts
+@ok_s1:
+    stz a:W_VER_MISMATCH
+    clc
     rts
 .endproc
 

@@ -212,7 +212,11 @@ marker_str:
     .a8
     .i16
     sta a:$2141
+    rep #$20
+    .a16
     txa
+    sep #$20
+    .a8
     sta a:$2142
     xba
     sta a:$2143
@@ -517,8 +521,8 @@ marker_str:
     ldx z:DP_TMP0           ; dst X
     lda z:DP_TMP0
     clc
-    adc #30
-    sta z:DP_TMP1           ; max dst col
+    adc #28
+    sta z:DP_TMP1           ; max dst col (col 1..28, never wraps col 31)
     sep #$20
     .a8
 @ch_lp:
@@ -787,12 +791,30 @@ marker_str:
     ldy #(5*32+9)*2
     jsr draw_wram_str
 
+    ; Show active letter cursor and occasion index on row 7 so pad edits are visible
+    lda a:W_LETTER
+    clc
+    adc #'A'
+    jsr map_ascii
+    ora z:DP_PAL_ATTR
+    sta a:W_BG3_MAP+(7*32+4)*2
+    lda z:DP_PAL_ATTR+1
+    sta a:W_BG3_MAP+(7*32+4)*2+1
+    lda a:W_OCCASION
+    clc
+    adc #'1'
+    jsr map_ascii
+    sta a:W_BG3_MAP+(7*32+8)*2
+    lda z:DP_PAL_ATTR+1
+    sta a:W_BG3_MAP+(7*32+8)*2+1
+
     ; Draw 4-line expanded verse at rows 10, 12, 14, 16 (active singing line in brass!)
     lda a:W_KARAOKE_IX
     lsr a
     lsr a
     and #$03
     sta z:DP_TMP0           ; active line 0..3
+    stz z:DP_TMP0+1         ; clear high byte before 16-bit compare with X
     ldx #0
 @vlp:
     cpx #4
@@ -818,7 +840,7 @@ marker_str:
     adc #W_VERSE_BUF
     phx
     tax
-    ; Row offset = (10 + line*2)*64 + 8
+    ; Row offset = (10 + line*2)*64 + 2 (column 1; 28-char cap fits cleanly inside 32 cols)
     lda 1,s                 ; line index
     asl
     clc
@@ -830,7 +852,7 @@ marker_str:
     asl
     asl
     clc
-    adc #8
+    adc #2
     tay
     sep #$20
     .a8
@@ -918,6 +940,10 @@ marker_str:
     sta BG3SC
     lda #$03
     sta BG34NBA
+    stz BG3HOFS
+    stz BG3HOFS
+    stz BG3VOFS
+    stz BG3VOFS
 
     ; Upload 2bpp font ($C2:0000 -> VRAM $3000)
     lda #$80
@@ -1053,6 +1079,8 @@ marker_str:
     lda #0
 @st_lr:
     sta a:W_LETTER
+    lda #1
+    sta a:W_HUD_DIRTY
     rep #$20
     .a16
 @chk_left:
@@ -1068,13 +1096,15 @@ marker_str:
 @dec_l:
     dec a
     sta a:W_LETTER
+    lda #1
+    sta a:W_HUD_DIRTY
     rep #$20
     .a16
 @chk_up:
     ; UP ($0800): next occasion (0..5)
     lda z:DP_EDGE
     bit #$0800
-    beq @chk_a
+    beq @chk_down
     sep #$20
     .a8
     lda a:W_OCCASION
@@ -1084,6 +1114,25 @@ marker_str:
     lda #0
 @st_occ:
     sta a:W_OCCASION
+    lda #1
+    sta a:W_HUD_DIRTY
+    rep #$20
+    .a16
+@chk_down:
+    ; DOWN ($0400): prev occasion (0..5)
+    lda z:DP_EDGE
+    bit #$0400
+    beq @chk_a
+    sep #$20
+    .a8
+    lda a:W_OCCASION
+    bne @dec_occ
+    lda #6
+@dec_occ:
+    dec a
+    sta a:W_OCCASION
+    lda #1
+    sta a:W_HUD_DIRTY
     rep #$20
     .a16
 @chk_a:

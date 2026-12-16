@@ -973,26 +973,17 @@ MARGIN_MIN   = 8
     ldy #(20*32+7)*2
     jsr draw_str
 
-    ; Row 22: Notebook discovered-clue summary (visible to screen-only agent!)
+    ; Row 22: Notebook discovered-clue summary covering all 8 bitmask states
+    rep #$20
+    .a16
     lda a:W_CLUES
-    and #$07
-    cmp #$07
-    beq @nb_all
-    cmp #$03
-    beq @nb_two
-    cmp #$01
-    beq @nb_one
-    ldx #str_nb_0 & $ffff
-    bra @nb_go
-@nb_one:
-    ldx #str_nb_1 & $ffff
-    bra @nb_go
-@nb_two:
-    ldx #str_nb_2 & $ffff
-    bra @nb_go
-@nb_all:
-    ldx #str_nb_3 & $ffff
-@nb_go:
+    and #$0007
+    asl a
+    tax
+    lda f:nb_clue_tbl,x
+    tax
+    sep #$20
+    .a8
     ldy #(22*32+2)*2
     jsr draw_str
     rts
@@ -1084,7 +1075,13 @@ MARGIN_MIN   = 8
     sta a:BG12NBA
     lda #$02                ; BG3 2bpp font at $2000
     sta a:BG34NBA
-    ; Set BG1/BG2/BG3 vertical scroll = -1 ($FFFF) so tile row r aligns with scanline r*8!
+    ; Set BG1/BG2/BG3 horizontal scroll = 0 and vertical scroll = -1 ($FFFF)
+    stz a:BG1HOFS
+    stz a:BG1HOFS
+    stz a:BG2HOFS
+    stz a:BG2HOFS
+    stz a:BG3HOFS
+    stz a:BG3HOFS
     lda #$ff
     sta a:BG1VOFS
     sta a:BG1VOFS
@@ -1365,6 +1362,8 @@ MARGIN_MIN   = 8
     lda #0
 @st_kr:
     sta a:W_CUR_KEY
+    lda #1
+    sta a:W_HUD_DIRTY
     jmp @flush
 @r_chip:
     lda a:W_CUR_CHIP
@@ -1374,6 +1373,8 @@ MARGIN_MIN   = 8
     lda #0
 @st_cr:
     sta a:W_CUR_CHIP
+    lda #1
+    sta a:W_HUD_DIRTY
     jmp @flush
 
 @chk_left:
@@ -1390,6 +1391,8 @@ MARGIN_MIN   = 8
 @dec_kl:
     dec a
     sta a:W_CUR_KEY
+    lda #1
+    sta a:W_HUD_DIRTY
     jmp @flush
 @l_chip:
     lda a:W_CUR_CHIP
@@ -1398,6 +1401,8 @@ MARGIN_MIN   = 8
 @dec_cl:
     dec a
     sta a:W_CUR_CHIP
+    lda #1
+    sta a:W_HUD_DIRTY
     jmp @flush
 
 @chk_y:
@@ -1598,8 +1603,22 @@ str_juxt_reg:   .asciiz "INES: THE INK IS STILL WET"
 str_juxt_fb:    .asciiz "AUTHORED: CHECK THE REGISTER"
 str_nb_0:       .asciiz "CLUES: NONE YET"
 str_nb_1:       .asciiz "CLUES: KEY"
+str_nb_2_only:  .asciiz "CLUES: LEDGER"
 str_nb_2:       .asciiz "CLUES: KEY LEDGER"
+str_nb_4_only:  .asciiz "CLUES: BELL"
+str_nb_5:       .asciiz "CLUES: KEY BELL"
+str_nb_6:       .asciiz "CLUES: LEDGER BELL"
 str_nb_3:       .asciiz "CLUES: KEY LEDGER BELL"
+
+nb_clue_tbl:
+    .word str_nb_0 & $ffff
+    .word str_nb_1 & $ffff
+    .word str_nb_2_only & $ffff
+    .word str_nb_2 & $ffff
+    .word str_nb_4_only & $ffff
+    .word str_nb_5 & $ffff
+    .word str_nb_6 & $ffff
+    .word str_nb_3 & $ffff
 
 ; Three distinct period 1991-1995 palettes (32 B each = BG3 ink + BG1/BG2 layered town)
 ; Opening dusk: sky $28E6, cream $6F7B, stone $5AD4, gold $1EFE

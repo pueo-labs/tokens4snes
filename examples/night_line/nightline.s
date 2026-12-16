@@ -214,7 +214,11 @@ marker_str:
     .a8
     .i16
     sta a:$2141
+    rep #$20
+    .a16
     txa
+    sep #$20
+    .a8
     sta a:$2142
     xba
     sta a:$2143
@@ -666,6 +670,23 @@ marker_str:
     ldy #(5*32+10)*2
     jsr draw_wram_str
 
+    ; Show active dial digit cursor + mute flag on row 6
+    lda a:W_DIGIT
+    clc
+    adc #'0'
+    jsr map_ascii
+    sta a:W_BG3_MAP+(6*32+4)*2
+    lda #$24
+    sta a:W_BG3_MAP+(6*32+4)*2+1
+    lda a:W_MUTED
+    beq @not_muted
+    lda #'M'
+    jsr map_ascii
+    sta a:W_BG3_MAP+(6*32+8)*2
+    lda #$24
+    sta a:W_BG3_MAP+(6*32+8)*2+1
+@not_muted:
+
     ldx #W_TITLE_BUF
     ldy #(8*32+4)*2
     jsr draw_wram_str
@@ -755,6 +776,10 @@ marker_str:
     sta BG3SC
     lda #$03
     sta BG34NBA
+    stz BG3HOFS
+    stz BG3HOFS
+    stz BG3VOFS
+    stz BG3VOFS
 
     ; Upload 2bpp font ($C2:0000 -> VRAM $3000)
     lda #$80
@@ -911,6 +936,8 @@ marker_str:
     lda #0
 @st_dr:
     sta a:W_DIGIT
+    lda #1
+    sta a:W_HUD_DIRTY
     rep #$20
     .a16
 @chk_left:
@@ -926,6 +953,8 @@ marker_str:
 @dec_d:
     dec a
     sta a:W_DIGIT
+    lda #1
+    sta a:W_HUD_DIRTY
     rep #$20
     .a16
 @chk_a:
