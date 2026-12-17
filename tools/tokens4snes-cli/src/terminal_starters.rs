@@ -47,7 +47,7 @@ pub(super) fn preview(core: &Path, rom: &[u8], capture: bool) -> Result<(), Stri
         emu::terminal_text_row(picture, 15, "L R BROWSE   Y USE")?;
         if capture
             && frame == 40
-            && core.file_name() == Some(std::ffi::OsStr::new("mesen-s_libretro.so"))
+            && crate::hostpath::is_named_core(core, "mesen-s")
             && let Some(dir) = std::env::var_os("TOKENS4SNES_SHOT_DIR")
         {
             let hash = crate::sfc::sha256_hex(rom);
@@ -198,7 +198,7 @@ pub(super) fn check_phrase(
                 }
             }
             if frame == 338
-                && core.file_name() == Some(std::ffi::OsStr::new("mesen-s_libretro.so"))
+                && crate::hostpath::is_named_core(core, "mesen-s")
                 && let Some(dir) = std::env::var_os("TOKENS4SNES_SHOT_DIR")
             {
                 let digest = crate::sfc::sha256_hex(rom);

@@ -1,0 +1,155 @@
+# Issue #252 phase 2. Build and test the Rust host tools on Windows and macOS.
+# This workflow never runs on pull requests or pushes. Linux pull-request CI
+# stays in ci.yml and mesen-s.yml. Runners are GitHub-hosted. No emulator cores.
+name: Host tools on Windows and macOS
+
+on:
+  schedule:
+    # 09:30 UTC, once a day. Pull-request CI does not run this workflow.
+    - cron: "30 9 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: Build and test on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      CC65_COMMIT: 555282497c3ecf8b313d87d5973093af19c35bd5
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select current stable Rust and record the build host
+        run: |
+          set -euo pipefail
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain none --profile minimal --component clippy
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            # The next step sees GITHUB_PATH. This step still needs the new bin.
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup toolchain install stable --profile minimal --component clippy --no-self-update
+          rustc --version --verbose
+          cargo --version
+          cargo clippy --version
+          uname -s
+          uname -m
+
+      - name: Cache Rust cargo dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-sources-v1-host-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('tools/tokens4snes-cli/Cargo.lock', 'tools/tokens4snes-train/Cargo.lock') }}
+
+      - name: Locate the cc65 install directory
+        id: cc65-dir
+        run: |
+          set -euo pipefail
+          bash_prefix="${HOME}/.local/cc65-v219"
+          mkdir -p "$bash_prefix"
+          if command -v cygpath >/dev/null 2>&1; then
+            # Mixed form keeps backslashes out of GITHUB_OUTPUT.
+            native="$(cygpath -m "$bash_prefix")"
+          else
+            native="$bash_prefix"
+          fi
+          echo "bash_prefix=$bash_prefix" >> "$GITHUB_OUTPUT"
+          echo "native_prefix=$native" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pinned cc65 V2.19
+        id: cc65-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.cc65-dir.outputs.native_prefix }}
+          key: cc65-${{ env.CC65_COMMIT }}-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Build pinned ca65 and ld65
+        if: steps.cc65-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          prefix="${{ steps.cc65-dir.outputs.bash_prefix }}"
+          # Windows runner images keep MinGW off the default PATH.
+          if ! command -v gcc >/dev/null 2>&1 && ! command -v clang >/dev/null 2>&1; then
+            for dir in /mingw64/bin /c/mingw64/bin /c/msys64/mingw64/bin; do
+              if [ -x "$dir/gcc.exe" ] || [ -x "$dir/gcc" ]; then
+                export PATH="$dir:$PATH"
+                break
+              fi
+            done
+          fi
+          if ! command -v make >/dev/null 2>&1 && ! command -v mingw32-make >/dev/null 2>&1; then
+            for dir in /c/msys64/usr/bin /c/mingw64/bin /mingw64/bin; do
+              if [ -x "$dir/make.exe" ] || [ -x "$dir/mingw32-make.exe" ]; then
+                export PATH="$dir:$PATH"
+                break
+              fi
+            done
+          fi
+          cc="gcc"
+          if ! command -v gcc >/dev/null 2>&1; then
+            cc="clang"
+          fi
+          make_bin="make"
+          if ! command -v make >/dev/null 2>&1; then
+            make_bin="mingw32-make"
+          fi
+          command -v "$cc"
+          command -v "$make_bin"
+          src="${RUNNER_TEMP}/cc65-src"
+          if command -v cygpath >/dev/null 2>&1; then
+            src="$(cygpath -u "$RUNNER_TEMP")/cc65-src"
+          fi
+          rm -rf "$src"
+          mkdir -p "$src"
+          git -C "$src" init
+          git -C "$src" remote add origin https://github.com/cc65/cc65.git
+          git -C "$src" fetch --depth 1 origin "$CC65_COMMIT"
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$CC65_COMMIT"
+          "$make_bin" -C "$src" -j4 CC="$cc" ca65 ld65
+          mkdir -p "$prefix"
+          if [ -f "$src/bin/ca65.exe" ]; then
+            cp "$src/bin/ca65.exe" "$src/bin/ld65.exe" "$prefix/"
+          else
+            cp "$src/bin/ca65" "$src/bin/ld65" "$prefix/"
+          fi
+
+      - name: Put ca65 and ld65 on PATH
+        run: |
+          set -euo pipefail
+          echo "${{ steps.cc65-dir.outputs.native_prefix }}" >> "$GITHUB_PATH"
+          export PATH="${{ steps.cc65-dir.outputs.bash_prefix }}:$PATH"
+          command -v ca65
+          command -v ld65
+          ca65 --version
+          ld65 --version
+
+      - name: Test, lint, and build both host crates
+        run: |
+          set -euo pipefail
+          export PATH="${{ steps.cc65-dir.outputs.bash_prefix }}:$PATH"
+          command -v ca65
+          command -v ld65
+          cargo test --locked --manifest-path tools/tokens4snes-cli/Cargo.toml
+          cargo test --locked --manifest-path tools/tokens4snes-train/Cargo.toml
+          cargo clippy --locked --manifest-path tools/tokens4snes-cli/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --locked --manifest-path tools/tokens4snes-train/Cargo.toml --all-targets -- -D warnings
+          cargo build --release --locked --manifest-path tools/tokens4snes-cli/Cargo.toml
+          cargo build --release --locked --manifest-path tools/tokens4snes-train/Cargo.toml

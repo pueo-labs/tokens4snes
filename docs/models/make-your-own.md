@@ -25,6 +25,7 @@ The model this page trains has the stock shape: the same int8 transformer, token
 
 - Rust stable, cc65 V2.19 (`ca65` and `ld65` on `PATH`, or `CA65` and `LD65` pointing at the executables), and the pinned `models/stories260K.bin` and `models/tok512.bin` (never committed). `tokens4snes-cli doctor` prints the versions and cores it found.
 - Authored ROMs build on Linux, macOS, and Windows. `ci fetch` compiles the pinned cc65 and libretro cores with GNU make on Linux. On other hosts, install the assemblers yourself and pass an existing library to a check that needs one.
+- A nightly GitHub-hosted job, and the same job by manual dispatch, builds and tests both host crates on `windows-latest` and `macos-latest`. It installs pinned cc65 V2.19 and does not build libretro cores. It does not run on pull requests or pushes. The workflow is `.github/workflows/host-portable.yml`.
 - For the emulator step, set `TOKENS4SNES_LIBRETRO` to a path list, or install `snes9x_libretro.so` and `mesen-s_libretro.so` in `/usr/lib/libretro` on Linux or WSL. macOS libraries use `.dylib` and Windows libraries use `.dll`. CI builds the Linux pins.
 - For GPU training: build the trainer with `--features cuda` (or `rocm`, `vulkan`, `metal`). CPU works too, slower.
 - A teacher model with an Apache-2.0 license at an exact revision. Record the weights file SHA-256.

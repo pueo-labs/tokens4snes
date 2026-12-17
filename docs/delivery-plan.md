@@ -1,6 +1,6 @@
 # Delivery plan for the open issues
 
-Refreshed on 2026-12-16 against Wave 21 (PRs `#248` to `#250`) and the closures made after merge `e80770b`. The review covers issues `#1` through `#222`. **29 issues are closed:** the 21 closed across Waves 12 and 13 (`#5`, `#19`, `#44`, `#45`, `#87`, `#88`, `#94`, `#96`, `#98`, `#100`, `#101`, `#102`, `#103`, `#104`, `#105`, `#111`, `#112`, `#124`, `#127`, `#180`, `#207`) plus `#15`, `#16`, `#17`, `#97`, `#99`, `#141`, `#151`, and `#153`. **94 issues remain open**, including `#252` opened after that closure pass.
+Refreshed on 2026-12-17 for Wave 22. The 2026-12-16 review covered issues `#1` through `#222`. **30 issues are closed:** the 21 closed across Waves 12 and 13 (`#5`, `#19`, `#44`, `#45`, `#87`, `#88`, `#94`, `#96`, `#98`, `#100`, `#101`, `#102`, `#103`, `#104`, `#105`, `#111`, `#112`, `#124`, `#127`, `#180`, `#207`) plus `#15`, `#16`, `#17`, `#97`, `#99`, `#141`, `#151`, `#153`, and `#254`. **94 issues remain open.** `#252` phase 1 is `v0.11.1`. Phase 2 is the scheduled host workflow below and stays open until Windows and macOS each pass once.
 
 Each open issue has exactly one primary row below, mapped to a wave, its landed PR receipts, and the exact remaining gate (`Code + dual-core CI`, `Local 4090 GPU`, `Human playtest / blind listening`, `Physical SNES hardware`, or `Owner decision`). The linked issue keeps its full acceptance criteria. Read [the roadmap](../ROADMAP.md#waves) for release gates and [the model program](models/model-program.md) for the two board profiles.
 
@@ -17,14 +17,16 @@ Each open issue has exactly one primary row below, mapped to a wave, its landed 
 | Wave 18 | Assistant reliability, Quill, Harbor-2, flagship & games | 0 | 22 | Complete (`#239` to `#242`) | 4090 flagship/dense training runs, human usability, overnight physical battery trial |
 | Wave 19 | Finish games, The Bell Below, kit, maker, route finder | 2 | 12 | Complete (`#243` to `#245`); `#15` and `#97` closed | Human playtest across catalog, second-author modding trial (`#20`), blind club tags (`#9`), pitch ranking (`#69`/`#79`) |
 | Wave 20 | Preflight, auditor, rights, publication, hardware | 3 | 4 | Code/CI complete (`#246`, `#247`); `#16`, `#17`, and `#153` closed | Physical NTSC-J / NTSC-U / PAL runs (`#68`), owner decisions (`#171`), parked compute (`#154`), release sign-off (`#49`) |
-| Wave 21 | Full-tree 65816/SPC700 bug hunt, Rust security/clippy, docs & extended playtest kit | - | - | Complete (`#248`, `#249`, `#250`) | Source tag `v0.11.0` at `c5d767c`; `v1.0.0` waits on `#68` + `#171` |
-| **Total** | **Waves 12 through 21, plus `#252`** | **29** | **94** | **90 of the earlier open issues are code/CI complete; 3 pure owner/hardware gates (`#68`, `#154`, `#171`)** | **`#252` phase 2 below** |
+| Wave 21 | Full-tree 65816/SPC700 bug hunt, Rust security/clippy, docs & extended playtest kit | - | - | Complete (`#248`, `#249`, `#250`) | Source tag `v0.11.0` at `c5d767c`; `#252` phase 1 is `v0.11.1`; `v1.0.0` waits on `#68` + `#171` |
+| Wave 22 | README gallery, host library suffixes, scheduled Windows and macOS host jobs | 1 | 1 | `#254` closed in this wave. `#252` phase 2 workflow is in tree | First green `windows-latest` run and first green `macos-latest` run of `host-portable.yml` |
+| **Total** | **Waves 12 through 22** | **30** | **94** | **Cartridge waves 12 through 21 are code/CI complete. Wave 22 host jobs are not pull-request CI** | **Training, playtest, hardware, and owner gates, plus the first portable host runs** |
 
 ## Issue opened after the closure pass
 
 | Issue | Area | State |
 | --- | --- | --- |
-| [#252](https://github.com/pueo-labs/tokens4snes/issues/252) | Windows and macOS host tools | Phase 1 lands portable core discovery, a Windows receipt publish, and a Linux-only `ci fetch` build. **Remaining:** Phase 2 scheduled Windows and macOS jobs, not on pull requests or pushes. |
+| [#252](https://github.com/pueo-labs/tokens4snes/issues/252) | Windows and macOS host tools | Phase 1 is `v0.11.1` at `fa43eef`. Phase 2 is `.github/workflows/host-portable.yml`: nightly and manual `windows-latest` and `macos-latest` jobs that build pinned cc65 V2.19 and test both host crates. They do not run on pull requests or pushes, and they do not build libretro cores. **Remaining:** the first green run on each OS. |
+| [#254](https://github.com/pueo-labs/tokens4snes/issues/254) | README previews | **Closed in Wave 22.** The README shows Cape Orion and the T4S Chat HELLO reply. Turtle and Night Bus, with their captions, are on [docs/previews/README.md](previews/README.md). |
 
 ## Execution order and rules
 
@@ -216,6 +218,15 @@ The [MDA framework](https://aaai.org/papers/ws04-04-001-mda-a-formal-approach-to
 | `Gate` | [#68](https://github.com/pueo-labs/tokens4snes/issues/68) | Hardware & regions | **Physical SNES hardware gate (pause for console run):** run bilingual routes under NTSC-J, NTSC-U and PAL 50 Hz; record board, console, controller, video, token IDs and CRC for every profile. |
 | `Gate` | [#171](https://github.com/pueo-labs/tokens4snes/issues/171) | Owner decisions | **Owner decision gate (pause before flipping defaults):** record explicit choices on publishing host, share-alike eligibility, 4-vs-5 ternary packing, peripherals, Quick Draw, and edition defaults. |
 | `Gate` | [#154](https://github.com/pueo-labs/tokens4snes/issues/154) | Rented compute | **Parked owner-spend gate:** keep local 4090 path reproducible; zero rental, external job or spend without explicit approval. |
+
+## Wave 22. Keep the front page small and prove the host tools on Windows and macOS
+
+| Issue | Area | This change | Remaining gate |
+| --- | --- | --- | --- |
+| [#254](https://github.com/pueo-labs/tokens4snes/issues/254) | README previews | Two images on the README (Cape Orion and T4S Chat). Turtle and Night Bus keep their captions on [docs/previews/README.md](previews/README.md). The gallery check expects those two README images and still requires each one in the capture table. | **Closed** when this change is on `main`. |
+| [#252](https://github.com/pueo-labs/tokens4snes/issues/252) | Portable host CI | `host-portable.yml` is nightly plus manual dispatch on `windows-latest` and `macos-latest`. It builds cc65 `555282497c3ecf8b313d87d5973093af19c35bd5`, then `cargo test`, strict clippy, and a release build of both host crates. Capture routes match `*_libretro` by file stem. | **First green run on each OS.** Do not close `#252` before both runs pass. No host binaries are attached to releases. |
+
+The other open issues stay open. Their next evidence is a local multi-100M training run, a human playtest or listening study, a recorded physical SNES, or an owner decision. This wave does not treat emulator receipts as those results.
 
 ## Dependencies that can otherwise stall work
 
