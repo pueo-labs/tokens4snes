@@ -6,9 +6,9 @@ The evidence and decision history for Waves 1 to 11 is in [docs/roadmap-history.
 
 ## What to work on next
 
-The [issue-by-issue delivery plan](docs/delivery-plan.md) maps the open issues across Waves 12 through 22 with concrete PR receipts and explicit remaining gates. **30 issues are closed** (21 across Waves 12 and 13, plus `#15`, `#16`, `#17`, `#97`, `#99`, `#141`, `#151`, `#153` after merge `e80770b`, and `#254` in Wave 22). **94 remain open.** `#252` phase 1 is source tag `v0.11.1`. Phase 2, the scheduled Windows and macOS host jobs, is in the tree and stays open until the first run of each job passes. **Waves 12 through 21** have landed their cartridge code, integer references, host tooling, and dual-core Snes9x/Mesen-S CI receipts (PRs `#209` through `#253`).
+The [issue-by-issue delivery plan](docs/delivery-plan.md) maps the open issues across Waves 12 through 22 with concrete PR receipts and explicit remaining gates. **31 issues are closed** (21 across Waves 12 and 13, plus `#15`, `#16`, `#17`, `#97`, `#99`, `#141`, `#151`, `#153` after merge `e80770b`, and `#252` and `#254` in Wave 22). **93 remain open.** `#252` phase 1 is source tag `v0.11.1`. Phase 2 passed on `windows-latest` and `macos-latest` in run `50105628966`, on the same tree as merge `fb5e8e5`. **Waves 12 through 21** have landed their cartridge code, integer references, host tooling, and dual-core Snes9x/Mesen-S CI receipts (PRs `#209` through `#253`).
 
-What remains next sits behind four non-CI gates, plus that first portable host run:
+What remains next sits behind four non-CI gates:
 1. **Local RTX 4090 multi-100M training runs** (`#39`, `#122` to `#135`, `#142`, `#143`, `#76`, `#149`, `#150`, `#90`) and owner judge labels (`#137`).
 2. **Human playtest, blind listening, and second-author usability trials** across the playable catalog (`#40` to `#43`, `#55`, `#73` to `#80`, `#83`, `#20`, `#157` to `#170`, `#222`).
 3. **Recorded physical SNES hardware qualification** across NTSC-J, NTSC-U, and PAL 50 Hz (`#68`, `#82`). The S-DSP reference (`#99`) is closed. A physical audio comparison still belongs to `#68`.
@@ -29,7 +29,7 @@ What remains next sits behind four non-CI gates, plus that first portable host r
 | Assistant reliability and flagship (Wave 18) | Quill keyboard (`#148`), typing overlap (`#147`), 3-thread Chat (`#205`), Harbor Almanac (`#157`), 512-pos HiROM/SRAM KV proof (`#1`), Midnight Desk (`#6`), context policy/prefixes/evals (`#18`, `#24` to `#26`), SFT/post-training recipes (`#142`, `#143`), recurrent SRAM runtime + Morning Ferry (`#145`, `#158`), Night School / Fair Copy / Night Line / Sealed Storybook (`#163`, `#164`, `#166`, `#167`) | Dual-core Snes9x/Mesen-S CI receipts (PRs `#239` to `#242`); full GPU weights for `#76`, `#149`, `#150`, `#90` await 4090 runs |
 | Games finished and tools (Wave 19) | Wait Companion + Signal Watch + Notice Board regen (`#15`, `#3`, `#20`, `#97`), The Bell Below (`#222`) + catalog second-visit audit (`#2`, `#4`, `#9`, `#10`, `#11`), Route Finder (`#70`), Idea Machine + Pitch Critic (`#69`, `#79`), Bindery 4M/6M (`#165`) | Dual-core Snes9x/Mesen-S CI receipts (PRs `#243` to `#245`) |
 | Preflight, auditor, rights and polish (Waves 20-21) | Extended SNES preflight (`#16`), 3-way 65816 cross-check (`#17`), digest-verified rights gate (`#49`), model cards + `publish-dryrun` (`#153`), full-tree 65816/SPC700 bug hunt & PPU/S-DSP hardening (`#248`), Rust security + strict Rust 1.96 clippy (`#249`), refreshed docs & extended playtest kit (`#250`) | `ci host` (14/14) + dual-core Snes9x/Mesen-S CI receipts (PRs `#246` to `#250`) |
-| Portable host tools (Wave 22) | README shows two previews (`#254`). Host jobs on `windows-latest` and `macos-latest` install pinned cc65 and test both crates without libretro cores | Workflow `host-portable.yml` is schedule and manual dispatch only. First green run on each OS is still open (`#252`) |
+| Portable host tools (Wave 22) | README shows two previews (`#254`). Host jobs on `windows-latest` and `macos-latest` install pinned cc65 and test both crates without libretro cores | Both jobs passed in run `50105628966` (`#252`). The shape writer softmax is an IEEE series so the hosts train one model |
 | Physical console | Not run | Emulator receipts only. A console claim needs a recorded run (`#68`). |
 
 ## How the work is split
@@ -166,11 +166,12 @@ Waves describe release gates. Run host experiments and playtest existing cartrid
 - After merge `e80770b`, issues `#15`, `#16`, `#17`, `#97`, `#99`, `#141`, `#151`, and `#153` were closed. That revision recorded those closures, with 94 issues still open, including `#252`.
 - **Exit met:** source tag `v0.11.0` at `c5d767c`. `#252` phase 1 followed as source tag `v0.11.1` at `fa43eef`. `v1.0.0` remains reserved for physical SNES hardware qualification (`#68`) and owner sign-off (`#171`).
 
-### Wave 22: README gallery and portable host CI (code in tree; first Windows and macOS runs still open)
+### Wave 22: README gallery and portable host CI (both host jobs passed)
 - README shows Super Midnight Signal and T4S Chat only. Turtle and Night Bus, with their captions, live on [docs/previews/README.md](docs/previews/README.md) (`#254`).
 - Capture routes recognize `snes9x_libretro` and `mesen-s_libretro` by file stem, so `.dll` and `.dylib` libraries take the same screenshots as `.so`.
 - `.github/workflows/host-portable.yml` builds pinned cc65 V2.19 and runs `cargo test`, strict clippy, and a release build of both host crates on `windows-latest` and `macos-latest`. The workflow is schedule and `workflow_dispatch` only. It does not run on pull requests or pushes, and it does not build libretro cores (`#252` phase 2).
-- **Remaining:** the first green Windows run and the first green macOS run. Multi-100M training, human playtests, physical console qualification, and owner decisions stay on the four gates above. `v1.0.0` is still reserved for `#68` and `#171`.
+- The shape writer softmax uses an IEEE series instead of libm `exp`, and trains for 300 epochs. APFS refusing a non-UTF-8 file name is a passing hygiene result. Both host jobs passed in run `50105628966`, tree `3581493e3532cd7b9e384dff551dd273896ec14b`, merge `fb5e8e5`.
+- **Remaining:** multi-100M training, human playtests, physical console qualification, and owner decisions, on the four gates above. `v1.0.0` is still reserved for `#68` and `#171`.
 
 ## How a wave lands
 
