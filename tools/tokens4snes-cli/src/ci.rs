@@ -523,13 +523,31 @@ mod tests {
                 "{name}"
             );
         }
-        let previews = readme
+        // The README shows two enlarged frames. The gallery page and the
+        // directory link are not images, so they are not part of this count.
+        let preview_files: Vec<&str> = readme
             .split("](docs/previews/")
             .skip(1)
-            .filter(|link| !link.starts_with(')')); // The directory link has no filename.
-        assert_eq!(previews.clone().count(), 4);
-        for link in readme.split("](docs/screens/").skip(1).chain(previews) {
+            .filter_map(|link| {
+                let (file, _) = link.split_once(')')?;
+                file.ends_with(".png").then_some(file)
+            })
+            .collect();
+        assert_eq!(
+            preview_files.len(),
+            2,
+            "README preview images: {preview_files:?}"
+        );
+        assert!(preview_files.contains(&"cape-orion.png"), "{preview_files:?}");
+        assert!(preview_files.contains(&"rune-chat.png"), "{preview_files:?}");
+        for link in readme.split("](docs/screens/").skip(1) {
             let (file, _) = link.split_once(')').unwrap();
+            assert!(
+                table.contains(&format!("](screens/{file})")),
+                "unverified README image {file}"
+            );
+        }
+        for file in &preview_files {
             assert!(
                 table.contains(&format!("](screens/{file})")),
                 "unverified README image {file}"

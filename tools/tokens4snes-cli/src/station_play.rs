@@ -318,7 +318,7 @@ pub(super) fn check(
             }
             if view.frames == 2450
                 && policy == Policy::Indexed
-                && core.file_name() == Some(std::ffi::OsStr::new("snes9x_libretro.so"))
+                && crate::hostpath::is_named_core(core, "snes9x")
             {
                 let published = repo.join("docs/screens/station-shift.png");
                 let actual = emu::encode_png(&emu::crop_black(panel))?;

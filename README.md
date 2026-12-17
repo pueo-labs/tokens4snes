@@ -8,15 +8,12 @@ Machine learning on a stock Super Nintendo, from games and a text terminal to sp
 
 The cartridge models run on the console's own 5A22 CPU in original 65816 assembly, on plain LoROM, 4 MiB HiROM, or 6 MiB ExHiROM (D24) with no added chip. Sound comes from native SPC700 code. The Rust tools train, pack and check each model. A host experiment becomes a cartridge result only after two independent emulators match the Rust integer reference.
 
-| **T4S Chat v1** · [Try the assistant](docs/models/chat-v1.md) | **Super Midnight Signal** · [Follow the beam](docs/games.md) |
+| **Super Midnight Signal** · [Follow the beam](docs/games.md) | **T4S Chat v1** · [Try the assistant](docs/models/chat-v1.md) |
 | :--- | :--- |
-| ![Recorded HELLO reply above a longship in the moonlight](docs/previews/rune-chat.png) | ![Cape Orion lighthouse and the three-pulse clue](docs/previews/cape-orion.png) |
-| Type with the controller. [Chat with Rune or Mara](docs/models/chat-cast.md) or [see the recorded HELLO turn](docs/models/chat-v1.md#controller-replays). | Read the watch log, catch the flashes and decide which broadcast to file. |
-| **Super TURTLE** · [Explore the pond](docs/games.md) | **Night Bus** · [Hear a drum fill](docs/audio/slipstream-fill.wav) |
-| ![A school of minnows beneath the willow roots](docs/previews/turtle-dive.png) | ![Salt Air with eight voice lights and live controls](docs/previews/night-bus.png) |
-| Dive beneath the willow roots and choose a memory to keep for tomorrow. | Play the last ride to the sea. Tap Right to change the drums for one bar. |
+| ![Cape Orion lighthouse and the three-pulse clue](docs/previews/cape-orion.png) | ![Recorded HELLO reply above a longship in the moonlight](docs/previews/rune-chat.png) |
+| Read the watch log, catch the flashes and decide which broadcast to file. | Type with the controller. [Chat with Rune or Mara](docs/models/chat-cast.md) or [see the recorded HELLO turn](docs/models/chat-v1.md#controller-replays). |
 
-[Browse all enlarged screenshots](docs/previews/) · [Cartridge catalog](docs/games.md) · [Native captures and ROM hashes](docs/verification.md#playable-scene-captures)
+[Browse the other previews](docs/previews/README.md) · [Cartridge catalog](docs/games.md) · [Native captures and ROM hashes](docs/verification.md#playable-scene-captures)
 
 Open any preview for a 3x enlargement of a 256 by 224 emulator frame. The Rust `previews` check compares every enlarged pixel with the native capture.
 
@@ -95,7 +92,7 @@ Public CI builds pinned Snes9x and Mesen-S cores and replays controller input, k
 
 ## Roadmap
 
-Waves 1 to 11 built and proved the stock platform. Waves 12 through 21 have landed code, integer references, dual-core Snes9x/Mesen-S CI receipts, extended preflight, rights auditing (`rights-check`), publication dry runs (`publish-dryrun`), and bug-hunt/security hardening across the 4 MiB HiROM and 6 MiB ExHiROM catalog. Local RTX 4090 multi-100M training runs, human playtests/blind listening, physical SNES hardware qualification (`#68`), and owner policy decisions (`#171`) remain explicitly gated. [Issue-by-issue plan](docs/delivery-plan.md) · [Unattended playtests](docs/watch-check.md) · [Roadmap](ROADMAP.md) · [Open issues](https://github.com/pueo-labs/tokens4snes/issues)
+Waves 1 to 11 built and proved the stock platform. Waves 12 through 21 have landed code, integer references, dual-core Snes9x/Mesen-S CI receipts, extended preflight, rights auditing (`rights-check`), publication dry runs (`publish-dryrun`), and bug-hunt/security hardening across the 4 MiB HiROM and 6 MiB ExHiROM catalog. Wave 22 keeps two previews on this page and schedules Windows and macOS host-tool jobs outside pull-request CI. Local RTX 4090 multi-100M training runs, human playtests/blind listening, physical SNES hardware qualification (`#68`), and owner policy decisions (`#171`) remain explicitly gated. [Issue-by-issue plan](docs/delivery-plan.md) · [Unattended playtests](docs/watch-check.md) · [Roadmap](ROADMAP.md) · [Open issues](https://github.com/pueo-labs/tokens4snes/issues)
 
 Harbor Almanac is the planned flagship assistant, targeting 4 MiB HiROM and 6 MiB ExHiROM. The model shape depends on native kernel measurements and routing experiments. [Model program](docs/models/model-program.md) · [Decision D25](docs/decisions.md#d25-a-general-assistant-cartridge-is-the-flagship-text-product) · [Model work index](https://github.com/pueo-labs/tokens4snes/issues/86)
 

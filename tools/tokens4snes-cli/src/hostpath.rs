@@ -57,6 +57,16 @@ pub(crate) fn find_libretro_core(stem: &str) -> Option<PathBuf> {
     find_in_dirs(stem, &libretro_search_dirs())
 }
 
+/// True when `path` is the libretro library for `stem` on any host.
+///
+/// `snes9x_libretro.so`, `.dll`, and `.dylib` share one file stem. Capture
+/// routes key off that stem so a Windows or macOS library still matches.
+pub(crate) fn is_named_core(path: &std::path::Path, stem: &str) -> bool {
+    let mut expected = std::ffi::OsString::from(stem);
+    expected.push("_libretro");
+    path.file_stem() == Some(expected.as_os_str())
+}
+
 pub(crate) fn installed_libretro_cores() -> Vec<(&'static str, PathBuf)> {
     CORE_STEMS
         .iter()
@@ -85,6 +95,7 @@ pub(crate) fn home_dir() -> Option<PathBuf> {
 mod tests {
     use super::*;
     use std::fs;
+    use std::path::Path;
 
     #[test]
     fn library_name_uses_the_host_suffix() {
@@ -107,5 +118,18 @@ mod tests {
         let found = find_in_dirs("snes9x", &dirs).unwrap();
         assert_eq!(found.file_name(), Some(std::ffi::OsStr::new(name.as_str())));
         assert!(find_in_dirs("mesen-s", &dirs).is_none());
+    }
+
+    #[test]
+    fn named_core_matches_every_host_suffix() {
+        assert!(is_named_core(Path::new("snes9x_libretro.so"), "snes9x"));
+        assert!(is_named_core(Path::new("snes9x_libretro.dll"), "snes9x"));
+        assert!(is_named_core(
+            &Path::new("cores").join("mesen-s_libretro.dylib"),
+            "mesen-s"
+        ));
+        assert!(!is_named_core(Path::new("snes9x_libretro.so"), "mesen-s"));
+        assert!(!is_named_core(Path::new("snes9x.so"), "snes9x"));
+        assert!(!is_named_core(Path::new("snes9x_libretro.so.bak"), "snes9x"));
     }
 }

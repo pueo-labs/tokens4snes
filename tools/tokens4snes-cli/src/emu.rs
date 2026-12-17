@@ -607,7 +607,7 @@ pub(crate) fn inspected_turn(
     // B after a finished turn is not an interruption.
     terminal_text_row(frame, 4, "")?;
     if let Some(dir) = std::env::var_os("TOKENS4SNES_SHOT_DIR")
-        && core.file_stem() == Some(std::ffi::OsStr::new("mesen-s_libretro"))
+        && crate::hostpath::is_named_core(core, "mesen-s")
     {
         let digest = crate::sfc::sha256_hex(rom);
         let name = format!("terminal-inspector-{}-{draft}.png", &digest[..12]);
