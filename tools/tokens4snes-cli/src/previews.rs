@@ -58,7 +58,7 @@ fn compress(frame: &RgbImage) -> Result<Vec<u8>, String> {
     Ok(rgb_png(frame.width, frame.height, &stream))
 }
 
-fn inventory(dir: &Path) -> Result<BTreeSet<String>, String> {
+fn inventory(dir: &Path, allow_readme: bool) -> Result<BTreeSet<String>, String> {
     if !dir.symlink_metadata().map_err(|e| e.to_string())?.is_dir() {
         return Err(format!("expected directory {}", dir.display()));
     }
@@ -69,7 +69,16 @@ fn inventory(dir: &Path) -> Result<BTreeSet<String>, String> {
             .file_name()
             .into_string()
             .map_err(|_| "invalid filename")?;
-        if !entry.file_type().map_err(|e| e.to_string())?.is_file() || !name.ends_with(".png") {
+        let file = entry.file_type().map_err(|e| e.to_string())?.is_file();
+        // The preview gallery index sits beside the enlarged frames. Native
+        // captures stay PNG-only, and any other extra file still fails.
+        if allow_readme && name == "README.md" {
+            if !file {
+                return Err(format!("unexpected entry in {}: {name}", dir.display()));
+            }
+            continue;
+        }
+        if !file || !name.ends_with(".png") {
             return Err(format!("unexpected entry in {}: {name}", dir.display()));
         }
         names.insert(name);
@@ -107,14 +116,14 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     }
     let src = repo.join("docs/screens");
     let dst = repo.join("docs/previews");
-    let names = inventory(&src)?;
+    let names = inventory(&src, false)?;
     if names.is_empty() {
         return Err("no native captures".into());
     }
     if write && !dst.try_exists().map_err(|e| e.to_string())? {
         fs::create_dir(&dst).map_err(|e| e.to_string())?;
     }
-    let copies = inventory(&dst)?;
+    let copies = inventory(&dst, true)?;
     if let Some(extra) = copies.difference(&names).next() {
         return Err(format!("preview has no capture: {extra}"));
     }
@@ -247,5 +256,38 @@ mod tests {
         let mut broken = native;
         broken[30] ^= 1;
         assert!(decode(&broken).is_err());
+    }
+
+    #[test]
+    fn preview_directory_allows_only_the_gallery_readme() {
+        let tmp = crate::scratch::Scratch::new("preview-readme").unwrap();
+        let repo = tmp.path();
+        let src = repo.join("docs/screens");
+        let dst = repo.join("docs/previews");
+        fs::create_dir_all(&src).unwrap();
+        fs::create_dir_all(&dst).unwrap();
+        let image = RgbImage {
+            width: 2,
+            height: 2,
+            rgb: vec![[1; 3], [2; 3], [3; 3], [4; 3]],
+        };
+        let native = crate::emu::encode_png(&image).unwrap();
+        fs::write(src.join("test.png"), &native).unwrap();
+        run(repo, &["--write".to_owned()]).unwrap();
+        fs::write(dst.join("README.md"), b"gallery\n").unwrap();
+        assert!(run(repo, &[]).unwrap().contains("Verified 1"));
+        fs::write(dst.join("notes.txt"), b"no\n").unwrap();
+        let err = run(repo, &[]).unwrap_err();
+        assert!(
+            err.contains("unexpected entry") && err.contains("notes.txt"),
+            "{err}"
+        );
+        fs::remove_file(dst.join("notes.txt")).unwrap();
+        fs::write(src.join("README.md"), b"no\n").unwrap();
+        let err = run(repo, &[]).unwrap_err();
+        assert!(
+            err.contains("docs/screens") && err.contains("README.md"),
+            "{err}"
+        );
     }
 }
