@@ -1642,6 +1642,42 @@ pub(crate) fn retrieve_nearest_train<'a>(rows: &'a [TrainRow], caption: &str) ->
     best
 }
 
+/// `exp` from IEEE add, mul, and a power-of-two scale.
+///
+/// Host `f32::exp` follows libm, and glibc, the Windows CRT, and Apple libm do
+/// not agree in the last bits. Those bits move the ternary thresholds over a
+/// long run, so the same captions were learning different shapes. This
+/// series is the same instruction sequence on every host.
+fn stable_exp(x: f32) -> f32 {
+    if x <= -80.0 {
+        return 0.0;
+    }
+    if x >= 80.0 {
+        return f32::MAX;
+    }
+    // Exact f32 values of 1/ln(2) and ln(2). Literals longer than f32 trip clippy.
+    const INV_LN2: f32 = f32::from_bits(0x3fb8_aa3b);
+    const LN2: f32 = f32::from_bits(0x3f31_7218);
+    let n = (x * INV_LN2).round_ties_even();
+    let t = (x * INV_LN2 - n) * LN2;
+    let t2 = t * t;
+    let t4 = t2 * t2;
+    let series = 1.0
+        + t
+        + t2 * 0.5
+        + t2 * t * (1.0 / 6.0)
+        + t4 * (1.0 / 24.0)
+        + t4 * t * (1.0 / 120.0)
+        + t4 * t2 * (1.0 / 720.0)
+        + t4 * t2 * t * (1.0 / 5040.0)
+        + t4 * t4 * (1.0 / 40320.0);
+    let shift = (n as i32).saturating_add(127);
+    if !(1..255).contains(&shift) {
+        return if n > 0.0 { f32::MAX } else { 0.0 };
+    }
+    series * f32::from_bits((shift as u32) << 23)
+}
+
 /// Deterministic QAT/SGD host trainer producing the compact multiply-free `T3Gray`
 /// 65816 shape-program writer (`6,784 B` ROM weights).
 pub(crate) fn train_shape_writer(rows: &[TrainRow]) -> ShapeWriterModel {
@@ -1758,10 +1794,10 @@ pub(crate) fn train_shape_writer(rows: &[TrainRow]) -> ShapeWriterModel {
     // Two-stage QAT training:
     // Stage 1 (ep 0..90): train head stream (0..12) alone on unmodified base rows through full
     //   ternary QAT (ep >= 40) so base defaults converge to exact quantized logits.
-    // Stage 2 (ep 90..260): freeze quantized head stream (0..12) and train zero-initialized
+    // Stage 2 (ep 90..300): freeze quantized head stream (0..12) and train zero-initialized
     //   modifier residual stream (12..36) on all rows (QAT ep >= 150) so modifiers learn pure
     //   overrides with zero spurious drift onto unchanged slots!
-    let total_epochs = 260usize;
+    let total_epochs = 300usize;
     let mut order: Vec<usize> = (0..prepared.len()).collect();
     for ep in 0..total_epochs {
         for i in (1..order.len()).rev() {
@@ -1858,7 +1894,7 @@ pub(crate) fn train_shape_writer(rows: &[TrainRow]) -> ShapeWriterModel {
                 let mut sum = 0.0f32;
                 let mut exps = [0.0f32; 8];
                 for k in 0..len {
-                    let e = ((logits[st + k] - max_l) * temp).exp();
+                    let e = stable_exp((logits[st + k] - max_l) * temp);
                     exps[k] = e;
                     sum += e;
                 }
@@ -2338,6 +2374,15 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stable_exp_is_one_at_zero_and_orders_the_softmax_range() {
+        assert_eq!(stable_exp(0.0), 1.0);
+        assert!((stable_exp(1.0) - 2.7182817).abs() < 1.0e-5);
+        assert!(stable_exp(-20.0) < stable_exp(-1.0));
+        assert!(stable_exp(-1.0) < stable_exp(0.0));
+        assert_eq!(stable_exp(-80.0), 0.0);
+    }
 
     #[test]
     fn automaton_rejects_malformed_programs_and_teacher_filter_catches_planted_errors() {

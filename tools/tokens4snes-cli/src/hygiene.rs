@@ -386,10 +386,16 @@ mod tests {
         std::fs::remove_file(dir.join(py_name)).unwrap();
         use std::os::unix::ffi::OsStrExt;
         let odd = std::ffi::OsStr::from_bytes(b"bad\xff.md");
-        std::fs::write(dir.join(odd), b"x").unwrap();
-        let err = run_hygiene(&dir).unwrap_err();
-        assert!(err.contains("not UTF-8"), "{err}");
-        std::fs::remove_file(dir.join(odd)).unwrap();
+        match std::fs::write(dir.join(odd), b"x") {
+            Ok(()) => {
+                let err = run_hygiene(&dir).unwrap_err();
+                assert!(err.contains("not UTF-8"), "{err}");
+                std::fs::remove_file(dir.join(odd)).unwrap();
+            }
+            // Darwin EILSEQ. APFS refuses a non-UTF-8 name, so the file cannot hide anything.
+            Err(err) if err.raw_os_error() == Some(92) => {}
+            Err(err) => panic!("create non-UTF-8 name: {err}"),
+        }
         assert!(run_hygiene(&dir).is_ok());
     }
 }
