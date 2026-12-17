@@ -1,11 +1,11 @@
 # Issue #252 phase 2. Build and test the Rust host tools on Windows and macOS.
 # This workflow never runs on pull requests or pushes. Linux pull-request CI
-# stays in ci.yml and mesen-s.yml. No self-hosted runners. No emulator cores.
+# stays in ci.yml and mesen-s.yml. Runners are GitHub-hosted. No emulator cores.
 name: Host tools on Windows and macOS
 
 on:
   schedule:
-    # Nightly, after the US Pacific evening, when pull-request traffic is quieter.
+    # 09:30 UTC, once a day. Pull-request CI does not run this workflow.
     - cron: "30 9 * * *"
   workflow_dispatch:
 
