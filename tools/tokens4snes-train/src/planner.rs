@@ -1735,13 +1735,17 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
     }
     if let Some(pkg_dir) = export_pkg {
         let pkg_path = Path::new(&pkg_dir);
+        // Optimizer updates of the f32 run the exported int8 net is quantized from:
+        // one per batch, as counted by `Net::train`.
+        let updates = (train.len().div_ceil(batch) * epochs) as u64;
         let manifest_path = export_planner_pkg(
             pkg_path,
             &int8,
             pair_scorer.as_ref(),
             buckets as usize,
             seed,
-            epochs as u64,
+            updates,
+            &train_corpus_sha256(&data.train),
         )?;
         let verified = crate::model_pkg::check_package(&manifest_path)?;
         say(
@@ -1782,6 +1786,38 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
     Ok(format!("planner: {} report lines", report.lines().count()))
 }
 
+/// Sealed set bound to exported `picture-planner` packages. The binding names the
+/// held-out file for this family; it does not claim the package was scored on it
+/// (`eval_sealed_sha256` stays `none`).
+const PLANNER_SEALED_PATH: &str = "test/sealed/painter-captions-v1.tsv";
+const PLANNER_SEALED_SHA256: &str = "0b954e7d353d77f13a000ff7479701b802526b4965ac064a61ccfc58fa26a51d";
+
+/// Deterministic bytes for the generated training captions, in generation order:
+/// a tag, a `u64` LE example count, then per example a `u32` LE length and the
+/// caption text, a `u32` LE length and `Plan::bytes`, and one style byte.
+fn train_corpus_bytes(train: &[Example]) -> Vec<u8> {
+    let mut out = b"t4s-planner-train-corpus-v1\0".to_vec();
+    out.extend_from_slice(&(train.len() as u64).to_le_bytes());
+    for e in train {
+        out.extend_from_slice(&(e.text.len() as u32).to_le_bytes());
+        out.extend_from_slice(e.text.as_bytes());
+        let plan = e.plan.bytes();
+        out.extend_from_slice(&(plan.len() as u32).to_le_bytes());
+        out.extend_from_slice(&plan);
+        out.push(match e.style {
+            Style::Canonical => 0,
+            Style::Paraphrase => 1,
+            Style::Novel => 2,
+        });
+    }
+    out
+}
+
+/// SHA-256 of the training captions the planner and its pair scorer were fitted on.
+fn train_corpus_sha256(train: &[Example]) -> String {
+    crate::model_pkg::sha256_hex(&train_corpus_bytes(train))
+}
+
 fn export_planner_pkg(
     dir: &Path,
     int8: &IntNet,
@@ -1789,6 +1825,7 @@ fn export_planner_pkg(
     buckets: usize,
     seed: u64,
     updates: u64,
+    corpus_sha256: &str,
 ) -> Result<std::path::PathBuf, String> {
     use crate::model_pkg::{
         CorpusRole, EmitMode, LayerOp, LayerSpec, ModelFamily, PackageManifest, RoundingRule,
@@ -1925,14 +1962,14 @@ fn export_planner_pkg(
         corpus_license: "Apache-2.0".into(),
         corpus_role: CorpusRole::Synthetic,
         corpus_split_rule: "plan-sha256-held-pairs".into(),
-        corpus_sha256: sha256_hex(format!("planner-buckets-{buckets}-seed-{seed}").as_bytes()),
+        corpus_sha256: corpus_sha256.to_string(),
         teacher_spec: "none".into(),
         judge_rubric: "none".into(),
         eval_dev_summary: "dev-relation-study".into(),
         eval_sealed_sha256: None,
         sealed: vec![SealedBinding {
-            path: "test/sealed/painter-captions-v1.tsv".into(),
-            sha256: "0b954e7d353d77f13a000ff7479701b802526b4965ac064a61ccfc58fa26a51d".into(),
+            path: PLANNER_SEALED_PATH.into(),
+            sha256: PLANNER_SEALED_SHA256.into(),
         }],
         corpus_docs: Vec::new(),
         layers,
@@ -2101,6 +2138,35 @@ mod tests {
             verified.manifest.family,
             crate::model_pkg::ModelFamily::PicturePlanner
         );
+        // The manifest binds the captions actually generated for this run (data seed 1)
+        // and counts optimizer updates, not epochs.
+        let data = generate(160, 2, 1);
+        assert_eq!(verified.manifest.corpus_sha256, train_corpus_sha256(&data.train));
+        assert_eq!(verified.manifest.updates, data.train.len().div_ceil(128) as u64);
+        assert_eq!(verified.manifest.eval_sealed_sha256, None);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn train_corpus_digest_follows_the_generated_captions() {
+        let a = generate(120, 2, 5);
+        assert_eq!(train_corpus_sha256(&a.train), train_corpus_sha256(&generate(120, 2, 5).train));
+        assert_ne!(train_corpus_sha256(&a.train), train_corpus_sha256(&generate(120, 2, 6).train));
+        // Dropping one caption or changing one byte of text changes the digest.
+        assert_ne!(train_corpus_sha256(&a.train), train_corpus_sha256(&a.train[1..]));
+        let mut bytes = train_corpus_bytes(&a.train[..1]);
+        assert_eq!(&bytes[..28], b"t4s-planner-train-corpus-v1\0");
+        assert_eq!(bytes[28..36], 1u64.to_le_bytes());
+        assert_eq!(bytes[36..40], (a.train[0].text.len() as u32).to_le_bytes());
+        let before = crate::model_pkg::sha256_hex(&bytes);
+        bytes[40] ^= 1;
+        assert_ne!(before, crate::model_pkg::sha256_hex(&bytes));
+    }
+
+    #[test]
+    fn sealed_binding_digest_matches_the_file_in_the_repository() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(PLANNER_SEALED_PATH);
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        assert_eq!(crate::model_pkg::sha256_hex(&bytes), PLANNER_SEALED_SHA256);
     }
 }

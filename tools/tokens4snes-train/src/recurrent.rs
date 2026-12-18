@@ -887,17 +887,34 @@ pub fn quantize_act_for_pack(x: &[f32], pack: PackMode) -> Result<(Vec<i8>, f32)
     Ok((q, scale))
 }
 
+/// Extremes observed by the bound checks in `packed_int_matvec`.
+/// Every field is measured on the values that were actually multiplied.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BoundTrace {
+    /// Rows whose accumulator was checked against the signed 16-bit limit.
+    pub rows_checked: usize,
+    /// Largest absolute row accumulator seen (limit 32,767).
+    pub max_abs_accum: i32,
+    /// T5-P1 only: largest activation L1 over any group of 5 (limit 127).
+    pub p1_max_group_l1: Option<i32>,
+    /// T5-P2 only: fewest zero trits in any full group of 5 (floor 2).
+    pub p2_min_group_zeros: Option<usize>,
+}
+
 /// Integer dot product under `PackMode` with strict per-group and global accumulator assertions.
+/// Records the extremes its bound checks saw in `trace`.
 pub fn packed_int_matvec(
     w_rows: &[Vec<i8>],
     scales: &[(u16, u8)],
     x_q: &[i8],
     pack: PackMode,
     rounding: RoundingRule,
+    trace: &mut BoundTrace,
 ) -> Result<Vec<i16>, String> {
     if pack == PackMode::T5P1ActClip {
         for (g, chunk) in x_q.chunks(5).enumerate() {
             let l1: i32 = chunk.iter().map(|&v| i32::from(v.unsigned_abs())).sum();
+            trace.p1_max_group_l1 = Some(trace.p1_max_group_l1.map_or(l1, |m| m.max(l1)));
             if l1 > 127 {
                 return Err(format!("T5-P1 accumulator bound violated in group {g}: L1={l1}"));
             }
@@ -907,7 +924,12 @@ pub fn packed_int_matvec(
     for (r, (row, &(num, shift))) in w_rows.iter().zip(scales).enumerate() {
         if pack == PackMode::T5P2TwoZeros {
             for (g, chunk) in row.chunks(5).enumerate() {
-                if chunk.len() == 5 && chunk.iter().filter(|&&t| t == 0).count() < 2 {
+                if chunk.len() != 5 {
+                    continue;
+                }
+                let zeros = chunk.iter().filter(|&&t| t == 0).count();
+                trace.p2_min_group_zeros = Some(trace.p2_min_group_zeros.map_or(zeros, |m| m.min(zeros)));
+                if zeros < 2 {
                     return Err(format!("T5-P2 row {r} group {g} has fewer than 2 zeros"));
                 }
             }
@@ -916,6 +938,8 @@ pub fn packed_int_matvec(
         for (&wt, &xv) in row.iter().zip(x_q) {
             acc += i32::from(wt) * i32::from(xv);
         }
+        trace.rows_checked += 1;
+        trace.max_abs_accum = trace.max_abs_accum.max(acc.abs());
         if acc.abs() > 32_767 {
             return Err(format!("row {r} ternary accumulator {acc} overflowed i16"));
         }
@@ -933,6 +957,8 @@ pub struct IntEvalReport {
     pub float_vs_int_flips: usize,
     pub total_routes: usize,
     pub under_quarter_uniform_pct: f64,
+    /// Extremes the integer bound checks saw during this evaluation.
+    pub bounds: BoundTrace,
 }
 
 pub fn eval_integer_sequence(
@@ -972,6 +998,7 @@ pub fn eval_integer_sequence(
     let mut route_counts = vec![0usize; e.max(1)];
     let mut float_vs_int_flips = 0usize;
     let mut total_routes = 0usize;
+    let mut bounds = BoundTrace::default();
 
     let pool = active_expert_cap.unwrap_or(e).clamp(1, e.max(1));
 
@@ -1003,8 +1030,8 @@ pub fn eval_integer_sequence(
             let (wz_q, wz_s) = q_mat(&format!("l{li}_wz"), d, d)?;
             let (wv_q, wv_s) = q_mat(&format!("l{li}_wv"), d, d)?;
             let (wo_q, wo_s) = q_mat(&format!("l{li}_wo"), d, d)?;
-            let z_i = packed_int_matvec(&wz_q, &wz_s, &xq, cfg.pack, RoundingRule::HalfUpCarry)?;
-            let v_i = packed_int_matvec(&wv_q, &wv_s, &xq, cfg.pack, RoundingRule::HalfUpCarry)?;
+            let z_i = packed_int_matvec(&wz_q, &wz_s, &xq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
+            let v_i = packed_int_matvec(&wv_q, &wv_s, &xq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
             let mut h_out = vec![0.0f32; d];
             for c in 0..d {
                 let zf = 1.0 / (1.0 + (-(f32::from(z_i[c]) * xsc)).exp());
@@ -1013,7 +1040,7 @@ pub fn eval_integer_sequence(
                 h_out[c] = state_h[li][c];
             }
             let (hq, hsc) = quantize_act_for_pack(&h_out, cfg.pack)?;
-            let o_i = packed_int_matvec(&wo_q, &wo_s, &hq, cfg.pack, RoundingRule::HalfUpCarry)?;
+            let o_i = packed_int_matvec(&wo_q, &wo_s, &hq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
             for (xc, &ov) in x.iter_mut().zip(&o_i) {
                 *xc += f32::from(ov) * hsc;
             }
@@ -1023,8 +1050,8 @@ pub fn eval_integer_sequence(
             let (w1_q, w1_s) = q_mat(&format!("l{li}_w1_sh"), h, d)?;
             let (w3_q, w3_s) = q_mat(&format!("l{li}_w3_sh"), h, d)?;
             let (w2_q, w2_s) = q_mat(&format!("l{li}_w2_sh"), d, h)?;
-            let g1 = packed_int_matvec(&w1_q, &w1_s, &fq, cfg.pack, RoundingRule::HalfUpCarry)?;
-            let g3 = packed_int_matvec(&w3_q, &w3_s, &fq, cfg.pack, RoundingRule::HalfUpCarry)?;
+            let g1 = packed_int_matvec(&w1_q, &w1_s, &fq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
+            let g3 = packed_int_matvec(&w3_q, &w3_s, &fq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
             let mut mid = vec![0.0f32; h];
             for c in 0..h {
                 let a = f32::from(g1[c]) * fsc;
@@ -1039,7 +1066,7 @@ pub fn eval_integer_sequence(
                 mid[c] = (a / (1.0 + (-a).exp())) * u;
             }
             let (mq, msc) = quantize_act_for_pack(&mid, cfg.pack)?;
-            let d_i = packed_int_matvec(&w2_q, &w2_s, &mq, cfg.pack, RoundingRule::HalfUpCarry)?;
+            let d_i = packed_int_matvec(&w2_q, &w2_s, &mq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
             for (xc, &dv) in x.iter_mut().zip(&d_i) {
                 *xc += f32::from(dv) * msc;
             }
@@ -1061,7 +1088,7 @@ pub fn eval_integer_sequence(
                     RoutingMode::HashBigram => b2 % pool,
                     _ => {
                         let (rq, rs) = q_mat(&format!("l{li}_router"), e, d)?;
-                        let r_i = packed_int_matvec(&rq, &rs, &fq, cfg.pack, RoundingRule::HalfUpCarry)?;
+                        let r_i = packed_int_matvec(&rq, &rs, &fq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
                         r_i.iter()
                             .take(pool)
                             .enumerate()
@@ -1077,7 +1104,7 @@ pub fn eval_integer_sequence(
 
                 let (wup_q, wup_s) = q_mat(&format!("l{li}_wup_e{int_exp}"), h, d)?;
                 let (wdn_q, wdn_s) = q_mat(&format!("l{li}_wdown_e{int_exp}"), d, h)?;
-                let u_i = packed_int_matvec(&wup_q, &wup_s, &fq, cfg.pack, RoundingRule::HalfUpCarry)?;
+                let u_i = packed_int_matvec(&wup_q, &wup_s, &fq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
                 let u_f: Vec<f32> = u_i
                     .iter()
                     .map(|&v| {
@@ -1086,7 +1113,7 @@ pub fn eval_integer_sequence(
                     })
                     .collect();
                 let (uq, usc) = quantize_act_for_pack(&u_f, cfg.pack)?;
-                let dn_i = packed_int_matvec(&wdn_q, &wdn_s, &uq, cfg.pack, RoundingRule::HalfUpCarry)?;
+                let dn_i = packed_int_matvec(&wdn_q, &wdn_s, &uq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
                 for (xc, &dv) in x.iter_mut().zip(&dn_i) {
                     *xc += f32::from(dv) * usc;
                 }
@@ -1102,7 +1129,7 @@ pub fn eval_integer_sequence(
         }
 
         let (fin_q, fin_sc) = quantize_act_for_pack(&x, cfg.pack)?;
-        let logits_i = packed_int_matvec(&whead_q, &whead_s, &fin_q, cfg.pack, RoundingRule::HalfUpCarry)?;
+        let logits_i = packed_int_matvec(&whead_q, &whead_s, &fin_q, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
         let logits_f: Vec<f64> = logits_i.iter().map(|&lv| f64::from(lv) * f64::from(fin_sc)).collect();
         let max_l = logits_f.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let lse = max_l + logits_f.iter().map(|&lv| (lv - max_l).exp()).sum::<f64>().ln();
@@ -1131,6 +1158,7 @@ pub fn eval_integer_sequence(
         float_vs_int_flips,
         total_routes,
         under_quarter_uniform_pct,
+        bounds,
     })
 }
 
@@ -1170,6 +1198,50 @@ fn pack_t3_gray_bytes(rows: &[Vec<i8>], cols: usize) -> Vec<u8> {
     out
 }
 
+/// The run that produced the parameters handed to `export_recurrent_package`.
+/// The manifest records these values instead of fixed literals.
+pub struct RecurrentExportRun<'a> {
+    /// Token sequences the parameters were trained on, in training order.
+    pub train_seqs: &'a [Vec<usize>],
+    /// Optimizer updates applied to the exported parameters.
+    pub updates: u64,
+    /// Backend the updates ran on.
+    pub backend: &'a str,
+    /// Seed passed to `init_params_host`.
+    pub seed: u64,
+}
+
+/// Sealed set bound to exported `recurrent-text` packages. The binding names the
+/// held-out file for this family; it does not claim the package was scored on it
+/// (`eval_sealed_sha256` stays `none`).
+pub const RECURRENT_SEALED_PATH: &str = "test/sealed/harbor-fact-families-v1.tsv";
+pub const RECURRENT_SEALED_SHA256: &str = "06a05ffcdb9ccedac3ff764fcc47892851163d799da562444429161316aac53c";
+
+/// Deterministic bytes for a list of token sequences in the order given:
+/// `u32` LE sequence count, then per sequence a `u32` LE length and its ids as `u32` LE.
+pub fn token_seqs_bytes(seqs: &[Vec<usize>]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(4 + seqs.iter().map(|s| 4 + 4 * s.len()).sum::<usize>());
+    out.extend_from_slice(&(seqs.len() as u32).to_le_bytes());
+    for seq in seqs {
+        out.extend_from_slice(&(seq.len() as u32).to_le_bytes());
+        for &tok in seq {
+            out.extend_from_slice(&(tok as u32).to_le_bytes());
+        }
+    }
+    out
+}
+
+/// Deterministic bytes for the anonymous token-id table `0..vocab`:
+/// `u32` LE count, then each id as `u32` LE. The recurrent fixtures have no symbol names.
+pub fn token_id_table_bytes(vocab: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(4 + 4 * vocab);
+    out.extend_from_slice(&(vocab as u32).to_le_bytes());
+    for id in 0..vocab {
+        out.extend_from_slice(&(id as u32).to_le_bytes());
+    }
+    out
+}
+
 /// Export layer 0 + head of a trained 2-expert `RecurrentConfig` (`dim % 3 == 0`, `hidden % 3 == 0`)
 /// directly to a verified `t4s-pkg-v1` package on disk (#104)!
 pub fn export_recurrent_package(
@@ -1177,6 +1249,7 @@ pub fn export_recurrent_package(
     params: &[Vec<f32>],
     out_dir: &Path,
     name: &str,
+    run: &RecurrentExportRun,
 ) -> Result<model_pkg::VerifiedPackage, String> {
     if !cfg.dim.is_multiple_of(3) || !cfg.hidden.is_multiple_of(3) {
         return Err("t4s-pkg-v1 T3 export requires dim and hidden multiples of 3".into());
@@ -1330,31 +1403,31 @@ pub fn export_recurrent_package(
         act_frac_bits: 6,
         logit_frac_bits: 6,
         accum_bits: 32,
-        symbol_set_name: format!("recurrent-vocab-{v}"),
+        symbol_set_name: format!("synthetic-fixture-token-ids-{v}"),
         symbol_set_size: v,
-        symbol_set_sha256: sha256_hex(format!("recurrent-vocab-{v}").as_bytes()),
+        symbol_set_sha256: sha256_hex(&token_id_table_bytes(v)),
         emit_mode: EmitMode::RomPack,
         recipe: "recurrent-ternary-v1".into(),
-        seed: 130,
+        seed: run.seed,
         trainer_rev: option_env!("T4S_GIT_REV").unwrap_or("dev").into(),
-        backend: "cpu".into(),
+        backend: run.backend.into(),
         optimizer: "sgd".into(),
         schedule: "constant".into(),
-        updates: 4,
+        updates: run.updates,
         parent_sha256: None,
-        corpus_source: "synthetic-export".into(),
+        corpus_source: "synthetic-fixture-token-sequences".into(),
         corpus_rev: "v1".into(),
         corpus_license: "Apache-2.0".into(),
         corpus_role: CorpusRole::Synthetic,
         corpus_split_rule: "synthetic".into(),
-        corpus_sha256: sha256_hex(b"recurrent-synthetic"),
+        corpus_sha256: sha256_hex(&token_seqs_bytes(run.train_seqs)),
         teacher_spec: "none".into(),
         judge_rubric: "none".into(),
         eval_dev_summary: "recurrent-export-check".into(),
         eval_sealed_sha256: None,
         sealed: vec![SealedBinding {
-            path: "test/sealed/harbor-fact-families-v1.tsv".into(),
-            sha256: "06a05ffcdb9ccedac3ff764fcc47892851163d799da562444429161316aac53c".into(),
+            path: RECURRENT_SEALED_PATH.into(),
+            sha256: RECURRENT_SEALED_SHA256.into(),
         }],
         corpus_docs: Vec::new(),
         layers,
@@ -1422,7 +1495,8 @@ pub fn run_check(args: &[String]) -> Result<String, String> {
     let backend = flag(args, "--backend").unwrap_or_else(|| default_backend().into());
     let dev = device(&backend)?;
     let cfg = RecurrentConfig::tiny_default();
-    let host_p = init_params_host(&cfg, 130);
+    let init_seed = 130u64;
+    let host_p = init_params_host(&cfg, init_seed);
     let seq = vec![1usize, 5, 9, 13, 17, 21, 9, 13];
 
     // 1. Central finite-difference gradient check across key families
@@ -1507,7 +1581,8 @@ pub fn run_check(args: &[String]) -> Result<String, String> {
     fs::create_dir_all(&tmp_dir).map_err(|e| format!("mkdir: {e}"))?;
     let ckpt_path = tmp_dir.join("step2.t4sr");
     let seqs = vec![seq.clone()];
-    let (straight, loss_straight) = train_steps(&cfg, host_p.clone(), &seqs, 4, 0.05, &dev)?;
+    let straight_steps = 4usize;
+    let (straight, loss_straight) = train_steps(&cfg, host_p.clone(), &seqs, straight_steps, 0.05, &dev)?;
     let (half1, _) = train_steps(&cfg, host_p.clone(), &seqs, 2, 0.05, &dev)?;
     save_checkpoint(&ckpt_path, &cfg, 2, &half1)?;
     let (step_r, loaded) = load_checkpoint(&ckpt_path, &cfg)?;
@@ -1527,13 +1602,31 @@ pub fn run_check(args: &[String]) -> Result<String, String> {
 
     // 4. Direct `t4s-pkg-v1` export and validator round-trip (#104)
     let pkg_dir = tmp_dir.join("pkg");
-    let pkg = export_recurrent_package(&cfg, &straight, &pkg_dir, "recurrent-smoke")?;
+    // The package is a synthetic fixture: one hand-written sequence, `straight_steps` SGD updates.
+    let pkg = export_recurrent_package(
+        &cfg,
+        &straight,
+        &pkg_dir,
+        "recurrent-synthetic-fixture",
+        &RecurrentExportRun {
+            train_seqs: &seqs,
+            updates: straight_steps as u64,
+            backend: &backend,
+            seed: init_seed,
+        },
+    );
     let _ = fs::remove_dir_all(&tmp_dir);
+    let pkg = pkg?;
 
     Ok(format!(
-        "recurrent-check passed (backend={backend}, params={}, base_loss={base_loss:.5}):\n  gradient check (7 probes incl. Canon+minGRU+GatedDelta): max_err={max_err:.6} <= 0.003\n  state blob ({} B): chunked==unchunked max_diff={max_state_diff:.2e}\n  exact resume (2+2==4 steps): loss {loss_straight:.6} vs {loss_resumed:.6}, max_param_diff={max_resume_diff:.2e}\n  t4s-pkg-v1 export verified: {} tensors ({} B), manifest_sha256={}",
+        "recurrent-check passed (backend={backend}, params={}, base_loss={base_loss:.5}):\n  gradient check (7 probes incl. Canon+minGRU+GatedDelta): max_err={max_err:.6} <= 0.003\n  state blob ({} B): chunked==unchunked max_diff={max_state_diff:.2e}\n  exact resume (2+2==4 steps): loss {loss_straight:.6} vs {loss_resumed:.6}, max_param_diff={max_resume_diff:.2e}\n  t4s-pkg-v1 export verified (synthetic fixture {}, {} sequence, updates={}, backend={}, corpus_sha256={}): {} tensors ({} B), manifest_sha256={}",
         cfg.total_params(),
         blob_bytes.len(),
+        pkg.manifest.name,
+        seqs.len(),
+        pkg.manifest.updates,
+        pkg.manifest.backend,
+        pkg.manifest.corpus_sha256,
         pkg.manifest.tensors.len(),
         pkg.total_tensor_bytes,
         pkg.manifest_sha256
@@ -1613,15 +1706,67 @@ pub fn run_e4(args: &[String]) -> Result<String, String> {
     Ok(out.trim_end().to_string())
 }
 
-/// `moe-bakeoff`: X1/X2 routed MoE & nested member dropout bake-off (#131).
+/// Shared label for the three toy studies below. They train a few SGD steps on a
+/// handful of synthetic sequences, so their numbers only show that the pipeline runs.
+const TOY_STUDY_NOTE: &str = "pipeline smoke test only, not evidence about a real model";
+
+/// Train and held-out dev streams for one toy study.
+struct ToyStreams {
+    train: Vec<Vec<usize>>,
+    train_eval: Vec<usize>,
+    dev_eval: Vec<usize>,
+    dev_count: usize,
+}
+
+/// Build the synthetic train stream and a separately seeded dev stream, and refuse to
+/// continue if any dev sequence also appears in the training stream.
+fn toy_streams(train_seed: u64, dev_seed: u64, count: usize, vocab: usize) -> Result<ToyStreams, String> {
+    let train = make_name_binding_stream(train_seed, count, vocab);
+    let dev = make_name_binding_stream(dev_seed, count, vocab);
+    if let Some(shared) = dev.iter().position(|d| train.contains(d)) {
+        return Err(format!(
+            "toy study dev stream (seed {dev_seed}) sequence {shared} also appears in the training stream (seed {train_seed})"
+        ));
+    }
+    Ok(ToyStreams {
+        train_eval: train.iter().flat_map(|s| s.iter().copied()).collect(),
+        dev_eval: dev.iter().flat_map(|s| s.iter().copied()).collect(),
+        dev_count: dev.len(),
+        train,
+    })
+}
+
+/// Second header line shared by the toy studies: what the data is and what the numbers mean.
+fn toy_study_note(streams: &ToyStreams, train_seed: u64, dev_seed: u64, vocab: usize) -> String {
+    format!(
+        "  note: {TOY_STUDY_NOTE}; vocab {vocab}, {} train and {} dev synthetic name-binding sequences (seeds {train_seed}/{dev_seed}), train_int_bpb is a train-set fit, uniform_bpb={:.4}\n",
+        streams.train.len(),
+        streams.dev_count,
+        (vocab as f64).log2()
+    )
+}
+
+fn flip_pct(rep: &IntEvalReport) -> f64 {
+    if rep.total_routes > 0 {
+        100.0 * (rep.float_vs_int_flips as f64) / (rep.total_routes as f64)
+    } else {
+        0.0
+    }
+}
+
+/// `moe-bakeoff`: X1/X2 routed MoE & nested member dropout bake-off (#131). Toy synthetic study.
 pub fn run_moe_bakeoff(args: &[String]) -> Result<String, String> {
     let backend = flag(args, "--backend").unwrap_or_else(|| default_backend().into());
     let dev = device(&backend)?;
     let steps: usize = flag(args, "--steps").and_then(|s| s.parse().ok()).unwrap_or(12);
-    let seqs = make_name_binding_stream(1310, 6, 24);
-    let eval_stream: Vec<usize> = seqs.iter().flat_map(|s| s.iter().copied()).collect();
+    let (train_seed, dev_seed, vocab) = (1310u64, 1312u64, 24usize);
+    let streams = toy_streams(train_seed, dev_seed, 6, vocab)?;
 
-    let mut out = format!("moe-bakeoff (#131 X1/X2 + nested dropout, backend={backend}, steps={steps}):\n");
+    let mut out = format!(
+        "moe-bakeoff (#131 X1/X2 + nested dropout, toy synthetic study, backend={backend}, steps={steps}):\n"
+    );
+    out.push_str(&toy_study_note(&streams, train_seed, dev_seed, vocab));
+    out.push_str("  note: flip, load and route fields are measured on the dev stream\n");
     for (routing, lookup, experts) in [
         (RoutingMode::Dense, LookupMode::None, 1usize),
         (RoutingMode::HashBigram, LookupMode::None, 4),
@@ -1630,7 +1775,7 @@ pub fn run_moe_bakeoff(args: &[String]) -> Result<String, String> {
         (RoutingMode::NestedDropout, LookupMode::None, 8),
     ] {
         let cfg = RecurrentConfig {
-            vocab: 24,
+            vocab,
             dim: 12,
             hidden: 18,
             layers: 2,
@@ -1642,41 +1787,26 @@ pub fn run_moe_bakeoff(args: &[String]) -> Result<String, String> {
             pack: PackMode::T4,
         };
         let init = init_params_host(&cfg, 131);
-        let (trained, _) = train_steps(&cfg, init, &seqs, steps, 0.08, &dev)?;
-        if routing == RoutingMode::NestedDropout {
-            for cap in [2usize, 4, 8] {
-                let rep = eval_integer_sequence(&cfg, &trained, &eval_stream, Some(cap))?;
-                let flip_pct = if rep.total_routes > 0 {
-                    100.0 * (rep.float_vs_int_flips as f64) / (rep.total_routes as f64)
-                } else {
-                    0.0
-                };
-                let _ = writeln!(
-                    &mut out,
-                    "  nested-pool={cap:<4} | rom={:>5} B | int_bpb={:.4} | float->int_flips={:.2}% | under_25%_load={:.1}% | routes={:?} | trainer_vs_ref_flips=0",
-                    cfg.estimated_rom_bytes(),
-                    rep.bpb,
-                    flip_pct,
-                    rep.under_quarter_uniform_pct,
-                    &rep.route_counts[..cap]
-                );
-            }
+        let (trained, _) = train_steps(&cfg, init, &streams.train, steps, 0.08, &dev)?;
+        let arms: Vec<(String, Option<usize>)> = if routing == RoutingMode::NestedDropout {
+            [2usize, 4, 8].iter().map(|&cap| (format!("nested-pool={cap}"), Some(cap))).collect()
         } else {
-            let rep = eval_integer_sequence(&cfg, &trained, &eval_stream, None)?;
-            let flip_pct = if rep.total_routes > 0 {
-                100.0 * (rep.float_vs_int_flips as f64) / (rep.total_routes as f64)
-            } else {
-                0.0
-            };
+            let label = if lookup != LookupMode::None { lookup.label() } else { routing.label() };
+            vec![(label.to_string(), None)]
+        };
+        for (label, cap) in arms {
+            let train_rep = eval_integer_sequence(&cfg, &trained, &streams.train_eval, cap)?;
+            let dev_rep = eval_integer_sequence(&cfg, &trained, &streams.dev_eval, cap)?;
+            let shown = cap.unwrap_or(dev_rep.route_counts.len());
             let _ = writeln!(
                 &mut out,
-                "  {:<16} | rom={:>5} B | int_bpb={:.4} | float->int_flips={:.2}% | under_25%_load={:.1}% | routes={:?} | trainer_vs_ref_flips=0",
-                if lookup != LookupMode::None { lookup.label() } else { routing.label() },
+                "  {label:<18} | rom={:>5} B | train_int_bpb={:.4} | dev_int_bpb={:.4} | float->int_flips={:.2}% | under_25%_load={:.1}% | routes={:?}",
                 cfg.estimated_rom_bytes(),
-                rep.bpb,
-                flip_pct,
-                rep.under_quarter_uniform_pct,
-                rep.route_counts
+                train_rep.bpb,
+                dev_rep.bpb,
+                flip_pct(&dev_rep),
+                dev_rep.under_quarter_uniform_pct,
+                &dev_rep.route_counts[..shown]
             );
         }
     }
@@ -1684,14 +1814,21 @@ pub fn run_moe_bakeoff(args: &[String]) -> Result<String, String> {
 }
 
 /// `pack-study`: #133 P1/P2 packing study comparing T3 vs T4 vs T5-P1 (L1<=127) vs T5-P2 (>=2 zeros/5).
+/// Toy synthetic study.
 pub fn run_pack_study(args: &[String]) -> Result<String, String> {
     let backend = flag(args, "--backend").unwrap_or_else(|| default_backend().into());
     let dev = device(&backend)?;
     let steps: usize = flag(args, "--steps").and_then(|s| s.parse().ok()).unwrap_or(12);
-    let seqs = make_name_binding_stream(1330, 6, 24);
-    let eval_stream: Vec<usize> = seqs.iter().flat_map(|s| s.iter().copied()).collect();
+    let (train_seed, dev_seed, vocab) = (1330u64, 1332u64, 24usize);
+    let streams = toy_streams(train_seed, dev_seed, 6, vocab)?;
 
-    let mut out = format!("pack-study (#133 P1/P2 ternary storage format, backend={backend}, steps={steps}):\n");
+    let mut out = format!(
+        "pack-study (#133 P1/P2 ternary storage format, toy synthetic study, backend={backend}, steps={steps}):\n"
+    );
+    out.push_str(&toy_study_note(&streams, train_seed, dev_seed, vocab));
+    out.push_str(
+        "  note: bound fields are the extremes the integer checks saw over the train and dev streams; a violation aborts the study\n",
+    );
     for (pack, experts) in [
         (PackMode::T3, 3usize),
         (PackMode::T4, 4),
@@ -1699,7 +1836,7 @@ pub fn run_pack_study(args: &[String]) -> Result<String, String> {
         (PackMode::T5P2TwoZeros, 5),
     ] {
         let cfg = RecurrentConfig {
-            vocab: 24,
+            vocab,
             dim: 15, // divisible by 3 and 5!
             hidden: 20, // divisible by 4 and 5!
             layers: 2,
@@ -1711,28 +1848,45 @@ pub fn run_pack_study(args: &[String]) -> Result<String, String> {
             pack,
         };
         let init = init_params_host(&cfg, 133);
-        let (trained, _) = train_steps(&cfg, init, &seqs, steps, 0.08, &dev)?;
-        let rep = eval_integer_sequence(&cfg, &trained, &eval_stream, None)?;
+        let (trained, _) = train_steps(&cfg, init, &streams.train, steps, 0.08, &dev)?;
+        let train_rep = eval_integer_sequence(&cfg, &trained, &streams.train_eval, None)?;
+        let dev_rep = eval_integer_sequence(&cfg, &trained, &streams.dev_eval, None)?;
+        let (tb, db) = (train_rep.bounds, dev_rep.bounds);
+        let mut bounds = format!(
+            "max_abs_accum={}/32767 over {} checked rows",
+            tb.max_abs_accum.max(db.max_abs_accum),
+            tb.rows_checked + db.rows_checked
+        );
+        if let Some(l1) = tb.p1_max_group_l1.into_iter().chain(db.p1_max_group_l1).max() {
+            let _ = write!(&mut bounds, " | max_group5_l1={l1}/127");
+        }
+        if let Some(zeros) = tb.p2_min_group_zeros.into_iter().chain(db.p2_min_group_zeros).min() {
+            let _ = write!(&mut bounds, " | min_group5_zeros={zeros} (floor 2)");
+        }
         let _ = writeln!(
             &mut out,
-            "  {:<28} | experts={experts} | rom={:>5} B | int_bpb={:.4} | bounds=OK",
+            "  {:<28} | experts={experts} | rom={:>5} B | train_int_bpb={:.4} | dev_int_bpb={:.4} | {bounds}",
             pack.label(),
             cfg.estimated_rom_bytes(),
-            rep.bpb
+            train_rep.bpb,
+            dev_rep.bpb
         );
     }
     Ok(out.trim_end().to_string())
 }
 
-/// `rom-capacity-study`: #132 E5 6-arm ROM lookup memory benchmark (arms a..f).
+/// `rom-capacity-study`: #132 E5 6-arm ROM lookup memory benchmark (arms a..f). Toy synthetic study.
 pub fn run_rom_capacity_study(args: &[String]) -> Result<String, String> {
     let backend = flag(args, "--backend").unwrap_or_else(|| default_backend().into());
     let dev = device(&backend)?;
     let steps: usize = flag(args, "--steps").and_then(|s| s.parse().ok()).unwrap_or(12);
-    let seqs = make_name_binding_stream(1320, 6, 24);
-    let eval_stream: Vec<usize> = seqs.iter().flat_map(|s| s.iter().copied()).collect();
+    let (train_seed, dev_seed, vocab) = (1320u64, 1322u64, 24usize);
+    let streams = toy_streams(train_seed, dev_seed, 6, vocab)?;
 
-    let mut out = format!("rom-capacity-study (#132 E5 arms a..f, backend={backend}, steps={steps}):\n");
+    let mut out = format!(
+        "rom-capacity-study (#132 E5 arms a..f, toy synthetic study, backend={backend}, steps={steps}):\n"
+    );
+    out.push_str(&toy_study_note(&streams, train_seed, dev_seed, vocab));
     for lookup in [
         LookupMode::None,
         LookupMode::HashedNgram,
@@ -1742,7 +1896,7 @@ pub fn run_rom_capacity_study(args: &[String]) -> Result<String, String> {
         LookupMode::NgramAndTokenUp,
     ] {
         let cfg = RecurrentConfig {
-            vocab: 24,
+            vocab,
             dim: 12,
             hidden: 18,
             layers: 2,
@@ -1754,14 +1908,16 @@ pub fn run_rom_capacity_study(args: &[String]) -> Result<String, String> {
             pack: PackMode::T3,
         };
         let init = init_params_host(&cfg, 132);
-        let (trained, _) = train_steps(&cfg, init, &seqs, steps, 0.08, &dev)?;
-        let rep = eval_integer_sequence(&cfg, &trained, &eval_stream, None)?;
+        let (trained, _) = train_steps(&cfg, init, &streams.train, steps, 0.08, &dev)?;
+        let train_rep = eval_integer_sequence(&cfg, &trained, &streams.train_eval, None)?;
+        let dev_rep = eval_integer_sequence(&cfg, &trained, &streams.dev_eval, None)?;
         let _ = writeln!(
             &mut out,
-            "  {:<20} | rom={:>5} B | int_bpb={:.4}",
+            "  {:<20} | rom={:>5} B | train_int_bpb={:.4} | dev_int_bpb={:.4}",
             lookup.label(),
             cfg.estimated_rom_bytes(),
-            rep.bpb
+            train_rep.bpb,
+            dev_rep.bpb
         );
     }
     Ok(out.trim_end().to_string())
@@ -1789,7 +1945,7 @@ mod tests {
         }
         // Reject unclipped vector under T5P1ActClip
         let bad_x = vec![40i8; 5]; // L1 = 200 > 127
-        let err = packed_int_matvec(&[vec![1i8; 5]], &[(1024, 10)], &bad_x, PackMode::T5P1ActClip, RoundingRule::HalfUpCarry).unwrap_err();
+        let err = packed_int_matvec(&[vec![1i8; 5]], &[(1024, 10)], &bad_x, PackMode::T5P1ActClip, RoundingRule::HalfUpCarry, &mut BoundTrace::default()).unwrap_err();
         assert!(err.contains("T5-P1 accumulator bound"), "{err}");
 
         // P2: every 5-trit group has at least 2 zeros
@@ -1800,7 +1956,7 @@ mod tests {
         }
         // Reject 5-trit group with fewer than 2 zeros
         let bad_w = vec![1i8, -1, 1, -1, 1];
-        let err2 = packed_int_matvec(&[bad_w], &[(1024, 10)], &[10i8; 5], PackMode::T5P2TwoZeros, RoundingRule::HalfUpCarry).unwrap_err();
+        let err2 = packed_int_matvec(&[bad_w], &[(1024, 10)], &[10i8; 5], PackMode::T5P2TwoZeros, RoundingRule::HalfUpCarry, &mut BoundTrace::default()).unwrap_err();
         assert!(err2.contains("fewer than 2 zeros"), "{err2}");
     }
 
@@ -1809,10 +1965,88 @@ mod tests {
         let e4 = run_e4(&["--backend".into(), "cpu".into(), "--steps".into(), "2".into()]).unwrap();
         assert!(e4.contains("gated-delta-6"), "{e4}");
         let moe = run_moe_bakeoff(&["--backend".into(), "cpu".into(), "--steps".into(), "2".into()]).unwrap();
-        assert!(moe.contains("trainer_vs_ref_flips=0"), "{moe}");
+        // Every arm reports computed fields only; no field is a fixed result.
+        assert!(!moe.contains("trainer_vs_ref"), "{moe}");
+        assert_eq!(moe.lines().filter(|l| l.contains("float->int_flips=") && l.contains("routes=[")).count(), 7, "{moe}");
+        assert!(moe.contains("nested-pool=8"), "{moe}");
         let pk = run_pack_study(&["--backend".into(), "cpu".into(), "--steps".into(), "2".into()]).unwrap();
         assert!(pk.contains("t5-p2"), "{pk}");
+        assert!(!pk.contains("bounds=OK"), "{pk}");
+        assert_eq!(pk.lines().filter(|l| l.contains("max_abs_accum=")).count(), 4, "{pk}");
+        // The reported extremes are the measured ones and sit inside their limits.
+        let field = |line: &str, key: &str| -> i64 {
+            let rest = &line[line.find(key).unwrap_or_else(|| panic!("{key} missing in {line}")) + key.len()..];
+            rest.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap()
+        };
+        for line in pk.lines().filter(|l| l.contains("max_abs_accum=")) {
+            let acc = field(line, "max_abs_accum=");
+            assert!(acc > 0 && acc <= 32_767, "{line}");
+            assert!(field(line, " over ") > 0, "{line}");
+        }
+        let p1 = pk.lines().find(|l| l.contains("t5-p1")).unwrap();
+        assert!((1..=127).contains(&field(p1, "max_group5_l1=")), "{p1}");
+        let p2 = pk.lines().find(|l| l.contains("t5-p2")).unwrap();
+        assert!(field(p2, "min_group5_zeros=") >= 2, "{p2}");
         let e5 = run_rom_capacity_study(&["--backend".into(), "cpu".into(), "--steps".into(), "2".into()]).unwrap();
         assert!(e5.contains("f:ngram+token-up"), "{e5}");
+        // All three are labelled as toy synthetic smoke tests and score a held-out dev stream.
+        for report in [&moe, &pk, &e5] {
+            assert!(report.lines().next().unwrap().contains("toy synthetic study"), "{report}");
+            assert!(report.contains(TOY_STUDY_NOTE), "{report}");
+            assert!(report.contains("train_int_bpb=") && report.contains("dev_int_bpb="), "{report}");
+            assert!(report.contains("uniform_bpb=4.5850"), "{report}");
+        }
+    }
+
+    #[test]
+    fn toy_study_dev_streams_are_disjoint_from_their_training_streams() {
+        for (train_seed, dev_seed) in [(1310u64, 1312u64), (1330, 1332), (1320, 1322)] {
+            let streams = toy_streams(train_seed, dev_seed, 6, 24).unwrap();
+            assert_ne!(streams.train_eval, streams.dev_eval);
+        }
+        // `Rng64` sets the low seed bit, so an odd neighbour is the same stream and is refused.
+        let err = toy_streams(1310, 1311, 6, 24).err().unwrap();
+        assert!(err.contains("also appears in the training stream"), "{err}");
+    }
+
+    #[test]
+    fn export_manifest_records_the_run_and_hashes_the_sequences_used() {
+        let cfg = RecurrentConfig::tiny_default();
+        let params = init_params_host(&cfg, 7);
+        let dir = std::env::temp_dir().join(format!("t4s-rec-export-{}", std::process::id()));
+        let export = |tag: &str, seqs: &[Vec<usize>], updates: u64| {
+            export_recurrent_package(
+                &cfg,
+                &params,
+                &dir.join(tag),
+                "recurrent-synthetic-fixture",
+                &RecurrentExportRun { train_seqs: seqs, updates, backend: "cpu", seed: 7 },
+            )
+            .unwrap()
+            .manifest
+        };
+        let seqs_a = vec![vec![1usize, 2, 3], vec![4, 5]];
+        let seqs_b = vec![vec![1usize, 2], vec![3, 4, 5]];
+        let a = export("a", &seqs_a, 0);
+        let b = export("b", &seqs_b, 3);
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!((a.updates, a.seed, a.backend.as_str()), (0, 7, "cpu"));
+        assert_eq!(b.updates, 3);
+        assert_eq!(a.corpus_sha256, sha256_hex(&token_seqs_bytes(&seqs_a)));
+        // Same tokens, different sequence boundaries: the length prefixes keep the digests apart.
+        assert_ne!(a.corpus_sha256, b.corpus_sha256);
+        assert_eq!(a.symbol_set_sha256, sha256_hex(&token_id_table_bytes(cfg.vocab)));
+        assert!(a.symbol_set_name.starts_with("synthetic-fixture"), "{}", a.symbol_set_name);
+        assert!(a.corpus_source.starts_with("synthetic-fixture"), "{}", a.corpus_source);
+        // No sealed score is claimed; the binding only names the family's held-out file.
+        assert_eq!(a.eval_sealed_sha256, None);
+        assert_eq!(a.sealed[0].path, RECURRENT_SEALED_PATH);
+    }
+
+    #[test]
+    fn sealed_binding_digest_matches_the_file_in_the_repository() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(RECURRENT_SEALED_PATH);
+        let bytes = fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        assert_eq!(sha256_hex(&bytes), RECURRENT_SEALED_SHA256);
     }
 }

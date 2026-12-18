@@ -430,7 +430,10 @@ pub(crate) fn run(repo: &Path, args: &[String], bench: bool) -> Result<String, S
     }
     let cuts = if long { 216 } else { 132 };
     Ok(format!(
-        "Intermission Club {hash}; learned, authored, swapped callback accuracy {accuracy:?} / 4; {}. Wait hat tip changed {changed} emcee pixels, early B showed the authored line after {cancel_fields} fields; mid-thought controls, deadline, cold redisplay, on-stage reprise and {cuts} SRAM store cuts passed.",
+        "Intermission Club {hash}; learned callback accuracy {} / 4 (the authored and swapped controls score {} and {} by definition); {}. Wait hat tip changed {changed} emcee pixels, early B showed the authored line after {cancel_fields} fields; mid-thought controls, deadline, cold redisplay, on-stage reprise and {cuts} SRAM store cuts passed.",
+        accuracy[0],
+        accuracy[1],
+        accuracy[2],
         report.join(" | ")
     ))
 }

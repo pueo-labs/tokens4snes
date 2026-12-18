@@ -182,6 +182,13 @@ pub struct FitReport {
     pub violations: Vec<String>,
 }
 
+/// Fixed low-mirror allowance for stack, direct page, NMI and display state.
+/// A declared planning figure: it is not derived from, or measured on, any ROM build.
+pub const MIRROR_DECLARED_RESERVE: usize = 2048;
+
+/// Fixed WRAM allowance for system, UI and shadow state. Declared, not measured.
+pub const WRAM_DECLARED_RESERVE: usize = 16 * 1024;
+
 /// Evaluates static hardware feasibility for one candidate console model.
 pub fn check_fit(spec: &FitSpec) -> FitReport {
     let s = spec.shape;
@@ -247,11 +254,11 @@ pub fn check_fit(spec: &FitSpec) -> FitReport {
         }
     };
 
-    // Low 8 KiB mirror: 2,048 B stack + direct page + NMI + display reserve,
-    // leaving 6,144 B for projection LUTs and activation scratch.
+    // Low 8 KiB mirror: a declared 2,048 B allowance for stack, direct page, NMI and
+    // display state, leaving 6,144 B for projection LUTs and activation scratch.
     let widest_in = d.max(h);
-    let mirror_fixed = 2048usize;
-    let mirror_used = mirror_fixed + spec.format.mirror_lut_bytes(widest_in) + widest_in * 2;
+    let mirror_used =
+        MIRROR_DECLARED_RESERVE + spec.format.mirror_lut_bytes(widest_in) + widest_in * 2;
     let mirror_limit = 8192usize;
 
     // 128 KiB WRAM: 16 KiB fixed system/UI/shadow reserve + state/KV + activations.
@@ -265,7 +272,7 @@ pub fn check_fit(spec: &FitSpec) -> FitReport {
             l * (d * 2 * 2)
         }
     };
-    let wram_used = 16 * 1024 + state_bytes + (d + h) * 4 + v * 2;
+    let wram_used = WRAM_DECLARED_RESERVE + state_bytes + (d + h) * 4 + v * 2;
     let wram_limit = 112 * 1024;
 
     // SRAM resume state: recurrent state or compact token-id save record.
@@ -342,12 +349,14 @@ pub fn run(args: &[String]) -> Result<String, String> {
 
     if args.iter().any(|a| a == "--search") {
         let mut out = format!(
-            "model-fit search (board={}, format={}, arch={}, positions={}; cost figures are estimates, no parity tier)\n\
+            "model-fit search (board={}, format={}, arch={}, positions={}; cost figures are estimates, no parity tier; \
+             totals include declared reserves, not measured: mirror {MIRROR_DECLARED_RESERVE} B, WRAM {WRAM_DECLARED_RESERVE} B, ROM code {} B)\n\
              shape\tactive_weights\trom_kib\tmirror_b\twram_kib\tsram_b\taccum_l1\n",
             board.name(),
             format.name(),
             arch.name(),
-            positions
+            positions,
+            board.code_reserve_bytes()
         );
         let mut found = Vec::new();
         for dim in [64usize, 96, 128, 160, 192] {
@@ -419,7 +428,9 @@ pub fn run(args: &[String]) -> Result<String, String> {
     });
     let summary = format!(
         "model-fit {} (board={}, format={}, arch={}, experts={}, positions={}): {}\n\
-         ROM {}/{} B | mirror {}/{} B | WRAM {}/{} B | SRAM {}/{} B | accum L1 {}/{} | stored {} | active {}",
+         ROM {}/{} B | mirror {}/{} B | WRAM {}/{} B | SRAM {}/{} B | accum L1 {}/{} | stored {} | active {}\n\
+         declared reserves counted in the totals above (planning allowances, not measured from a build): \
+         mirror {MIRROR_DECLARED_RESERVE} B, WRAM {WRAM_DECLARED_RESERVE} B, ROM code {} B",
         shape.label(),
         board.name(),
         format.name(),
@@ -439,6 +450,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
         report.accum_limit,
         report.stored_weights,
         report.active_weights,
+        board.code_reserve_bytes(),
     );
     if report.feasible {
         Ok(summary)
@@ -450,6 +462,17 @@ pub fn run(args: &[String]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn summary_labels_the_fixed_reserves_as_declared_not_measured() {
+        let args: Vec<String> = ["model-fit", "--shape", "64,172,5,8,4"].iter().map(|s| s.to_string()).collect();
+        // Feasible or not, the summary carries the label (the default board is hirom-4m).
+        let summary = run(&args).unwrap_or_else(|violations| violations);
+        assert!(
+            summary.contains("declared reserves counted in the totals above (planning allowances, not measured from a build): mirror 2048 B, WRAM 16384 B, ROM code 196608 B"),
+            "{summary}"
+        );
+    }
 
     #[test]
     fn stock_shape_fits_lorom_and_oversized_shape_is_rejected() {

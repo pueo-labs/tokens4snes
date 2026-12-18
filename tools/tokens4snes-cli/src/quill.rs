@@ -219,8 +219,10 @@ impl HostPredictor {
     }
 }
 
-/// 24 held-out everyday sentences (12 base + 12 returning-owner session).
-const HELDOUT_PHRASES: [&str; 24] = [
+/// 24 authored everyday sentences (12 base + 12 returning-owner session). These are the
+/// phrases the `CART_LEXICON` words and bigram hints were authored from, so they are not
+/// held out from the predictor.
+const AUTHORED_PHRASES: [&str; 24] = [
     "SIX TIMES NINE",
     "DOUBLE THAT",
     "HALF OF SEVEN",
@@ -315,11 +317,40 @@ pub(crate) struct TypingSimReport {
     pub stems_ppw: f64,
     pub entropy_bits_per_word: f64,
     pub savings_pct: f64,
-    pub rom_bytes: usize,
-    pub sram_bytes: usize,
+    /// Returning-owner and cold presses/word on the 12 phrases the SRAM lexicon adapted on.
+    pub return_adapted_ppw: f64,
+    pub cold_adapted_ppw: f64,
+    /// The same pair on the 12 phrases it did not adapt on.
+    pub return_other_ppw: f64,
+    pub cold_other_ppw: f64,
+    /// How many of those 12 repeat an adapted-on phrase verbatim.
+    pub other_verbatim_repeats: usize,
+    /// Host estimate for the 72-word host predictor. Not a cartridge size.
+    pub host_est_rom_bytes: usize,
+    pub host_est_sram_bytes: usize,
+    pub host_words: usize,
+    /// Packed `CART_LEXICON` block that `build_quill_rom` writes into the ROM.
+    pub cart_words: usize,
+    pub cart_lexicon_bytes: usize,
 }
 
-/// Host verb `typing-sim` (#148): replays 24 held-out sentences across Designs A/B/C/D
+/// Quill presses and word count for `phrases` under `pred`.
+fn quill_presses_phrases(phrases: &[&str], pred: &HostPredictor) -> (usize, usize) {
+    let mut presses = 0usize;
+    let mut words = 0usize;
+    for &sent in phrases {
+        let mut prev: Option<&str> = None;
+        for w in sent.split_whitespace() {
+            let (qn, qa, _) = quill_presses_word(w, prev, pred);
+            presses += qn + qa;
+            words += 1;
+            prev = Some(w);
+        }
+    }
+    (presses, words)
+}
+
+/// Host verb `typing-sim` (#148): replays the 24 authored sentences the lexicon was built from across Designs A/B/C/D
 /// with the real ROM+SRAM predictor, measuring presses/word, entropy bound, and week-over-week
 /// owner adaptation + independent Forget Me reset!
 pub(crate) fn run_typing_sim() -> Result<TypingSimReport, String> {
@@ -333,8 +364,8 @@ pub(crate) fn run_typing_sim() -> Result<TypingSimReport, String> {
     let mut quill_cold_total = 0usize;
     let mut stems_total = 0usize;
 
-    // Session 1: Cold SRAM across all 24 held-out phrases
-    for &sent in &HELDOUT_PHRASES {
+    // Session 1: Cold SRAM across all 24 authored phrases
+    for &sent in &AUTHORED_PHRASES {
         let (gn, ga) = grid_presses_sentence(sent);
         grid_total += gn + ga;
 
@@ -370,23 +401,24 @@ pub(crate) fn run_typing_sim() -> Result<TypingSimReport, String> {
     }
 
     // Session 2: Returning owner (adapt SRAM lexicon on prior week's phrases, measure all 24!)
-    for &sent in &HELDOUT_PHRASES[..12] {
+    for &sent in &AUTHORED_PHRASES[..12] {
         pred_return.observe_phrase(sent);
     }
-    let mut quill_return_total = 0usize;
-    for &sent in &HELDOUT_PHRASES {
-        let mut prev: Option<&str> = None;
-        for w in sent.split_whitespace() {
-            let (qn, qa, _) = quill_presses_word(w, prev, &pred_return);
-            quill_return_total += qn + qa;
-            prev = Some(w);
-        }
+    let (adapted, other) = AUTHORED_PHRASES.split_at(12);
+    let (ret_adapted, words_adapted) = quill_presses_phrases(adapted, &pred_return);
+    let (ret_other, words_other) = quill_presses_phrases(other, &pred_return);
+    let (cold_adapted, _) = quill_presses_phrases(adapted, &pred_cold);
+    let (cold_other, _) = quill_presses_phrases(other, &pred_cold);
+    let other_verbatim_repeats = other.iter().filter(|p| adapted.contains(p)).count();
+    let quill_return_total = ret_adapted + ret_other;
+    if cold_adapted + cold_other != quill_cold_total || words_adapted + words_other != total_words {
+        return Err("typing-sim half split does not sum to the whole".to_string());
     }
 
     // Independent Forget Me reset check: wiping SRAM MUST restore exact cold-SRAM press count!
     pred_return.forget_me();
     let mut quill_after_forget = 0usize;
-    for &sent in &HELDOUT_PHRASES {
+    for &sent in &AUTHORED_PHRASES {
         let mut prev: Option<&str> = None;
         for w in sent.split_whitespace() {
             let (qn, qa, _) = quill_presses_word(w, prev, &pred_return);
@@ -436,15 +468,23 @@ pub(crate) fn run_typing_sim() -> Result<TypingSimReport, String> {
         stems_ppw,
         entropy_bits_per_word: entropy,
         savings_pct,
-        rom_bytes: pred_cold.rom_bytes(),
-        sram_bytes: pred_cold.sram_bytes(),
+        return_adapted_ppw: ret_adapted as f64 / words_adapted as f64,
+        cold_adapted_ppw: cold_adapted as f64 / words_adapted as f64,
+        return_other_ppw: ret_other as f64 / words_other as f64,
+        cold_other_ppw: cold_other as f64 / words_other as f64,
+        other_verbatim_repeats,
+        host_est_rom_bytes: pred_cold.rom_bytes(),
+        host_est_sram_bytes: pred_cold.sram_bytes(),
+        host_words: pred_cold.rom_words.len(),
+        cart_words: CART_LEXICON.len(),
+        cart_lexicon_bytes: pack_lexicon().len(),
     })
 }
 
 pub(crate) fn run_typing_sim_cli() -> Result<String, String> {
     let r = run_typing_sim()?;
     Ok(format!(
-        "typing-sim OK ({} held-out words | A:grid={:.2} B:ambig8={:.2} C:quill_cold={:.2} C:quill_return={:.2} D:stems={:.2} ppw | savings={:.1}% >= 30% | H={:.2} bits/word | pred ROM={}B SRAM={}B)",
+        "typing-sim OK (host sim, {} words in the 24 authored phrases the lexicon was built from, not held out | A:grid={:.2} B:ambig8={:.2} C:quill_cold={:.2} C:quill_return={:.2} D:stems={:.2} ppw | savings={:.1}% >= 30% | return on the 12 adapted-on phrases {:.2}->{:.2} ppw, on the other 12 ({} verbatim repeats) {:.2}->{:.2} ppw | H={:.2} bits/word | cart lexicon {} words packed in {}B | host predictor {} words, host estimate ROM={}B SRAM={}B, not a cartridge size)",
         r.total_words,
         r.grid_ppw,
         r.ambig8_ppw,
@@ -452,9 +492,17 @@ pub(crate) fn run_typing_sim_cli() -> Result<String, String> {
         r.quill_return_ppw,
         r.stems_ppw,
         r.savings_pct,
+        r.cold_adapted_ppw,
+        r.return_adapted_ppw,
+        r.other_verbatim_repeats,
+        r.cold_other_ppw,
+        r.return_other_ppw,
         r.entropy_bits_per_word,
-        r.rom_bytes,
-        r.sram_bytes
+        r.cart_words,
+        r.cart_lexicon_bytes,
+        r.host_words,
+        r.host_est_rom_bytes,
+        r.host_est_sram_bytes
     ))
 }
 
@@ -757,7 +805,23 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         },
         &mut sram2,
     )?;
-    let w2 = r2.wram_prefix(0x0280)?;
+    let w2 = r2.wram_prefix(0x0300)?;
+    // Forget Me leaves the draft and the press counter alone, so after SELECT the emulator
+    // still shows the returning-owner entry: GOLD accepted, and one press per scripted button.
+    let ret_len = usize::from(w2[W_DRAFT_LEN]);
+    if ret_len != qret.draft.len()
+        || w2[W_DRAFT..W_DRAFT + ret_len] != *qret.draft.as_slice()
+        || w2[W_PRESSES] != qret.presses
+        || usize::from(qret.presses) != gold_ret_presses + 1
+    {
+        return Err(format!(
+            "quill-check returning-owner entry mismatch: draft={:?} vs {:?} presses={}/{}",
+            String::from_utf8_lossy(&w2[W_DRAFT..W_DRAFT + ret_len]),
+            String::from_utf8_lossy(&qret.draft),
+            w2[W_PRESSES],
+            qret.presses
+        ));
+    }
     if w2[W_SRAM_OK] != 1
         || w2[W_FORGET_CNT] != 1
         || w2[W_OWNER_CNT..W_OWNER_CNT + 32] != [0u8; 32]
@@ -769,7 +833,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     }
 
     Ok(format!(
-        "quill-check {} OK (typing-sim {:.1}% savings vs grid | 65816 draft {:?}, L undo, returning-owner GOLD {}->{} press, SRAM CRC ${want_crc:04x}, SELECT forget-me clean)",
+        "quill-check {} OK (typing-sim host {:.1}% savings vs grid on authored phrases | 65816 draft {:?}, L undo, returning-owner GOLD {}->{} press (draft and press counter asserted on the core in both sessions), SRAM CRC ${want_crc:04x}, SELECT forget-me clean)",
         &sfc::sha256_hex(&rom)[..12],
         sim.savings_pct,
         String::from_utf8_lossy(&qref.draft),

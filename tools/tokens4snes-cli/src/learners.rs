@@ -416,7 +416,9 @@ impl BitSlicedGateNet {
 }
 
 /// Adaptation controls (#151): compare Tsetlin vs majority, recency, and authored policies
-/// on the held-out context-dependent phase before reversal (events 80..119).
+/// on the context-dependent phase before reversal (events 80..119). Host only and prequential:
+/// each event is predicted, then learned from, so nothing is held out. The log cycles its four
+/// actions round-robin, so the recency and majority baselines fail by construction.
 pub(crate) fn run_adaptation_controls(events: &[LessonEvent]) -> (usize, usize, usize, usize) {
     let mut tm = TsetlinMachine::new();
     let mut counts = [0u32; 4];
@@ -645,7 +647,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     }
 
     Ok(format!(
-        "learners-check {} OK (200-event Tsetlin training parity T0 exact in SRAM, CRC ${want_crc:04x}, LFSR ${:04x}, tm={tm_ok}/40 vs maj={maj_ok}/40 rec={rec_ok}/40, reversal OK, forget-me OK, 64-gate bit-sliced net 16/16 T0 exact in {gate_lines} scanlines vs {tab_lines} table, train={gate_train_acc}/256)",
+        "learners-check {} OK (200-event Tsetlin training parity T0 exact in SRAM, CRC ${want_crc:04x}, LFSR ${:04x}, host, prequential, round-robin schedule; baselines fail by construction: tm={tm_ok}/40 vs maj={maj_ok}/40 rec={rec_ok}/40, reversal OK, forget-me OK, 64-gate bit-sliced net 16/16 T0 exact in {gate_lines} scanlines vs {tab_lines} table, train={gate_train_acc}/256)",
         &sfc::sha256_hex(&rom)[..12],
         tm_ref.lfsr
     ))

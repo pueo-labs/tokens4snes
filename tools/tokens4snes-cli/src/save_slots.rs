@@ -926,12 +926,17 @@ fn drive_slots(
     Ok(run)
 }
 
+/// Largest per-channel difference a picture pixel may show against the core's frame.
+const PICTURE_CHANNEL_TOLERANCE: u8 = 8;
+
 /// Compare the 256x160 picture viewport (rows 0..160) rendered from a saved
 /// `PictureRecipe` against the live Scene Composer cartridge framebuffer.
+/// A pixel passes when every channel is within `PICTURE_CHANNEL_TOLERANCE`. Returns the
+/// number of pixels compared and the largest channel difference seen.
 fn verify_picture_matches_cart_frame(
     rendered: &emu::RgbImage,
     cart_frame: &emu::RgbImage,
-) -> Result<(), String> {
+) -> Result<(usize, u8), String> {
     if (rendered.width, rendered.height) != (256, 224)
         || (cart_frame.width, cart_frame.height) != (256, 224)
     {
@@ -941,12 +946,15 @@ fn verify_picture_matches_cart_frame(
         ));
     }
     let viewport_px = 256 * 160;
+    let mut max_diff = 0u8;
     for (idx, (a, b)) in rendered.rgb[..viewport_px]
         .iter()
         .zip(&cart_frame.rgb[..viewport_px])
         .enumerate()
     {
-        if a.iter().zip(b).any(|(x, y)| x.abs_diff(*y) > 8) {
+        let diff = a.iter().zip(b).map(|(x, y)| x.abs_diff(*y)).max().unwrap_or(0);
+        max_diff = max_diff.max(diff);
+        if diff > PICTURE_CHANNEL_TOLERANCE {
             return Err(format!(
                 "exported PictureRecipe differs from live Scene Composer framebuffer at ({},{}): ref={a:?} cart={b:?}",
                 idx % 256,
@@ -954,7 +962,7 @@ fn verify_picture_matches_cart_frame(
             ));
         }
     }
-    Ok(())
+    Ok((viewport_px, max_diff))
 }
 
 /// `save-slots-check --core <libretro.so>`: dual-core #82 verification.
@@ -1038,8 +1046,10 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         return Err("step 3 read-only reload mismatch or modified SRAM".into());
     }
 
-    // Step 4: Live 65816 torn-write / power-cut recovery sweep across 16 critical cuts
-    // of Page 1 (mirroring the exact commit write order: invalidate magic -> body -> magic).
+    // Step 4: Live 65816 recovery sweep over host-synthesised torn images of Page 1. No
+    // power is cut inside the core: the host writes the SRAM a cut would leave and the
+    // cartridge boots from it. Some cuts leave identical bytes, so the distinct count is
+    // taken from the data (mirroring the exact commit write order: invalidate magic -> body -> magic).
     let used1 = usize::from(pg1.used_bytes);
     let page1_off = SRAM_8K / 2;
     let cut_points = [
@@ -1082,6 +1092,12 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         torn[page1_off + offset] ^= 0x01;
         torn_cases.push((label, torn));
     }
+    let torn_listed = torn_cases.len();
+    let torn_distinct = torn_cases
+        .iter()
+        .map(|(_, image)| image.as_slice())
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
     let pg0_used = usize::from(pg0.used_bytes);
     for (idx, (label, mut torn_sram)) in torn_cases.into_iter().enumerate() {
         let rt = drive_slots(&core, &rom, 0, &mut torn_sram)?;
@@ -1189,7 +1205,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         composer::caption_pad(0),
     )?;
     let comp_frame = emu::crop_black(comp_run.frame.as_ref().ok_or("missing Scene Composer frame")?);
-    verify_picture_matches_cart_frame(&pic1_img, &comp_frame)?;
+    let (pic_px, pic_max_diff) = verify_picture_matches_cart_frame(&pic1_img, &comp_frame)?;
 
     // Step 7: A Good Measure volatile boundary test (#82 required negative control).
     // Header must have zero battery SRAM; cold reset under dirty WRAM/ARAM retains zero state.
@@ -1220,7 +1236,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     }
 
     Ok(format!(
-        "save-slots-check PASS (T0 exact, 32 KiB LoROM + 8 KiB SRAM, ROM {}): 4 slot types saved/reloaded (gen 1->4), 16/16 live torn-write cuts recovered Page 0 gen 3, 0xFFFF->0x0000 rollover + legacy model_v0 note passed, saves export/import byte-exact, 40960/40960 PictureRecipe pixels matched live Scene Composer framebuffer, A Good Measure volatile boundary verified",
+        "save-slots-check PASS (save bytes T0 exact, 32 KiB LoROM + 8 KiB SRAM, ROM {}): 4 slot types saved/reloaded (gen 1->4), {torn_distinct} distinct host-synthesised torn SRAM images ({torn_listed} cases listed, duplicates byte-identical) recovered Page 0 gen 3 on the core, 0xFFFF->0x0000 rollover + legacy model_v0 note passed, saves export/import byte-exact, {pic_px}/{pic_px} host-rendered PictureRecipe pixels within +-{PICTURE_CHANNEL_TOLERANCE} per channel of the live Scene Composer framebuffer (largest difference seen {pic_max_diff}), A Good Measure volatile boundary verified",
         &rom_sha[..12]
     ))
 }

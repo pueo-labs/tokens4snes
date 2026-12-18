@@ -24,7 +24,8 @@ const ACTIVE_WEIGHTS_3L: usize = 3 * ACTIVE_WEIGHTS_PER_LAYER + VOCAB * D; // 21
 const ATTN_KEYS: usize = 64;
 const ATTN_LANES: usize = 16;
 
-// Low 8 KiB WRAM mirror layout ($0000..$1FFF) matching src/bench_recurrent.s.
+// Declared low 8 KiB WRAM mirror layout ($0000..$1FFF). These nine constants are authored
+// to follow src/bench_recurrent.s. The check only confirms they sum to 8,192 B.
 const MIRROR_DP: usize = 256;
 const MIRROR_STACK: usize = 256;
 const MIRROR_DMA_SHADOW: usize = 256;
@@ -689,7 +690,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         + MIRROR_T3_TABLES_192;
     assert_eq!(mirror_used + MIRROR_FREE, 8192);
     let mut lines = vec![format!(
-        "Low 8 KiB WRAM mirror map ($0000..$1FFF): DP {MIRROR_DP} B, stack {MIRROR_STACK} B (canary $01B0), DMA shadow {MIRROR_DMA_SHADOW} B, vector {MIRROR_VECTOR} B, scratch {MIRROR_SCRATCH} B, 2-layer state {MIRROR_STATE_2L} B, logits {MIRROR_LOGITS} B, T3 tables {MIRROR_T3_TABLES_192} B ($1000..$1FFF), free headroom {MIRROR_FREE} B ($0C00..$0FFF)"
+        "Declared layout, low 8 KiB WRAM mirror ($0000..$1FFF; nine host constants checked only to sum to 8,192 B, not read back from the ROM): DP {MIRROR_DP} B, stack {MIRROR_STACK} B (canary $01B0), DMA shadow {MIRROR_DMA_SHADOW} B, vector {MIRROR_VECTOR} B, scratch {MIRROR_SCRATCH} B, 2-layer state {MIRROR_STATE_2L} B, logits {MIRROR_LOGITS} B, T3 tables {MIRROR_T3_TABLES_192} B ($1000..$1FFF), free headroom {MIRROR_FREE} B ($0C00..$0FFF)"
     )];
 
     // 1. REC_MODE=1: Clean 2-layer complete recurrent token (154,368 weights), FastROM HiROM ($31).
@@ -735,7 +736,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         c_argmax_per_tok: c_argmax as f64 / VOCAB as f64,
     };
     lines.push(format!(
-        "Clean 2L FastROM token ({ACTIVE_WEIGHTS_2L} weights, Mode-7 safe): {c_total_2l} master clocks ({clk_w_clean:.3} clk/weight, {:.3} s/tok -> {:.2} tok/s), next={} best={} routes={:?}, verdict={}, SHA-256 {}",
+        "Clean 2L FastROM token (seeded random weights, cost only; {ACTIVE_WEIGHTS_2L} weights, Mode-7 safe): {c_total_2l} master clocks ({clk_w_clean:.3} clk/weight, {:.3} s/tok -> {:.2} tok/s), next={} best={} routes={:?}, cost verdict={}, SHA-256 {}",
         c_total_2l as f64 / 21_477_273.0,
         21_477_273.0 / c_total_2l as f64,
         ref_2l.next_token,
@@ -790,7 +791,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         ));
     }
     lines.push(format!(
-        "Live 2L Mode1+NMI+DMA+Audio ({live_dmas} live VBlanks): {c_live_2l} master clocks ({clk_w_live:.3} clk/weight, f_live={f_live:.4}x, {:.3} s/tok -> {:.2} tok/s), verdict={}, B-cancel stopped cleanly at sub-step {}, SHA-256 {}",
+        "Live 2L Mode1+NMI+DMA+Audio (seeded random weights, cost only; {live_dmas} live VBlanks): {c_live_2l} master clocks ({clk_w_live:.3} clk/weight, f_live={f_live:.4}x, {:.3} s/tok -> {:.2} tok/s), cost verdict={}, B-cancel stopped cleanly at sub-step {}, SHA-256 {}",
         c_live_2l as f64 / 21_477_273.0,
         21_477_273.0 / c_live_2l as f64,
         go_nogo_verdict(clk_w_live),
@@ -972,7 +973,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let s7 = read_stamps(&run7.wram, 2)?;
     let c_attn = s7[0].clocks_to(&s7[1], run7.frames + 4)?;
     lines.push(format!(
-        "Static-scale int8 attention head (64 keys x 16 lanes = 1,024 products, Mode-7 safe): {c_attn} master clocks ({:.1} clk/key, {:.1} clk/lane-prod vs stock 2,200..4,600), SHA-256 {}",
+        "Static-scale int8 attention head (64 keys x 16 lanes = 1,024 products, Mode-7 safe): {c_attn} master clocks ({:.1} clk/key, {:.1} clk/lane-prod), SHA-256 {}",
         c_attn as f64 / ATTN_KEYS as f64,
         c_attn as f64 / (ATTN_KEYS * ATTN_LANES) as f64,
         sfc::sha256_hex(&rom7)

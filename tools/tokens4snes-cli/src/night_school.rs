@@ -66,7 +66,8 @@ pub(crate) const KANA_DECK_16: [KanaCard; 16] = [
     KanaCard { kana: "ン", romaji: "N", correct_choice: 3, timing_ticks: 9, slot_hint: "SLOT:N" },
 ];
 
-/// Audit that EVERY hint states ONLY its card's slot (0 ungrounded facts, #163)!
+/// Host deck table lint (#163): every hint string equals `SLOT:` plus the same row's romaji.
+/// It compares two literals in one const table. The hint strings are not packed into the ROM.
 pub(crate) fn audit_card_hints(deck: &[KanaCard]) -> Result<(), String> {
     for (i, c) in deck.iter().enumerate() {
         let expect = format!("SLOT:{}", c.romaji);
@@ -302,7 +303,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         return Err("Night School 4M vs 6M Leitner CRC diverged".into());
     }
     Ok(format!(
-        "school-check 4M:{} 6M:{} OK (16 kana cards, 0 leaked hint facts, MODEL OFF, Leitner 48B SRAM T0 exact CRC ${c4:04x}, torn Page B -> Page A recovered)",
+        "school-check 4M:{} 6M:{} OK (16 kana cards, host deck table lint passed (each hint string equals SLOT:romaji; hint strings are not in the ROM), MODEL OFF, Leitner 48B SRAM T0 exact CRC ${c4:04x}, torn Page B -> Page A recovered)",
         &sfc::sha256_hex(&rom_4m)[..12],
         &sfc::sha256_hex(&rom_6m)[..12]
     ))

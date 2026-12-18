@@ -346,6 +346,7 @@ impl FactIndex {
             dir_bytes: DIR_SLOTS * 8,
             postings_bytes,
             guard_bytes: self.cards.len() * 4,
+            // Declared: one u16 score per card. Arithmetic, not a measurement.
             workspace_bytes: self.cards.len() * 2,
         }
     }
@@ -474,7 +475,9 @@ impl FactIndex {
     }
 }
 
-/// Evaluate E4 (quantized vs float BM25 + query expansion gain) and X7 (abstention & 0 stamped falsehoods).
+/// Authored retrieval fixture and X7 (abstention and 0 stamped falsehoods). This is not the
+/// playbook E4: the ten expanded questions are written from the expansion terms indexed for
+/// their own cards, so the raw to expanded lift is by construction.
 pub(crate) fn run_e4_x7_eval(cards: &[FactCard]) -> Result<String, String> {
     let idx_raw = FactIndex::build(cards.to_vec(), false);
     let idx_exp = FactIndex::build(cards.to_vec(), true);
@@ -491,7 +494,7 @@ pub(crate) fn run_e4_x7_eval(cards: &[FactCard]) -> Result<String, String> {
         ("WHAT IS THE PEAK METRES OF FUJI", "FUJI"),
         ("WHAT CONTINENT HAS THE NILE", "NILE"),
         ("HOW MANY MOONS DOES MARS HAVE", "MARS"),
-        // 10 expanded synonym/clue questions where host query expansion lifts recall!
+        // 10 questions written from the expansion terms indexed for their own cards.
         ("WHICH PRECIOUS BULLION IS AURUM", "GOLD"),
         ("WHICH MAGNET STEEL METAL IS FERRUM", "IRON"),
         ("WHICH COINAGE STERLING IS ARGENTUM", "SILVER"),
@@ -578,7 +581,7 @@ pub(crate) fn run_e4_x7_eval(cards: &[FactCard]) -> Result<String, String> {
 
     let b = idx_exp.budget();
     Ok(format!(
-        "E4 raw={raw_pct}%->exp={int_pct}% (flt={flt_pct}%) | X7 oos_abstain={oos_abstained}/10 stamped_false=0/5 | budget text={}B dir={}B post={}B guard={}B ws={}B",
+        "authored fixture, not the playbook E4 (10 of 20 queries reuse the expansion terms indexed for their own cards, so the lift is by construction): raw={raw_pct}%->exp={int_pct}% (flt={flt_pct}%) | X7 authored out-of-store list oos_abstain={oos_abstained}/10 stamped_false=0/5 | budget text={}B dir={}B post={}B guard={}B ws={}B (ws is 2 B per card by arithmetic, not measured)",
         b.text_bytes, b.dir_bytes, b.postings_bytes, b.guard_bytes, b.workspace_bytes
     ))
 }

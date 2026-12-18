@@ -146,7 +146,7 @@ Waves describe release gates. Run host experiments and playtest existing cartrid
 - **Remaining:** blinded human listening studies (`#42`, `#83`, `#161`, `#169`) and `#198`/`#171` edition default decision.
 
 ### Wave 17: decisions, learning and tools (code/CI complete)
-- Landed PRs `#236` through `#238`: unified decision benchmark (`#78`), multiplication-free 65816 Tsetlin learners (`#151`), Jackdaw (`#159`), Riposte (`#160`), typed turn machine and sealed benchmark (`#139`), Wire Format v2 (`#140`), closed tool catalog (`#141`), execution-first traces (`#138`), calibrated margin and tool choice (`#144`, `#27`), Super Agent Studio (`#14`), shared ROM fact cards (`#146`), Lantern Quiz (`#162`), and Copy Desk (`#170`).
+- Landed PRs `#236` through `#238`: unified decision benchmark (`#78`), multiplication-free 65816 Tsetlin learners (`#151`), Jackdaw (`#159`), Riposte (`#160`), typed turn machine and sealed benchmark (`#139`), Wire Format v2 (`#140`), closed tool catalog (`#141`), execution-first traces (`#138`), a rules-first tool-choice fixture with a hand-written keyword table and a fixed margin threshold, nothing fitted or calibrated from data (`#144`, `#27`), Super Agent Studio (`#14`), shared ROM fact cards (`#146`), Lantern Quiz (`#162`), and Copy Desk (`#170`).
 - **Remaining:** human playtesting (`#159`, `#160`, `#162`, `#170`) and real-cartridge SRAM endurance drills (`#68`).
 
 ### Wave 18: assistant reliability and flagship (code/CI complete)
