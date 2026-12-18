@@ -1104,6 +1104,20 @@ impl IntTransformer {
         let scales = read_exact(tables_dir, "scales.u8", convert::SCALE_BYTES)?;
         let norms = read_exact(tables_dir, "norms.i16", convert::NORM_BYTES)?;
         let luts = read_exact(tables_dir, "luts.bin", convert::LUT_BYTES)?;
+        Self::from_parts(weights, scales, norms, luts)
+    }
+
+    pub(crate) fn synthetic() -> Result<Self, String> {
+        let t = convert::build_tables(&convert::synthetic_model())?;
+        Self::from_parts(t.weights, t.scales, t.norms, t.luts)
+    }
+
+    fn from_parts(
+        weights: Vec<u8>,
+        scales: Vec<u8>,
+        norms: Vec<u8>,
+        luts: Vec<u8>,
+    ) -> Result<Self, String> {
         convert::validate_arithmetic_tables(&scales, &luts)?;
         let shapes = convert::matrix_shapes();
         let mut mats = Vec::with_capacity(shapes.len());

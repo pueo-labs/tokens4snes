@@ -616,7 +616,7 @@ fn read_capped(path: &Path, cap: usize) -> Result<Vec<u8>, String> {
     crate::sfc::read_capped(path, cap)
 }
 
-#[cfg(test)]
+/// Reproducible weights for host parity checks without a downloaded checkpoint.
 pub(crate) fn synthetic_model() -> Vec<u8> {
     let mut raw = Vec::new();
     for v in [

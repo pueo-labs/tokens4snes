@@ -45,7 +45,7 @@ Each issue has one primary row in this queue. The numbers in the first column ar
 | 30 | Maker and routes | `#3`, `#20`, `#69`, `#70`, `#79`, `#165` | Ask a second author to edit and rebuild a clue offline. Round-trip a saved branching book, rank pitches blind and replay screen-only routes at fixed seeds on both cores. |
 | 31 | Release decisions | `#23`, `#49`, `#154`, `#156`, `#171` | Record the comparison scope, slate, publication host, data rights, peripheral and edition decisions. Keep rented compute parked. Review the full asset inventory before any binary release. Require physical evidence and owner sign-off before 1.0. |
 
-### Waves 23 through 26
+### Waves 23 through 27
 
 | Issue | Change in this source release | Follow-up |
 | --- | --- | --- |
@@ -53,6 +53,8 @@ Each issue has one primary row in this queue. The numbers in the first column ar
 | [#258](https://github.com/pueo-labs/tokens4snes/issues/258) | Wave 26 adds [three host showcase views](previews/README.md#host-showcase). The native capture remains canonical. | **Closed** by the pixel and depth tests. This adds no native parallax claim. |
 
 Wave 24 exercises the [assistant fixture](verification.md#turn-machine-wire-format-v2-tool-kernels-and-agent-studio-139-140-141-138-144-27-14). The template split, protected data check, subtraction order and transactional rollback are now tested. Wave 25 covers [benchmark and curve input validation](models/training-playbook.md#before-comparing-trainer-runs). Wave 26 adds [JP, US and EU emulator probes](verification.md#cape-orion-regional-replay). The original issues stay open for the larger comparisons listed above.
+
+Wave 27 replaces canned path results with a five-layer integer replay, a two-generation scene save and 60 window checks. The [verification notes](verification.md#context-policy-512-position-sram-lane-and-super-midnight-desk-18-24-25-26-1-6) separate these fixtures from the held-out model measurements.
 
 ## Wave 22 closure notes
 
@@ -200,7 +202,7 @@ The [MDA framework](https://aaai.org/papers/ws04-04-001-mda-a-formal-approach-to
 | `18A` (`#239`) | [#157](https://github.com/pueo-labs/tokens4snes/issues/157) | Harbor Almanac | **Landed (`almanac-check`):** 4M/6M flagship assistant desk (`examples/harbor_almanac/`) with 3 threads, Quill chips, `#146` cards, closed tools, tray SRAM; **remaining:** 4090 weights + human usability. |
 | `18B` (`#240`) | [#18](https://github.com/pueo-labs/tokens4snes/issues/18) | Long context | **Landed (`context-policy-check`, `terminal512-check`):** 256/512-pos stress, on-cart DRY guard, SRAM prefix restoration with exact integer cache receipts. |
 | `18B` (`#240`) | [#25](https://github.com/pueo-labs/tokens4snes/issues/25) | ROM prefixes | **Landed (`context-policy-check` + DMA replay):** ROM K/V prefix restore verified byte for byte against fresh prefill with cycle/memory accounting. |
-| `18B` (`#240`) | [#26](https://github.com/pueo-labs/tokens4snes/issues/26) | Context policy | **Landed (`context-policy-check`):** sink-plus-window eviction, retained anchors, state cards and token-id saves verified against full history. |
+| `18B` (`#240`) | [#26](https://github.com/pueo-labs/tokens4snes/issues/26) | Context policy | `context-policy-check` exercises eviction, anchors, state cards and token saves on a synthetic route. The two-model overflow study remains open. |
 | `18B` (`#240`) | [#24](https://github.com/pueo-labs/tokens4snes/issues/24) | Host scoring | **Landed (`ci host` + `eval`/`eval-ablation`):** pinned held-out BPB suite, context sweep, sampler bake-off and 300-story diagnostic. |
 | `18B` (`#240`) | [#1](https://github.com/pueo-labs/tokens4snes/issues/1) | Story terminal | **Landed (`terminal512-check`, `terminal-decode-check`):** live 256-pos instrument + 64 KiB SRAM 512-pos HiROM KV proof; **remaining:** physical console check (`#68`). |
 | `18B` (`#240`) | [#6](https://github.com/pueo-labs/tokens4snes/issues/6) | Midnight Desk | **Landed (`midnight-desk-check`):** 256-pos original-character desk (`examples/midnight_desk/`) with contact isolation, explicit forgetting and SRAM cold reload; **remaining:** 4090 dialogue weights. |

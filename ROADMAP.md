@@ -182,6 +182,8 @@ Waves describe release gates. Run host experiments and playtest existing cartrid
 
 ### Waves 27 to 31
 
+Wave 27 starts with an executable [host context replay](docs/verification.md#context-policy-512-position-sram-lane-and-super-midnight-desk-18-24-25-26-1-6). Cold prefill, a live cache and a saved-token reload must produce the same 32 continuations. The fixture uses synthetic weights. The two-model comparison remains open.
+
 | Wave | What to decide | Required evidence |
 | --- | --- | --- |
 | 27 | Which memory and model layouts fit | Matched prefix continuations, interrupted state recovery, budgeted routing and integer training controls |

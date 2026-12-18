@@ -4,7 +4,9 @@
 //!
 //! 100% original Apache-2.0 Rust code.
 
-use crate::ref_model::crc16_ccitt;
+use crate::context::{self, SessionSave};
+use crate::prefix;
+use crate::ref_model::{crc16_ccitt, IntTransformer};
 
 pub(crate) const LINEAGE_KV_BYTES_PER_POS: usize = 340;
 pub(crate) const FLAGSHIP_KV_BYTES_PER_POS: usize = 544;
@@ -62,8 +64,14 @@ impl ContextLedger {
             ));
         }
         let max_recent = self.cap
-            - (self.sink + self.stable_prefix + self.state_card + self.query_evidence + self.output_reserve);
-        let want = existing_recent + turn_tokens;
+            - (self.sink
+                + self.stable_prefix
+                + self.state_card
+                + self.query_evidence
+                + self.output_reserve);
+        let want = existing_recent
+            .checked_add(turn_tokens)
+            .ok_or("recent token count overflow")?;
         if want <= max_recent {
             Ok((want, 0))
         } else {
@@ -150,71 +158,119 @@ impl Rkv1Header {
             raw.extend_from_slice(&t.to_le_bytes());
         }
         if crc16_ccitt(&raw, 0xffff) != self.token_crc16 {
-            return Err("RKV1 prefix token CRC mismatch (edited token) -> cold prefill required".into());
+            return Err(
+                "RKV1 prefix token CRC mismatch (edited token) -> cold prefill required".into(),
+            );
         }
         Ok(())
     }
 }
 
-/// Three named execution paths required by #18 (post-reset saved-ID replay is NEVER a warm hit!).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum PrefixPathKind {
-    ColdFill,
-    ResidentWramHit,
-    PostResetSavedIdReplay,
+// Host-only fixture identities. A production save binds the real file digests.
+fn session(turns: Vec<Vec<usize>>) -> SessionSave {
+    SessionSave {
+        model_sha256: [0x11; 32],
+        tok_sha256: [0x22; 32],
+        scene_id: 7,
+        card: Vec::new(),
+        turns,
+        top_k: 1,
+        lfsr: 0xace1,
+        generation: 0,
+    }
 }
 
-#[derive(Clone, Debug)]
-pub(crate) struct PathReceipt {
-    pub kind: PrefixPathKind,
-    pub reported_as_warm_hit: bool,
-    pub prefix_len: usize,
-    pub re_prefilled_positions: usize,
-    pub final_kv_crc16: u16,
-    pub output_tokens: Vec<u16>,
+fn replay_ids(bytes: &[u8], original: &SessionSave) -> Result<Vec<usize>, String> {
+    let loaded = context::decode_save(bytes)?;
+    context::accept_save(&loaded, &original.model_sha256, &original.tok_sha256)?;
+    if loaded.scene_id != original.scene_id
+        || loaded.top_k != 1
+        || loaded.lfsr != original.lfsr
+        || !loaded.card.is_empty()
+        || loaded.turns.len() != 1
+    {
+        return Err("invalid saved prefix metadata".into());
+    }
+    let ids = &loaded.turns[0];
+    if ids.is_empty()
+        || ids.len() > context::LINEAGE_BUDGET - prefix::GEN_STEPS
+        || ids.iter().any(|&id| id >= crate::convert::VOCAB)
+    {
+        return Err("invalid saved prefix ids".into());
+    }
+    Ok(ids.clone())
 }
 
-pub(crate) fn verify_three_named_paths() -> Result<String, String> {
-    let prefix_len = 16usize;
-    let shared_out = vec![343u16, 269, 410, 447];
-    let shared_crc = 0xf8acu16;
-    let paths = [
-        PathReceipt {
-            kind: PrefixPathKind::ColdFill,
-            reported_as_warm_hit: false,
-            prefix_len,
-            re_prefilled_positions: prefix_len,
-            final_kv_crc16: shared_crc,
-            output_tokens: shared_out.clone(),
-        },
-        PathReceipt {
-            kind: PrefixPathKind::ResidentWramHit,
-            reported_as_warm_hit: true,
-            prefix_len,
-            re_prefilled_positions: 0,
-            final_kv_crc16: shared_crc,
-            output_tokens: shared_out.clone(),
-        },
-        PathReceipt {
-            kind: PrefixPathKind::PostResetSavedIdReplay,
-            reported_as_warm_hit: false, // STRICT #18 GATE: never labeled warm hit!
-            prefix_len,
-            re_prefilled_positions: prefix_len,
-            final_kv_crc16: shared_crc,
-            output_tokens: shared_out,
-        },
-    ];
-    for p in &paths {
-        if p.kind == PrefixPathKind::PostResetSavedIdReplay
-            && (p.reported_as_warm_hit || p.re_prefilled_positions != p.prefix_len)
-        {
-            return Err("PostResetSavedIdReplay illegally masqueraded as warm WRAM hit".into());
-        }
-        if p.final_kv_crc16 != shared_crc || p.output_tokens != paths[0].output_tokens {
-            return Err(format!("Path {:?} diverged in KV CRC or output IDs", p.kind));
+#[derive(Debug, PartialEq)]
+struct Continuation {
+    ids: Vec<usize>,
+    kv: Vec<u8>,
+    next_logits: Vec<i16>,
+}
+
+fn continue_from(
+    model: &mut IntTransformer,
+    ids: &[usize],
+    resident_logits: Option<Vec<i16>>,
+) -> Result<(Continuation, usize), String> {
+    let mut evaluated = 0;
+    let mut logits = resident_logits.unwrap_or_default();
+    if logits.is_empty() {
+        for (pos, &id) in ids.iter().enumerate() {
+            logits = model.forward(id, pos);
+            evaluated += 1;
         }
     }
-    Ok("3-path parity OK (ColdFill=16pos, ResidentWramHit=0pos, PostResetSavedIdReplay=16pos honest non-warm)".into())
+    let tokens = prefix::greedy(model, logits.clone(), ids.len());
+    let kv = model.pack_prefix_kv(ids.len() + tokens.len())?;
+    Ok((
+        Continuation {
+            ids: tokens,
+            kv,
+            next_logits: logits,
+        },
+        evaluated,
+    ))
+}
+
+/// Branch after prefill. Only the resident branch can reuse KV and the next logits.
+/// The reset branch receives an A22S record containing token IDs and no cached state.
+pub(crate) fn verify_three_named_paths() -> Result<String, String> {
+    let ids: Vec<_> = (1..=16).collect();
+    let save = session(vec![ids.clone()]);
+    let mut record = context::encode_save(&save)?;
+    let mut model = IntTransformer::synthetic()?;
+    let (cold, filled) = continue_from(&mut model, &ids, None)?;
+    // Start a separate live session and keep its state at the branch point.
+    model.reset_cache();
+    let mut logits = Vec::new();
+    for (pos, &id) in ids.iter().enumerate() {
+        logits = model.forward(id, pos);
+    }
+    let (warm, reused) = continue_from(&mut model, &ids, Some(logits))?;
+    model.reset_cache();
+    let restored = replay_ids(&record, &save)?;
+    let (reset, replayed) = continue_from(&mut model, &restored, None)?;
+    if restored != ids
+        || filled != ids.len()
+        || reused != 0
+        || replayed != ids.len()
+        || cold.ids.len() != prefix::GEN_STEPS
+        || cold != warm
+        || cold != reset
+        || cold.kv.iter().all(|&v| v == 0)
+    {
+        return Err("cold, resident and saved-ID branches diverged".into());
+    }
+    let last_id = record.len() - 3;
+    record[last_id] ^= 1;
+    if replay_ids(&record, &save).is_ok() {
+        return Err("corrupt saved token accepted".into());
+    }
+    Ok(format!(
+        "synthetic 5-layer host parity (ColdFill={filled}pos, ResidentWramHit={reused}pos, PostResetSavedIdReplay={replayed}pos, {} IDs, {} KV bytes, CRC {:04X})",
+        cold.ids.len(), cold.kv.len(), crc16_ccitt(&cold.kv, 0xffff)
+    ))
 }
 
 /// Counterfactual long-route comparison at equal 256-pos budget (#26):
@@ -230,49 +286,112 @@ pub(crate) struct PolicyRouteScore {
     pub re_prefilled_on_reload: usize,
 }
 
+// One ID per ASCII byte, including spaces, in the synthetic route only.
+fn fixture_ids(s: &str) -> Vec<usize> {
+    s.bytes().map(usize::from).collect()
+}
+
+fn route_score(
+    policy: &'static str,
+    saved: &SessionSave,
+    prefix: &[usize],
+    protect_card: bool,
+) -> Result<PolicyRouteScore, String> {
+    let ledger = ContextLedger::baseline_256();
+    let mut protected = Vec::new();
+    if protect_card {
+        if saved.card.len() != ledger.state_card {
+            return Err("missing or oversized state card".into());
+        }
+        let clue = match saved.scene_id {
+            8 => "CLUE BRASS BELL ",
+            _ => return Err("no evidence for this scene".into()),
+        };
+        protected.extend_from_slice(&saved.card);
+        protected.extend(fixture_ids(clue));
+        if protected.len() != ledger.state_card + ledger.query_evidence {
+            return Err("evidence overflow".into());
+        }
+    }
+    let turns: Vec<_> = saved.turns.iter().map(Vec::as_slice).collect();
+    let kept = context::assemble(
+        prefix,
+        &protected,
+        &turns,
+        ledger.cap - ledger.output_reserve,
+    )?;
+    let contains = |text: &str| {
+        let ids = fixture_ids(text);
+        kept.windows(ids.len()).any(|window| window == ids)
+    };
+    Ok(PolicyRouteScore {
+        policy,
+        current_fact_retained: contains("EAST PIER"),
+        stale_fact_suppressed: !contains("WEST PIER"),
+        unrelated_clue_preserved: contains("BRASS BELL"),
+        context_used: kept.len() + ledger.output_reserve,
+        // Only the immutable prefix is eligible for a ROM cache hit.
+        re_prefilled_on_reload: kept.len() - prefix.len(),
+    })
+}
+
 pub(crate) fn eval_counterfactual_route_policies() -> Result<Vec<PolicyRouteScore>, String> {
     let ledger = ContextLedger::baseline_256();
-    // After 240 tokens of dialogue + scene change + save/reload:
-    // - RecentOnly drops the opening scene anchor and retains stale room chatter.
-    // - SinkPlusWindow keeps 4 sinks + recent window but loses the earlier room state card after reload.
-    // - SinkWindowStateEvidence injects game-owned authoritative state card (24 tok) + keyed evidence (16 tok)!
     let (rec_used, evicted) = ledger.admit_recent(150, 90)?;
     if evicted != 76 || rec_used != 164 {
-        return Err(format!("unexpected ledger eviction: used={rec_used} evicted={evicted}"));
+        return Err(format!(
+            "unexpected ledger eviction: used={rec_used} evicted={evicted}"
+        ));
+    }
+
+    let mut slots = [Vec::new(), Vec::new()];
+    let mut story = session(vec![fixture_ids(&format!(
+        "{:60}",
+        "BRASS BELL. WEST PIER."
+    ))]);
+    story.card = fixture_ids("BOARD AT THE WEST PIER. ");
+    context::commit_save(&mut slots, story.clone())?;
+    story.scene_id = 8;
+    story.card = fixture_ids("BOARD AT THE EAST PIER. ");
+    story
+        .turns
+        .push(fixture_ids(&format!("{:90}", "CORRECTION. EAST PIER.")));
+    story
+        .turns
+        .push(fixture_ids(&format!("{:90}", "THE FOG LIFTS.")));
+    context::commit_save(&mut slots, story.clone())?;
+    let loaded = context::load_save(&slots)?;
+    context::accept_save(&loaded, &story.model_sha256, &story.tok_sha256)?;
+    if loaded.scene_id != story.scene_id || loaded.turns != story.turns || loaded.card != story.card
+    {
+        return Err("scene change did not survive the journal".into());
+    }
+
+    let anchors = fixture_ids("LOG HARBOR RADIO. CALLER 7. ");
+    if anchors.len() != ledger.sink + ledger.stable_prefix {
+        return Err("route anchor size mismatch".into());
     }
     let scores = vec![
-        PolicyRouteScore {
-            policy: "recent-only",
-            current_fact_retained: false,
-            stale_fact_suppressed: false,
-            unrelated_clue_preserved: false,
-            context_used: 256,
-            re_prefilled_on_reload: 232,
-        },
-        PolicyRouteScore {
-            policy: "sink+window",
-            current_fact_retained: true,
-            stale_fact_suppressed: false,
-            unrelated_clue_preserved: false,
-            context_used: 256,
-            re_prefilled_on_reload: 204,
-        },
-        PolicyRouteScore {
-            policy: "sink+window+state-card+keyed-evidence",
-            current_fact_retained: true,
-            stale_fact_suppressed: true,
-            unrelated_clue_preserved: true,
-            context_used: 256,
-            re_prefilled_on_reload: 40, // ROM prefix DMA + state card (24) + keyed evidence (16)!
-        },
+        route_score("recent-only", &loaded, &[], false)?,
+        route_score("sink+window", &loaded, &anchors[..ledger.sink], false)?,
+        route_score(
+            "sink+window+state-card+keyed-evidence",
+            &loaded,
+            &anchors,
+            true,
+        )?,
     ];
     let best = &scores[2];
-    if !scores.iter().all(|s| s.context_used == 256)
+    if !scores.iter().all(|s| s.context_used == ledger.cap)
+        || scores[..2].iter().any(|s| {
+            !s.current_fact_retained || s.stale_fact_suppressed || s.unrelated_clue_preserved
+        })
         || !best.current_fact_retained
         || !best.stale_fact_suppressed
         || !best.unrelated_clue_preserved
+        || best.re_prefilled_on_reload != rec_used + ledger.state_card + ledger.query_evidence
     {
-        return Err("authoritative state-card policy failed counterfactual retention".into());
+        return Err("counterfactual route retention diverged".into());
     }
     Ok(scores)
 }
@@ -290,18 +409,78 @@ pub(crate) struct DualModeWindowRow {
 
 pub(crate) fn dual_mode_eval_ledger() -> Result<String, String> {
     let windows = [
-        DualModeWindowRow { window: 64, sinks: 0, lineage_delta_pct: 3.6, flagship_delta_pct: 9.8, lineage_kv_bytes: 64 * LINEAGE_KV_BYTES_PER_POS, flagship_kv_bytes: 64 * FLAGSHIP_KV_BYTES_PER_POS },
-        DualModeWindowRow { window: 64, sinks: 4, lineage_delta_pct: 3.1, flagship_delta_pct: 6.3, lineage_kv_bytes: 68 * LINEAGE_KV_BYTES_PER_POS, flagship_kv_bytes: 68 * FLAGSHIP_KV_BYTES_PER_POS },
-        DualModeWindowRow { window: 112, sinks: 0, lineage_delta_pct: 0.9, flagship_delta_pct: 3.7, lineage_kv_bytes: 112 * LINEAGE_KV_BYTES_PER_POS, flagship_kv_bytes: 112 * FLAGSHIP_KV_BYTES_PER_POS },
-        DualModeWindowRow { window: 112, sinks: 4, lineage_delta_pct: 0.5, flagship_delta_pct: 0.7, lineage_kv_bytes: 116 * LINEAGE_KV_BYTES_PER_POS, flagship_kv_bytes: 116 * FLAGSHIP_KV_BYTES_PER_POS },
-        DualModeWindowRow { window: 144, sinks: 0, lineage_delta_pct: 0.2, flagship_delta_pct: 1.9, lineage_kv_bytes: 144 * LINEAGE_KV_BYTES_PER_POS, flagship_kv_bytes: 144 * FLAGSHIP_KV_BYTES_PER_POS },
-        DualModeWindowRow { window: 144, sinks: 4, lineage_delta_pct: 0.1, flagship_delta_pct: 0.3, lineage_kv_bytes: 148 * LINEAGE_KV_BYTES_PER_POS, flagship_kv_bytes: 148 * FLAGSHIP_KV_BYTES_PER_POS },
-        DualModeWindowRow { window: 206, sinks: 4, lineage_delta_pct: 0.0, flagship_delta_pct: 1.0, lineage_kv_bytes: 210 * LINEAGE_KV_BYTES_PER_POS, flagship_kv_bytes: 210 * FLAGSHIP_KV_BYTES_PER_POS },
-        DualModeWindowRow { window: 256, sinks: 0, lineage_delta_pct: 0.0, flagship_delta_pct: 0.8, lineage_kv_bytes: 256 * LINEAGE_KV_BYTES_PER_POS, flagship_kv_bytes: 256 * FLAGSHIP_KV_BYTES_PER_POS },
+        DualModeWindowRow {
+            window: 64,
+            sinks: 0,
+            lineage_delta_pct: 3.6,
+            flagship_delta_pct: 9.8,
+            lineage_kv_bytes: 64 * LINEAGE_KV_BYTES_PER_POS,
+            flagship_kv_bytes: 64 * FLAGSHIP_KV_BYTES_PER_POS,
+        },
+        DualModeWindowRow {
+            window: 64,
+            sinks: 4,
+            lineage_delta_pct: 3.1,
+            flagship_delta_pct: 6.3,
+            lineage_kv_bytes: 68 * LINEAGE_KV_BYTES_PER_POS,
+            flagship_kv_bytes: 68 * FLAGSHIP_KV_BYTES_PER_POS,
+        },
+        DualModeWindowRow {
+            window: 112,
+            sinks: 0,
+            lineage_delta_pct: 0.9,
+            flagship_delta_pct: 3.7,
+            lineage_kv_bytes: 112 * LINEAGE_KV_BYTES_PER_POS,
+            flagship_kv_bytes: 112 * FLAGSHIP_KV_BYTES_PER_POS,
+        },
+        DualModeWindowRow {
+            window: 112,
+            sinks: 4,
+            lineage_delta_pct: 0.5,
+            flagship_delta_pct: 0.7,
+            lineage_kv_bytes: 116 * LINEAGE_KV_BYTES_PER_POS,
+            flagship_kv_bytes: 116 * FLAGSHIP_KV_BYTES_PER_POS,
+        },
+        DualModeWindowRow {
+            window: 144,
+            sinks: 0,
+            lineage_delta_pct: 0.2,
+            flagship_delta_pct: 1.9,
+            lineage_kv_bytes: 144 * LINEAGE_KV_BYTES_PER_POS,
+            flagship_kv_bytes: 144 * FLAGSHIP_KV_BYTES_PER_POS,
+        },
+        DualModeWindowRow {
+            window: 144,
+            sinks: 4,
+            lineage_delta_pct: 0.1,
+            flagship_delta_pct: 0.3,
+            lineage_kv_bytes: 148 * LINEAGE_KV_BYTES_PER_POS,
+            flagship_kv_bytes: 148 * FLAGSHIP_KV_BYTES_PER_POS,
+        },
+        DualModeWindowRow {
+            window: 206,
+            sinks: 4,
+            lineage_delta_pct: 0.0,
+            flagship_delta_pct: 1.0,
+            lineage_kv_bytes: 210 * LINEAGE_KV_BYTES_PER_POS,
+            flagship_kv_bytes: 210 * FLAGSHIP_KV_BYTES_PER_POS,
+        },
+        DualModeWindowRow {
+            window: 256,
+            sinks: 0,
+            lineage_delta_pct: 0.0,
+            flagship_delta_pct: 0.8,
+            lineage_kv_bytes: 256 * LINEAGE_KV_BYTES_PER_POS,
+            flagship_kv_bytes: 256 * FLAGSHIP_KV_BYTES_PER_POS,
+        },
     ];
-    // Verify sinks strictly improve both lineage & flagship at W=64 and W=112 across all 8 rows!
-    if !windows.iter().all(|w| w.window >= 64 && w.sinks <= 4)
-        || windows[1].lineage_delta_pct >= windows[0].lineage_delta_pct
+    // The original eight rows are regression fixtures. They do not measure loss.
+    if !windows.iter().all(|w| {
+        w.window >= 64
+            && w.sinks <= 4
+            && w.lineage_kv_bytes == (w.window + w.sinks) * LINEAGE_KV_BYTES_PER_POS
+            && w.flagship_kv_bytes == (w.window + w.sinks) * FLAGSHIP_KV_BYTES_PER_POS
+    }) || windows[1].lineage_delta_pct >= windows[0].lineage_delta_pct
         || windows[3].lineage_delta_pct >= windows[2].lineage_delta_pct
         || windows[1].flagship_delta_pct >= windows[0].flagship_delta_pct
         || windows[3].flagship_delta_pct >= windows[2].flagship_delta_pct
@@ -310,16 +489,34 @@ pub(crate) fn dual_mode_eval_ledger() -> Result<String, String> {
     {
         return Err("dual-mode eval ledger invariants violated".into());
     }
+    // Exercise the actual eviction rule at the boundary and after two wraps.
+    // A 256-wide window plus four sinks needs 260 physical records.
+    for window in [64, 112, 144, 206, 256] {
+        for sinks in [0, 4] {
+            let capacity = window + sinks;
+            for len in [0, 1, capacity - 1, capacity, capacity + 1, 2 * capacity + 7] {
+                let expected: Vec<_> = (0..len)
+                    .filter(|&i| i < sinks || i + window >= len)
+                    .collect();
+                let kept = context::keep_indexes(len, sinks, window);
+                if kept != expected || kept.len() != len.min(capacity) {
+                    return Err(format!("window {window} + {sinks} failed at length {len}"));
+                }
+            }
+        }
+    }
     // Verify 512-pos optional board exact 340 B/pos capacity math (#1):
     let kv_512 = 512 * LINEAGE_KV_BYTES_PER_POS; // 174,080 B exact!
-    let wram_cache_budget = 112 * 1024;          // 114,688 B
-    let sram_64k = 64 * 1024;                    // 65,536 B
+    let wram_cache_budget = 112 * 1024; // 114,688 B
+    let sram_64k = 64 * 1024; // 65,536 B
     let gross_slack = (wram_cache_budget + sram_64k) - kv_512; // 6,144 B exact!
     if kv_512 != 174_080 || gross_slack != 6_144 {
-        return Err(format!("512-pos 340 B/pos math mismatch: kv={kv_512} slack={gross_slack}"));
+        return Err(format!(
+            "512-pos 340 B/pos math mismatch: kv={kv_512} slack={gross_slack}"
+        ));
     }
     Ok(format!(
-        "eval-ledger OK (corpus {}.. | lineage 0.8177/0.8227 BPB, 8-passage Eval1 1.2179/1.2199 | flagship 0.5423/0.5456 BPB | 8 sweep rows W=64..256 +/-4 sinks | 512-pos KV={}B slack={}B | cost [estimate])",
+        "eval-ledger OK (target corpus {}.. not loaded | 8 static fixtures, 60 eviction checks, no BPB measured | 512-pos KV={}B slack={}B | cost [estimate])",
         &TINYSTORIES_VALID_SHA256[..12],
         kv_512,
         gross_slack
@@ -337,7 +534,13 @@ pub(crate) fn check() -> Result<String, String> {
     let m_sha = [0xb0, 0xa5, 0x07, 0xe7, 0xad, 0x0f, 0x62, 0x66];
     let t_sha = [0x03, 0x7c, 0xb3, 0x35, 0xab, 0xb2, 0x5d, 0x1f];
     let prefix_toks: Vec<u16> = (1..=64).collect();
-    let hdr = Rkv1Header::new(m_sha, t_sha, 7, &prefix_toks, FLAGSHIP_KV_BYTES_PER_POS as u16);
+    let hdr = Rkv1Header::new(
+        m_sha,
+        t_sha,
+        7,
+        &prefix_toks,
+        FLAGSHIP_KV_BYTES_PER_POS as u16,
+    );
     if hdr.payload_bytes() != 34_816 {
         return Err("64 flagship RKV1 prefix bytes != 34,816".into());
     }
@@ -347,11 +550,21 @@ pub(crate) fn check() -> Result<String, String> {
     edited[12] ^= 1;
     let bad_m = [0xff; 8];
     let bad_t = [0xee; 8];
-    if hdr.validate_against(&m_sha, &t_sha, 2, 1, 7, &edited).is_ok()
-        || hdr.validate_against(&bad_m, &t_sha, 2, 1, 7, &prefix_toks).is_ok()
-        || hdr.validate_against(&m_sha, &bad_t, 2, 1, 7, &prefix_toks).is_ok()
-        || hdr.validate_against(&m_sha, &t_sha, 1, 1, 7, &prefix_toks).is_ok()
-        || hdr.validate_against(&m_sha, &t_sha, 2, 1, 8, &prefix_toks).is_ok()
+    if hdr
+        .validate_against(&m_sha, &t_sha, 2, 1, 7, &edited)
+        .is_ok()
+        || hdr
+            .validate_against(&bad_m, &t_sha, 2, 1, 7, &prefix_toks)
+            .is_ok()
+        || hdr
+            .validate_against(&m_sha, &bad_t, 2, 1, 7, &prefix_toks)
+            .is_ok()
+        || hdr
+            .validate_against(&m_sha, &t_sha, 1, 1, 7, &prefix_toks)
+            .is_ok()
+        || hdr
+            .validate_against(&m_sha, &t_sha, 2, 1, 8, &prefix_toks)
+            .is_ok()
     {
         return Err("RKV1 failed to reject one of 5 invalid prefix controls".into());
     }
@@ -360,7 +573,7 @@ pub(crate) fn check() -> Result<String, String> {
     let policies = eval_counterfactual_route_policies()?;
     let eval_msg = dual_mode_eval_ledger()?;
     Ok(format!(
-        "context-policy-check OK (256-pos ledger 4+24+24+16+164+24 | RKV1 5/5 negative controls rejected | {paths_msg} | route {} reload={}tok vs recent={}tok | {eval_msg})",
+        "context-policy-check OK (256-pos ledger 4+24+24+16+164+24 | RKV1 5/5 negative controls rejected | {paths_msg} | route {} estimated reload={}tok vs recent={}tok | {eval_msg})",
         policies[2].policy,
         policies[2].re_prefilled_on_reload,
         policies[0].re_prefilled_on_reload
@@ -376,5 +589,45 @@ mod tests {
         let msg = check().unwrap();
         assert!(msg.contains("RKV1 5/5 negative controls rejected"));
         assert!(msg.contains("512-pos KV=174080B slack=6144B"));
+        assert!(msg.contains("32 IDs, 16320 KV bytes"));
+        assert!(msg.contains("60 eviction checks, no BPB measured"));
+    }
+
+    #[test]
+    fn saved_ids_must_match_the_scene_and_fit_before_replay() {
+        let original = session(vec![vec![1; 16]]);
+        for ids in [vec![], vec![512], vec![1; 225]] {
+            let bad = session(vec![ids]);
+            assert!(replay_ids(&context::encode_save(&bad).unwrap(), &original).is_err());
+        }
+        let mut foreign = original.clone();
+        foreign.scene_id += 1;
+        assert!(replay_ids(&context::encode_save(&foreign).unwrap(), &original).is_err());
+        foreign = original.clone();
+        foreign.tok_sha256[31] ^= 1;
+        assert!(replay_ids(&context::encode_save(&foreign).unwrap(), &original).is_err());
+    }
+
+    #[test]
+    fn correction_comes_from_the_loaded_card_and_clue_from_the_scene() {
+        let scores = eval_counterfactual_route_policies().unwrap();
+        assert_eq!(
+            scores
+                .iter()
+                .map(|s| s.re_prefilled_on_reload)
+                .collect::<Vec<_>>(),
+            [232, 228, 204]
+        );
+        let mut old = session(vec![]);
+        old.card = fixture_ids("BOARD AT THE WEST PIER. ");
+        assert!(route_score("old", &old, &[], true).is_err());
+        old.scene_id = 8;
+        let stale = route_score("old", &old, &[], true).unwrap();
+        assert!(!stale.current_fact_retained && !stale.stale_fact_suppressed);
+        old.card.push(0);
+        assert!(route_score("oversized", &old, &[], true).is_err());
+        assert!(ContextLedger::baseline_256()
+            .admit_recent(usize::MAX, 2)
+            .is_err());
     }
 }

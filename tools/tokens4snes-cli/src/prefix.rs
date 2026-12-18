@@ -254,7 +254,7 @@ fn prefill(model: &mut IntTransformer, ids: &[usize]) -> Result<Vec<i16>, String
     Ok(logits)
 }
 
-fn greedy(model: &mut IntTransformer, mut logits: Vec<i16>, start: usize) -> Vec<usize> {
+pub(crate) fn greedy(model: &mut IntTransformer, mut logits: Vec<i16>, start: usize) -> Vec<usize> {
     let mut out = Vec::with_capacity(GEN_STEPS);
     for pos in (start..).take(GEN_STEPS) {
         let (next, _) = model.sample_next(&logits, 1, 16, 0xACE1, &[], false);
