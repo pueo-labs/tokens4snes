@@ -2,6 +2,10 @@
 
 `route-finder` is a host-side Rust toolset that explores, searches, minimizes, and deterministically replays SNES cartridges through the repository's libretro harness (`Snes9x` and `Mesen-S`) strictly from public RGB screen observations and ordinary joypad inputs.
 
+## Find the east pier letter
+
+Run `route-finder --target morning-ferry --core <libretro.so>`. The success test reads the words BETWEEN TWO OLD PLANKS from row 16. The search found Down, Down, Right, A in 39 nodes and 42 edges. On Snes9x and Mesen-S the tool-assisted cold replay reached the same RGB goal after reducing 37 fields to 10. This is emulator screen parity for an input movie. Human play and physical timing are unmeasured.
+
 ## Guardrails
 
 - **No commercial ROMs or derived files:** never commit commercial ROMs, firmware, savestates, or movies derived from commercial games. Repository checks exercise only original cartridges built in this repository.

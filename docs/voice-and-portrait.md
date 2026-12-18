@@ -104,7 +104,13 @@ The English workshop can produce six numbered, three-second stereo WAVs. A contr
 "$cli" voice-pronounce --core "$core" --auditions build/voice-listening
 ```
 
-Give the listener the six numbered clips and `responses.tsv`. Ask them to write the words they hear, with a question mark for an unclear word. Compare responses with `reveal-after-listening.tsv` after the session. Score exact phrase and word position separately, and record listener agreement on the repeated clips. This fixed-order set can be replayed across source revisions. Snes9x and Mesen-S both reproduced the queued units, the expected vowel or nasal in both channels and four distinct waveforms. Human transcriptions and a natural-voice comparison remain open. The example comes from Snes9x. [Hear the MOO PAP cartridge recording](audio/workshop-moo-pap.wav)
+Rotate `--audition-order 1` through `4` across listeners in successive groups of four. The default is the original order 1. Use a fresh directory for each order. Give the listener only the six clips and a copy of `responses.tsv`. Keep the reveal file private until all six responses are recorded. Preserve the header, filenames and row order. Enter a question mark for an unclear word.
+
+```sh
+"$cli" voice-score --kit build/voice-listening --responses listener.tsv
+```
+
+The scorer checks the reveal against the WAV digests and repeat placement, folds ASCII case and splits on whitespace. It reports exact phrase and first and second word hits on the four first hearings. Missing words and question marks count against those denominators. Repeat agreement is separate and excludes responses containing a question mark. Each report describes one ballot. Both emulators produced order 3 kits. The scorer tests use synthetic answers. Human transcription and a natural voice comparison remain open. [Hear the Snes9x recording](audio/workshop-moo-pap.wav)
 
 ## Japanese timing listening cartridge
 

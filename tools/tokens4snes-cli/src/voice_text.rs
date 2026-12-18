@@ -297,8 +297,8 @@ pub(crate) fn pronounce(repo: &Path, args: &[String]) -> Result<String, String> 
     if ram[0x306] != 1 || ram[0x308] != 0 || &ram[0x320..0x324] != b"SOUP" {
         return Err("stop advanced the queue or damaged the input".into());
     }
-    if let Some(path) = flag_path(args, "--auditions") {
-        listening_set(&core, &rom, &path)?;
+    if let Some((path, order)) = crate::voice_ballot::options(args)? {
+        listening_set(&core, &rom, &path, order)?;
     }
     Ok(format!(
         "Voice Workshop {}. {} ARAM bytes. Native typed text, whole words and grapheme rules, unknown gaps, edit and 20-letter cap, five shared sounds, stereo frication, plosive release, closed mouth after stop passed. Isolated P onset {:.1}/{:.1} ms after the sampled pad frame.",
@@ -311,7 +311,7 @@ pub(crate) fn pronounce(repo: &Path, args: &[String]) -> Result<String, String> 
 
 // Numbered audio-only clips for free transcription. Two repeated clips check
 // within-listener consistency. Both word-order arms use exactly the same units.
-fn listening_set(core: &Path, rom: &[u8], out: &Path) -> Result<(), String> {
+fn listening_set(core: &Path, rom: &[u8], out: &Path, order: usize) -> Result<(), String> {
     let phrases: [(&str, &[u8], u8); 4] = [
         ("MOO PAP", &[0, 2, 5, 3, 1, 3], 0),
         ("PAP MOO", &[3, 1, 3, 5, 0, 2], 0),
@@ -345,7 +345,7 @@ fn listening_set(core: &Path, rom: &[u8], out: &Path) -> Result<(), String> {
     crate::maker::publish_receipt(out, |dir| {
         let mut key = String::from("clip\tinput\twav_sha256\n");
         let mut responses = String::from("clip\twords_heard\n");
-        for (index, id) in [2, 0, 3, 1, 2, 1].into_iter().enumerate() {
+        for (index, id) in crate::voice_ballot::permutation(order).into_iter().enumerate() {
             let label = format!("clip-{}.wav", index + 1);
             let path = dir.join(&label);
             sound::publish_wav(&clips[id], &path)?;
@@ -354,7 +354,8 @@ fn listening_set(core: &Path, rom: &[u8], out: &Path) -> Result<(), String> {
             responses.push_str(&format!("{label}\t\n"));
         }
         std::fs::write(dir.join("responses.tsv"), responses).map_err(|e| e.to_string())?;
-        std::fs::write(dir.join("reveal-after-listening.tsv"), key).map_err(|e| e.to_string())
+        std::fs::write(dir.join("reveal-after-listening.tsv"), key).map_err(|e| e.to_string())?;
+        crate::voice_ballot::verify(dir)
     })
 }
 

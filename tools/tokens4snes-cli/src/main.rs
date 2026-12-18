@@ -138,6 +138,7 @@ mod spc700;
 mod speech_fe;
 mod speech_ja;
 mod voice;
+mod voice_ballot;
 mod voice_duration;
 mod t0;
 mod ternarybench;
@@ -253,6 +254,7 @@ fn dispatch() -> Result<(), String> {
         "tool-slots" => finish("tool-slots", json, int_replies::slots::run(&args)),
         "tool-intent" => finish("tool-intent", json, int_replies::intent::run(&repo, &args)),
         "voice-pronounce" => finish("voice-pronounce", json, voice::pronounce(&repo, &args)),
+        "voice-score" => finish("voice-score", json, voice_ballot::run(&args)),
         "voice-compose" => finish("voice-compose",json,voice::compose(&repo, &args)),
         "afterimage-check" => finish("afterimage-check",json,afterimage::run(&repo,&args,true)),
         "night-bus-check" => finish("night-bus-check",json,night_bus::run(&repo,&args,true)),
@@ -1031,7 +1033,8 @@ VERBS:
   mesen-s-check --core <libretro.so> [--json]
             Cold boot the title, reject a swapped title and verify scalar kernel outputs.
   picture-codebook [--shape-palettes] [--out <preview.sfc>] [--core <libretro.so>] [--capture <preview.png>] [--force]   Fit native 4bpp patches and measure held-out reconstruction.
-  voice-pronounce --core <libretro.so> [--capture <new.wav>] [--screenshot <new.png>] [--auditions <new-directory>]
+  voice-pronounce --core <libretro.so> [--capture <new.wav>] [--screenshot <new.png>] [--auditions <new-directory> [--audition-order 1..4]]
+  voice-score --kit <auditions-directory> --responses <completed.tsv>
             Replay the interactive pronunciation workshop.
   voice-compose   --core <libretro.so> [--out <new.sfc>] [--capture <new.wav>] [--screenshot <new.png>]
   voice-duration  --listen (--labels <JSUT BASIC5000 lab directory> | --fixture) [--out <new.sfc>] [--core <libretro.so>]
@@ -1079,6 +1082,8 @@ VERBS:
   save-slots-check --core <libretro.so>
   song-listen-pack --out <new-dir> [--seed 0xace1]
   boards-check | paired-kv-check | recurrent-check | planner-cart-check | shape-dsl-check | composer-critic-check | speech-fe-check | parlor-check | woodshed-check | song-writer-check | telegram-check | jackdaw-check | riposte-check | studio-check | lantern-quiz-check | copy-desk-check | harbor-almanac-check | midnight-desk-check | morning-ferry-check | night-school-check | fair-copy-check | night-line-check | sealed-storybook-check | wait-companion-check | signal-watch-check | bell-below-check | route-finder-check | idea-machine-check | bindery-check --core <libretro.so>
+  morning-ferry-check --core <libretro.so> [--capture <new.png>]
+  route-finder --core <libretro.so> [--target notice|notice-edited|midnight|morning-ferry]
   playtest-check [--out-dir <dir>] [--authored-only] [--extended] [--core <libretro.so>]
   playtest-kit [--out-dir <dir>] [--authored-only] [--extended] [--force]
             Build and check playable cartridges for a hardware playtest (42 LoROM
@@ -1124,13 +1129,13 @@ VERBS:
             Both use greedy int8 on the host. Options include --rounding single|legacy,
             --fraction-bits R,G,A, --residual-guard, --tokens 1..256, --positions 1..256, --limit N,
             --offset N and --tokenizer <tok512>. Use --case-tsv without --json.
-  eval --corpus <path> [--model <path> --model-sha256 <hex>] [--stock-context] [--candidate-float <path> --candidate-sha256 <hex> | --tiny1m <pinned-model.bin> [--raw-stories] | --samplers] [--window full|64|112|144|256] [--sinks 0|4] [--json]
+  eval --corpus <path> [--model <path> --model-sha256 <hex>] [--stock-context] [--candidate-float <path> --candidate-sha256 <hex> | --tiny1m <pinned-model.bin> [--raw-stories] | --samplers] [--window full|60|64|108|112|140|144|202|206|252|256] [--sinks 0|4] [--json]
             Score the 300 frozen validation excerpts with float and integer arithmetic.
   eval-ablation --corpus <path> [--model <path> --model-sha256 <hex>] [--tokenizer <path>] [--stock-context] [--sealed-manifest <tsv>] [--json]
             Step float -> int8 weights -> legacy int8 acts -> single-round int8 acts -> full cartridge rule with matched denominators and 95% intervals.
   mass-study [--prompt <text> | --corpus <validation-file> | --facts] [--model <path>] [--tokenizer <path>] [--json]
             Measure attention mass and compare two host arithmetic controls on pinned inputs.
-  qwen-tokenizer --input <directory> [--text <text>] [--corpus <validation-file> [--weight-only | --packed-kv] | --long-context <validation-file>] [--json]
+  qwen-tokenizer --input <directory> [--text <text>] [--corpus <validation-file> [--weight-only | --packed-kv | --sweep] | --long-context <validation-file>] [--json]
             Check the pinned BPE and a 300-excerpt float evaluation against upstream.
   qwen-forward --input <directory-with-pinned-hf-files> [--json]
             Compare the incremental host forward pass with independent full-prefix logits.

@@ -1,5 +1,7 @@
 # Checking the Qwen2 host forward pass
 
+For the 64 through 256 position comparison, run [the packed sweep](context-study.md) with `--sweep`. The tables include fixed-budget controls and loss after eviction.
+
 Run `qwen-forward --input <directory>` with `config.json`, `tokenizer.json` and `model.safetensors` from the pinned `hf/` directory. The Rust CLI verifies the SHA-256 of each input and checks all 98 tensor descriptors. It evaluates one token at a time, retains K and V independently for each of eight layers, then compares all 1,024 float32 logits after each token. The weights stay outside the repository. [Pinned checkpoint](https://huggingface.co/shibatch/tinyqwen2m/tree/a314a0bb3674b870e525433043fbdd95d869b5e7/hf)
 
 The five-token prefix is BOS followed by "Once upon a time". The Rust tokenizer and upstream tokenizer both produced input IDs `1000, 430, 446, 258, 395`. The host and upstream top IDs after each input were `430, 446, 258, 395, 11`. Across 5,120 logits, the maximum absolute difference was 0.00001308 and RMS difference was 0.00000260 on the measured CPU. The command checks every value against an absolute tolerance of 0.0001 and also requires matching top IDs. The example tests causal history, biased Q/K/V projections, four query heads sharing one KV head, split-half rotary embeddings, gated SiLU, the two RMSNorms in each block and the tied output matrix.

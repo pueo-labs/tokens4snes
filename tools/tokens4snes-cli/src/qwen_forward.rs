@@ -72,6 +72,7 @@ impl LayerCache {
 
 const STOCK_POSITIONS: usize = 192;
 
+#[derive(Clone)]
 struct PackedRow {
     codes: [i8; 32],
     mantissa: u8,
@@ -96,6 +97,7 @@ impl PackedRow {
     }
 }
 
+#[derive(Clone)]
 struct PackedPair {
     key: PackedRow,
     value: PackedRow,
@@ -161,6 +163,23 @@ impl<'a> Session<'a> {
             stock_cache: Some(std::array::from_fn(|_| StockCache::new(capacity, keep_first))),
             ..Self::new(model)
         }
+    }
+    // Until the first eviction a bounded packed session has exactly the same
+    // rows as the unbounded packed control. Branch before appending the next key.
+    fn fork_window(&self, recent: usize, sinks: usize) -> Result<Self, String> {
+        if recent == 0 || recent.checked_add(sinks) != Some(self.pos) {
+            return Err("fork must coincide with the first eviction".into());
+        }
+        let history = self.stock_cache.as_ref().ok_or("missing packed history")?;
+        let mut branch = Self::with_cache_policy(self.model, self.pos, sinks);
+        branch.pos = self.pos;
+        for (dst, src) in branch.stock_cache.as_mut().unwrap().iter_mut().zip(history) {
+            if src.rows.len() != self.pos {
+                return Err("cannot fork an evicted or incomplete prefix".into());
+            }
+            dst.rows.clone_from(&src.rows);
+        }
+        Ok(branch)
     }
     fn step(&mut self, token: usize) -> Result<Vec<f32>, String> {
         if token >= 1024 || self.pos >= 256 {
@@ -375,12 +394,28 @@ impl Comparison {
     }
 }
 
+// Equal total capacity, then equal recent width, for each no-sink control.
+const POLICIES: [(usize, usize); 15] = [
+    (64, 0), (60, 4), (64, 4), (112, 0), (108, 4), (112, 4),
+    (144, 0), (140, 4), (144, 4), (206, 0), (202, 4), (206, 4),
+    (256, 0), (252, 4), (256, 4),
+];
+
+#[derive(Default)]
+struct PolicyScore {
+    comparison: Comparison,
+    evictions: usize,
+    changed: usize,
+    bins: [f64; 4],
+}
+
 pub(super) fn corpus_quality(
     dir: &Path,
     tok: &Tokenizer,
     records: &[&str],
     weight_only: bool,
     packed_kv: bool,
+    sweep: bool,
 ) -> Result<String, String> {
     use std::fmt::Write;
     let model = Model::load(dir)?;
@@ -400,6 +435,9 @@ pub(super) fn corpus_quality(
     let mut packed = Comparison::default();
     let mut evictions = 0usize;
     let mut peak = 0usize;
+    let mut scores = POLICIES.map(|_| PolicyScore::default());
+    let mut control = Comparison::default();
+    let mut targets = [0usize; 4];
     for &text in records {
         let mut session = Session::new(&model);
         let mut approximate = rounded.as_ref().map(Session::new);
@@ -408,11 +446,51 @@ pub(super) fn corpus_quality(
             .filter(|_| packed_kv)
             .map(Session::with_stock_cache);
         let mut prev = 1000;
+        let mut prefix = Vec::new();
+        let mut complete = rounded.as_ref().filter(|_| sweep).map(|m| Session::with_cache_policy(m, 256, 0));
+        let mut branches: [Option<Session<'_>>; POLICIES.len()] = std::array::from_fn(|_| None);
         for id in tok.encode(text)? {
             let target = usize::from(id);
             let float = Distribution::new(&session.step(prev)?);
             bits -= float.logp[target] / std::f64::consts::LN_2;
             correct += usize::from(float.top == target);
+            if let Some(full) = &mut complete {
+                let bucket = full.pos / 64;
+                targets[bucket] += 1;
+                prefix.push(prev);
+                for (i, (width, sinks)) in POLICIES.into_iter().enumerate() {
+                    if full.pos == width + sinks {
+                        branches[i] = Some(full.fork_window(width, sinks)?);
+                    }
+                }
+                let baseline = Distribution::new(&full.step(prev)?);
+                control.score(&float, &baseline, target);
+                for ((score, session), (width, sinks)) in scores.iter_mut().zip(&mut branches).zip(POLICIES) {
+                    if let Some(session) = session {
+                        let logits = session.step(prev)?;
+                        if score.evictions == 0 {
+                            // Independently replay the first overflow from BOS under
+                            // this policy to verify the fork, including RoPE position.
+                            let mut direct = Session::with_cache_policy(session.model, width + sinks, sinks);
+                            let mut expected = Vec::new();
+                            for &input in &prefix {
+                                expected = direct.step(input)?;
+                            }
+                            if logits != expected {
+                                return Err(format!("fork differs from cold execution at {width}+{sinks}"));
+                            }
+                        }
+                        let prediction = Distribution::new(&logits);
+                        score.bins[bucket] -= prediction.logp[target] / std::f64::consts::LN_2;
+                        score.evictions += 1;
+                        score.changed += usize::from(prediction.top != baseline.top);
+                        score.comparison.score(&float, &prediction, target);
+                    } else {
+                        score.bins[bucket] -= baseline.logp[target] / std::f64::consts::LN_2;
+                        score.comparison.score(&float, &baseline, target);
+                    }
+                }
+            }
             if let Some(q) = &mut approximate {
                 comparison.score(&float, &Distribution::new(&q.step(prev)?), target);
             }
@@ -483,12 +561,51 @@ pub(super) fn corpus_quality(
             packed.bits / bytes as f64, (packed.bits - comparison.bits) / bytes as f64, packed.correct,
             packed.top1, packed.top5, mean_kl, peak * 8 * std::mem::size_of::<PackedPair>()).unwrap();
     }
+    if sweep {
+        writeln!(report, "\nPacked control, full history {:.8} bits/byte. Windows use absolute positions and floating activations. Capacity includes sinks.", control.bits / bytes as f64).unwrap();
+        writeln!(report, "64-position bin counts {targets:?}").unwrap();
+        writeln!(report, "recent sinks capacity_bytes evicted_targets changed_vs_packed_full BPB top1_vs_float top5_vs_float mean_KL bits_per_token_by_bin").unwrap();
+        for ((width, sinks), row) in POLICIES.into_iter().zip(scores) {
+            let result = row.comparison;
+            if !result.bits.is_finite() || !result.kl.is_finite()
+                || (row.bins.iter().sum::<f64>() - result.bits).abs() > 1e-6
+                || (row.evictions == 0 && result.bits != control.bits)
+            {
+                return Err(format!("invalid packed window result at {width}+{sinks}"));
+            }
+            let bins = row.bins.iter().zip(targets).map(|(bits, n)| {
+                if n == 0 { "NA".to_owned() } else { format!("{:.6}", bits / n as f64) }
+            }).collect::<Vec<_>>().join(" ");
+            writeln!(report, "{width} {sinks} {} {} {} {:.8} {} {} {:.8} {bins}",
+                (width + sinks) * 8 * std::mem::size_of::<PackedPair>(),
+                row.evictions, row.changed, result.bits / bytes as f64, result.top1,
+                result.top5, result.kl / count as f64).unwrap();
+        }
+    }
     Ok(report)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_window_preserves_anchors_and_evicts_in_original_order() {
+        for (width, sinks) in POLICIES {
+            let mut cache = StockCache::new(width + sinks, sinks);
+            for t in 0..=2 * (width + sinks) {
+                let row = [(t + 1) as f32; 32];
+                cache.append(&row, &row).unwrap();
+            }
+            let expected = crate::context::keep_indexes(2 * (width + sinks) + 1, sinks, width);
+            assert_eq!(cache.rows.len(), expected.len());
+            for (pair, pos) in cache.rows.iter().zip(expected) {
+                let expected = PackedRow::encode(&[(pos + 1) as f32; 32]).unwrap();
+                assert_eq!(pair.key.values(), expected.values());
+                assert_eq!(pair.value.values(), expected.values());
+            }
+        }
+    }
 
     #[test]
     fn stock_cache_evicts_whole_pairs_and_keeps_independent_scales() {

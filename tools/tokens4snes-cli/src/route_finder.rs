@@ -576,6 +576,33 @@ fn notice_manifest(name: &'static str) -> ProgressManifest {
     }
 }
 
+fn ferry_manifest() -> ProgressManifest {
+    ProgressManifest {
+        name: "morning-ferry-east-pier",
+        state_rows: (11, 21),
+        actions: vec![
+            PadAction { name: "Down", mask: BTN_DOWN },
+            PadAction { name: "Right", mask: BTN_RIGHT },
+            PadAction { name: "A", mask: BTN_A },
+        ],
+        boot_settle: 8,
+        pulse_frames: 3,
+        settle_frames: 5,
+        max_depth: 5,
+        max_nodes: 80,
+        goal: |img| crate::morning_ferry::check_ink(img, 16, "BETWEEN TWO OLD PLANKS").is_ok(),
+        describe: |img| {
+            if crate::morning_ferry::check_ink(img, 16, "BETWEEN TWO OLD PLANKS").is_ok() {
+                "BOTANIST PIER LETTER".to_owned()
+            } else if crate::morning_ferry::check_ink(img, 13, "CAN WE USE THE EAST PIER").is_ok() {
+                "PIER QUESTION".to_owned()
+            } else {
+                "MAIL".to_owned()
+            }
+        },
+    }
+}
+
 fn midnight_manifest() -> ProgressManifest {
     ProgressManifest {
         name: "midnight-signal-en",
@@ -655,6 +682,7 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
     let target = crate::flag_value(args, "--target").unwrap_or_else(|| "notice".to_owned());
     let (rom, manifest) = match target.as_str() {
         "notice" => (notice::image(&repo, false)?, notice_manifest("notice-board")),
+        "morning-ferry" => (crate::morning_ferry::build_rom(&repo, false)?, ferry_manifest()),
         "notice-edited" => (
             build_relocated_notice(&repo)?,
             notice_manifest("notice-board-heldout"),
@@ -665,7 +693,7 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
         ),
         other => {
             return Err(format!(
-                "unknown --target {other:?}, expected notice, notice-edited, or midnight"
+                "unknown --target {other:?}, expected notice, notice-edited, midnight or morning-ferry"
             ));
         }
     };
@@ -725,9 +753,14 @@ pub(crate) fn check(repo: &Path, core: &Path) -> Result<String, String> {
     if r_mid.actions.is_empty() || r_mid.nodes_explored < 3 {
         return Err(format!("Midnight Signal route too trivial: {r_mid:?}"));
     }
+    let ferry = crate::morning_ferry::build_rom(repo, false)?;
+    let mail = run_manifest(&snap.path, &ferry, &ferry_manifest())?;
+    if mail.actions.len() != 4 || !mail.cold_verified {
+        return Err(format!("unexpected Morning Ferry search result: {mail:?}"));
+    }
 
     Ok(format!(
-        "route-finder-check [TOOL-ASSISTED] OK (screen-only RGB555, zero WRAM oracle: notice {} {}->{}f [{} acts, {} nodes], heldout-edit {} {}->{}f [{} acts, distinct path], midnight-en {} {}->{}f [{} acts, {} nodes])",
+        "route-finder-check [TOOL-ASSISTED] OK (screen-only RGB555, zero WRAM oracle: notice {} {}->{}f [{} acts, {} nodes], heldout-edit {} {}->{}f [{} acts, distinct path], midnight-en {} {}->{}f [{} acts, {} nodes], morning-ferry {} {}->{}f [4 acts, {} nodes])",
         r_base.rom_hash,
         r_base.raw_frames,
         r_base.tas_frames,
@@ -742,6 +775,10 @@ pub(crate) fn check(repo: &Path, core: &Path) -> Result<String, String> {
         r_mid.tas_frames,
         r_mid.actions.len(),
         r_mid.nodes_explored,
+        mail.rom_hash,
+        mail.raw_frames,
+        mail.tas_frames,
+        mail.nodes_explored,
     ))
 }
 
