@@ -15,7 +15,7 @@ The cartridge models run on the console's own 5A22 CPU in original 65816 assembl
 
 [Browse the other previews](docs/previews/README.md) · [Cartridge catalog](docs/games.md) · [Native captures and ROM hashes](docs/verification.md#playable-scene-captures)
 
-Open any preview for a 3x enlargement of a 256 by 224 emulator frame. The Rust `previews` check compares every enlarged pixel with the native capture.
+Open any preview for a 3x enlargement of a 256 by 224 emulator frame. The Rust `previews` check compares every enlarged pixel with the native capture. For a [host showcase](docs/previews/README.md#host-showcase) with three views of Rune's desk, run `tokens4snes-cli showcase`.
 
 ## What is here
 
@@ -92,7 +92,7 @@ Public CI builds pinned Snes9x and Mesen-S cores and replays controller input, k
 
 ## Roadmap
 
-Waves 1 to 11 built and proved the stock platform. Waves 12 through 21 have landed code, integer references, dual-core Snes9x/Mesen-S CI receipts, extended preflight, rights auditing (`rights-check`), publication dry runs (`publish-dryrun`), and bug-hunt/security hardening across the 4 MiB HiROM and 6 MiB ExHiROM catalog. Wave 22 keeps two previews on this page and schedules Windows and macOS host-tool jobs outside pull-request CI. Local RTX 4090 multi-100M training runs, human playtests/blind listening, physical SNES hardware qualification (`#68`), and owner policy decisions (`#171`) remain explicitly gated. [Issue-by-issue plan](docs/delivery-plan.md) · [Unattended playtests](docs/watch-check.md) · [Roadmap](ROADMAP.md) · [Open issues](https://github.com/pueo-labs/tokens4snes/issues)
+The [delivery queue](docs/delivery-plan.md#next-evidence-by-wave) groups open work through Wave 31. Waves 23 to 26 add a [dependency audit](docs/verification.md#dependency-checks), correct the assistant and trainer checks, and run [Cape Orion in both languages across three region profiles](docs/verification.md#cape-orion-regional-replay). Both emulators agree on the saved log. Physical hardware, live regional audio, large training runs and human studies remain open. [Roadmap](ROADMAP.md) · [Open issues](https://github.com/pueo-labs/tokens4snes/issues)
 
 Harbor Almanac is the planned flagship assistant, targeting 4 MiB HiROM and 6 MiB ExHiROM. The model shape depends on native kernel measurements and routing experiments. [Model program](docs/models/model-program.md) · [Decision D25](docs/decisions.md#d25-a-general-assistant-cartridge-is-the-flagship-text-product) · [Model work index](https://github.com/pueo-labs/tokens4snes/issues/86)
 

@@ -1,8 +1,8 @@
 # Delivery plan for the open issues
 
-Refreshed on 2026-12-17 after the host jobs passed. The 2026-12-16 review covered issues `#1` through `#222`. **31 issues are closed:** the 21 closed across Waves 12 and 13 (`#5`, `#19`, `#44`, `#45`, `#87`, `#88`, `#94`, `#96`, `#98`, `#100`, `#101`, `#102`, `#103`, `#104`, `#105`, `#111`, `#112`, `#124`, `#127`, `#180`, `#207`) plus `#15`, `#16`, `#17`, `#97`, `#99`, `#141`, `#151`, `#153`, `#252`, and `#254`. **93 issues remain open.** `#252` phase 1 is `v0.11.1`. Phase 2 passed on `windows-latest` and `macos-latest` in run `50105628966`.
+The 2026-12-17 review found 94 open issues through #258. The release completes #258 and adds a dependency follow-up, #259. That leaves **94 open issues**. The dashboard counts closures in this plan. Earlier closures are outside its totals.
 
-Each open issue has exactly one primary row below, mapped to a wave, its landed PR receipts, and the exact remaining gate (`Code + dual-core CI`, `Local 4090 GPU`, `Human playtest / blind listening`, `Physical SNES hardware`, or `Owner decision`). The linked issue keeps its full acceptance criteria. Read [the roadmap](../ROADMAP.md#waves) for release gates and [the model program](models/model-program.md) for the two board profiles.
+Start with the [next evidence by wave](#next-evidence-by-wave). For the original requirements follow each issue link in the delivery history. See the [roadmap](../ROADMAP.md#waves) and the [two board profiles](models/model-program.md).
 
 ## Wave dashboard
 
@@ -19,9 +19,42 @@ Each open issue has exactly one primary row below, mapped to a wave, its landed 
 | Wave 20 | Preflight, auditor, rights, publication, hardware | 3 | 4 | Code/CI complete (`#246`, `#247`); `#16`, `#17`, and `#153` closed | Physical NTSC-J / NTSC-U / PAL runs (`#68`), owner decisions (`#171`), parked compute (`#154`), release sign-off (`#49`) |
 | Wave 21 | Full-tree 65816/SPC700 bug hunt, Rust security/clippy, docs & extended playtest kit | - | - | Complete (`#248`, `#249`, `#250`) | Source tag `v0.11.0` at `c5d767c`; `#252` phase 1 is `v0.11.1`; `v1.0.0` waits on `#68` + `#171` |
 | Wave 22 | README gallery, host library suffixes, scheduled Windows and macOS host jobs | 2 | 0 | `#254` and `#252` closed. Both host jobs passed in run `50105628966` | Training, playtest, hardware, and owner gates |
-| **Total** | **Waves 12 through 22** | **31** | **93** | **Cartridge waves 12 through 21 are code/CI complete. Wave 22 host jobs passed outside pull-request CI** | **Training, playtest, hardware, and owner gates** |
+| Waves 23 to 26 | Dependency coverage, assistant checks, trainer and regional replay, host showcase | 1 | 1 | #258 complete. Existing issue work remains counted in its original wave. | LLVM recheck (#259) |
+| **Total** | **Waves 12 through 26** | **32** | **94** | **See the queue below** | **Training, evaluation, compatibility and decisions** |
 
-## Issue opened after the closure pass
+## Next evidence by wave
+
+Each issue has one primary row in this queue. The numbers in the first column are follow-up waves. The original delivery rows below identify what actually shipped. A working fixture does not close a request for a trained checkpoint, a blind trial or a hardware run.
+
+| Wave | Work | Issues | Exit evidence |
+| --- | --- | --- | --- |
+| 23 | Build health | `#259` | Refresh both lockfiles, run RustSec and compile all four GPU engines. Recheck the LLVM conflict by 2027-01-07. |
+| 24 | Tool traces | `#138`, `#139`, `#140`, `#144`, `#27` | Freeze the wire vocabulary and a held-out digest. Compare text and compact traces at matched work. Publish errors by tool, wrong writes, abstentions and paired results for the direct, rules and hybrid controls. |
+| 24 | Cards and shortcuts | `#14`, `#146`, `#147`, `#148` | Replay missing, contradictory and stale card queries, verify cached tokens on both cores, then compare four keyboard designs and time to the first useful response with players. |
+| 25 | Training inputs | `#39`, `#71`, `#86`, `#121`, `#125`, `#126`, `#128`, `#129` | Keep one artifact and failure case per family. Reproduce the integer score from raw inputs. Compare loader hashes, memory, optimizer traces, cooldown backtests and successive halving with full runs. Repeat on a second GPU vendor. |
+| 25 | Corpus and tokenizer | `#134`, `#135`, `#136`, `#137` | Freeze eligible text and splits. Obtain blinded owner labels before promoting a judge. Compare weighted data, the two-seed teacher and EN/JA tokenizers, including wire slots and cartridge touch points. |
+| 26 | Display and regions | `#68`, `#82` | Repeat the authored diagnostic on both cores, then exercise live speech, busy input, DMA and overscan at both timings. Audit locale and save compatibility separately. Record flash-cart cuts and console setups for each region. |
+| 27 | Context and memory | `#1`, `#6`, `#18`, `#24`, `#25`, `#26`, `#145` | Replay cold, ROM prefix and resumed states through overflow. Compare 32 continuation IDs for each prefix, long-position errors, SRAM interruptions, sampler results and bits per byte by context length. |
+| 27 | Candidate costs | `#122`, `#123`, `#130`, `#131`, `#132`, `#133` | Run one eligible local job at a time. Check float warm starts, integer mismatch counts, exact resume, recall heads, expert balance and lookup costs. Compare four and five weights per byte at equal ROM size before the owner chooses a layout. |
+| 28 | Assistant candidates | `#76`, `#90`, `#142`, `#143`, `#149`, `#150`, `#157`, `#158`, `#205` | Train the selected chat, routed and dense candidates. Measure Fast, Quality and Overnight on the same tasks. Verify turns, cache and restart on both boards, then run the seven-night battery and player study. |
+| 29 | Pictures | `#7`, `#72`, `#73`, `#74`, `#75`, `#168` | Compare planner, shape writer, critic and authored fallback on held-out captions. Run blinded recognition and preference trials, including unknown subjects. Share lessons with the sibling project only after evaluation and approval. |
+| 29 | Speech | `#8`, `#77`, `#80`, `#166` | Check letter-to-sound, stress, kana timing, dialing, cancellation and audio during inference. Use cleared recordings and blinded transcription before claiming intelligibility. |
+| 29 | Composition | `#13`, `#40`, `#41`, `#42`, `#43`, `#52`, `#83`, `#152`, `#161`, `#169`, `#198`, `#200` | Match note events under load for ten minutes and interrupt every favorite write. Compare club and backyard recordings blind, include hidden duplicates, test lyric selection and retain volatile defaults pending the edition decision. |
+| 30 | Interactive decisions | `#55`, `#78`, `#159`, `#160`, `#162`, `#170` | Replay the same seeds against fixed policies. Verify lesson SRAM, reversal, opponent legality, two-pad scoring and false card challenges. Observe whether fresh players can explain the result and choose a rematch. |
+| 30 | Return visits | `#2`, `#4`, `#9`, `#10`, `#11`, `#163`, `#164`, `#167`, `#222` | Replay all endings and second visits with controls. Test room isolation, village ledger cuts, live radio and cracked seals. Measure recall, drafting effort, mystery completion and listening with fresh participants. |
+| 30 | Maker and routes | `#3`, `#20`, `#69`, `#70`, `#79`, `#165` | Ask a second author to edit and rebuild a clue offline. Round-trip a saved branching book, rank pitches blind and replay screen-only routes at fixed seeds on both cores. |
+| 31 | Release decisions | `#23`, `#49`, `#154`, `#156`, `#171` | Record the comparison scope, slate, publication host, data rights, peripheral and edition decisions. Keep rented compute parked. Review the full asset inventory before any binary release. Require physical evidence and owner sign-off before 1.0. |
+
+### Waves 23 through 26
+
+| Issue | Change in this source release | Follow-up |
+| --- | --- | --- |
+| [#259](https://github.com/pueo-labs/tokens4snes/issues/259) | Wave 23 adds weekly trainer updates and [audits both lockfiles](verification.md#dependency-checks). | Recheck [CubeCL #2522](https://github.com/tracel-ai/cubecl/issues/2522) by 2027-01-07. |
+| [#258](https://github.com/pueo-labs/tokens4snes/issues/258) | Wave 26 adds [three host showcase views](previews/README.md#host-showcase). The native capture remains canonical. | **Closed** by the pixel and depth tests. This adds no native parallax claim. |
+
+Wave 24 exercises the [assistant fixture](verification.md#turn-machine-wire-format-v2-tool-kernels-and-agent-studio-139-140-141-138-144-27-14). The template split, protected data check, subtraction order and transactional rollback are now tested. Wave 25 covers [benchmark and curve input validation](models/training-playbook.md#before-comparing-trainer-runs). Wave 26 adds [JP, US and EU emulator probes](verification.md#cape-orion-regional-replay). The original issues stay open for the larger comparisons listed above.
+
+## Wave 22 closure notes
 
 | Issue | Area | State |
 | --- | --- | --- |
@@ -30,7 +63,7 @@ Each open issue has exactly one primary row below, mapped to a wave, its landed 
 
 ## Execution order and rules
 
-1. **Keep `main` green and stack cleanly.** Build Waves 16 through 20 in focused, CI-sized PR slices (`16A` through `20B`). Merge only after `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`, `ci host`, `hygiene`, `audit`, `ci receipts --check-git-freshness`, and both independent libretro core jobs (Snes9x 1.63 and Mesen-S) pass.
+1. **Keep `main` green and stack cleanly.** Group changes by the evidence they need. Merge only after `cargo clippy --all-targets -- -D warnings`, `cargo test --locked`, `ci host`, `hygiene`, `audit`, `ci receipts --check-git-freshness`, and both independent libretro core jobs (Snes9x 1.63 and Mesen-S) pass.
 2. **Honest status and no fake closure.** Land native 65816/SPC700 code, Rust integer references, deterministic replays, and planted negative controls with `Refs #N` whenever human listening/playtest, local GPU training, physical SNES hardware, or an owner decision remains open. Use `Closes #N` only when every acceptance criterion in the issue is satisfied.
 3. **Hard pause gates.** Do not execute paid or cloud compute (`#154`), flip shipping defaults or license/peripheral policy (`#171`), open external cross-repository issues (`#72`), or claim physical console results (`#68`) without explicit owner sign-off and recorded evidence.
 4. **Preserve shipped controls.** Keep the default 256 KiB A Good Measure ROM volatile (`$FFD6=$00, $FFD8=$00`), keep `stories260K` intact as the stock diagnostic control, keep JSUT/JVS/JSSS/ReazonSpeech excluded from shipped timing tables, and never weaken or delete a check to get green.
@@ -144,12 +177,12 @@ The [MDA framework](https://aaai.org/papers/ws04-04-001-mda-a-formal-approach-to
 | `17A` (`#236`) | [#151](https://github.com/pueo-labs/tokens4snes/issues/151) | On-console learners | **Closed** 2026-12-16. **Landed (`learners-check`):** multiplication-free 65816 Tsetlin learner + bit-exact Rust twin verifying online updates, forgetting, overflow, SRAM bounds and training parity. |
 | `17A` (`#236`, `#248`) | [#159](https://github.com/pueo-labs/tokens4snes/issues/159) | Jackdaw | **Landed (`jackdaw-check`):** 4M/6M praise-taught bird (`examples/jackdaw/`) with readable `L` thought viewer, preference reversal, and clean-slate `Start` reset; **remaining:** human playtest + real-cart SRAM drill. |
 | `17A` (`#236`, `#248`) | [#160](https://github.com/pueo-labs/tokens4snes/issues/160) | Riposte | **Landed (`riposte-check`):** 4M/6M fencing salle (`examples/riposte/`) with visible tells, fixed vs adaptive 8-state rival, `Start` rematch; **remaining:** human playtest. |
-| `17B` (`#237`) | [#139](https://github.com/pueo-labs/tokens4snes/issues/139) | Turn machine | **Landed (`studio-check` + unit tests):** typed Rust turn machine (`initial state -> action -> final state`), frozen benchmark, direct + rules controls. |
-| `17B` (`#237`) | [#140](https://github.com/pueo-labs/tokens4snes/issues/140) | Wire codec v2 | **Landed (`studio-check` + unit tests):** speaker/tool/slot/mode codec round-tripping calculator/note frames and failing closed on malformed frames. |
+| `17B` (`#237`) | [#139](https://github.com/pueo-labs/tokens4snes/issues/139) | Turn machine | **Host checks.** Note, timer and dice state rolls back on bad replies. The 20-case fixture is separate from the requested sealed comparison. |
+| `17B` (`#237`) | [#140](https://github.com/pueo-labs/tokens4snes/issues/140) | Wire codec v2 | **Host checks.** Escaped braces, numeric widths, argument signatures and malformed frame rejection. Full-corpus X3 remains open. |
 | `17B` (`#237`) | [#141](https://github.com/pueo-labs/tokens4snes/issues/141) | Tool catalog | **Closed** 2026-12-16. **Landed (`studio-check`):** closed tool catalog (`Pure`, `Session`, `ConfirmPersist`), Rust refs, 65816 kernels, cancel/duplicate/refusal proofs. |
-| `17B` (`#237`) | [#138](https://github.com/pueo-labs/tokens4snes/issues/138) | Tool data | **Landed (`ci host` + unit tests):** execution-first verified trace generator with template-disjoint splits and negative families. |
-| `17B` (`#237`) | [#144](https://github.com/pueo-labs/tokens4snes/issues/144) | Policy margin | **Landed (`studio-check`):** calibrated first-token margin with abstention vs strict rules scoring action, args and state separately. |
-| `17B` (`#237`) | [#27](https://github.com/pueo-labs/tokens4snes/issues/27) | Tool selection | **Landed (`studio-check` + `action-desk-check`):** first-token vs phrase tie-break vs abstaining selector with coverage and wrong-call reporting. |
+| `17B` (`#237`) | [#138](https://github.com/pueo-labs/tokens4snes/issues/138) | Tool data | **Host checks.** The 50 cases check real template separation and protected strings. Larger exports and rejection breakdowns remain open. |
+| `17B` (`#237`) | [#144](https://github.com/pueo-labs/tokens4snes/issues/144) | Policy margin | **Development fixture.** A fixed margin separates intent classes. Full X4 performance and per-tool calibration remain open. |
+| `17B` (`#237`) | [#27](https://github.com/pueo-labs/tokens4snes/issues/27) | Tool selection | **Partial.** Keep the synthetic margin exercise separate from the [checkpoint evidence](verification.md). Measure task success and wrong shortcuts by mode. |
 | `17B` (`#237`, `#248`) | [#14](https://github.com/pueo-labs/tokens4snes/issues/14) | Agent Studio | **Landed (`studio-check`):** 4-tab 32 KiB pad studio (`examples/agent_studio/`) linking `#141` tool kernels and Wave 1 benchmark summary; **remaining:** live neural read-aloud. |
 | `17C` (`#238`) | [#146](https://github.com/pueo-labs/tokens4snes/issues/146) | Fact cards | **Landed (`fact-cards-check`):** rights-tracked offline ROM fact-card builder, impact-ordered index, exact guard and abstention metrics. |
 | `17C` (`#238`, `#248`) | [#162](https://github.com/pueo-labs/tokens4snes/issues/162) | Lantern Quiz | **Landed (`quiz-check`):** 4M/6M zero-stall 16-question quiz (`examples/lantern_quiz/`) refereed by `#146` cards with `L` Fact-Card Challenge and rematch; **remaining:** human playtest. |
@@ -215,7 +248,7 @@ The [MDA framework](https://aaai.org/papers/ws04-04-001-mda-a-formal-approach-to
 | `20A` (`#246`) | [#17](https://github.com/pueo-labs/tokens4snes/issues/17) | Native auditor | **Closed** 2026-12-16. **Landed (`cpu-audit-check`):** 3-way 65816 cross-check (`0/32` disagreements across analytical, Rust `Cpu`, Snes9x 1.63, Mesen-S) + planted 1-bit divergence + auto-joypad phase bench. |
 | `20B` (`#247`, `#249`) | [#49](https://github.com/pueo-labs/tokens4snes/issues/49) | Rights gate | **Landed (`rights-check` in `ci host`):** digest-verified inventory across all tracked assets, 69 PNGs, 20 WAVs, 43 sealed-manifest entries, homebrew notice, 6/6 planted controls; **remaining:** owner sign-off before any binary/weight publication. |
 | `20B` (`#247`, `#249`) | [#153](https://github.com/pueo-labs/tokens4snes/issues/153) | Publication | **Closed** 2026-12-16. **Landed (`model-card`, `publish-dryrun` in `ci host`):** model cards with Wilson 95% CIs, local `t4s-pkg-v1` candidate repo stager/validator (`bell-below-v1`, `idea-critic-v1`, `harbor-3.5m-pre1` blocked), 5/5 planted controls, 0 uploads. Hugging Face upload stays on `#171`. |
-| `Gate` | [#68](https://github.com/pueo-labs/tokens4snes/issues/68) | Hardware & regions | **Physical SNES hardware gate (pause for console run):** run bilingual routes under NTSC-J, NTSC-U and PAL 50 Hz; record board, console, controller, video, token IDs and CRC for every profile. |
+| `Gate` | [#68](https://github.com/pueo-labs/tokens4snes/issues/68) | Hardware & regions | **Partial.** [Authored replay](verification.md#cape-orion-regional-replay) covers both locales and three profiles in both emulators. Live timing, locales beyond EN/JA and physical equipment records remain open. |
 | `Gate` | [#171](https://github.com/pueo-labs/tokens4snes/issues/171) | Owner decisions | **Owner decision gate (pause before flipping defaults):** record explicit choices on publishing host, share-alike eligibility, 4-vs-5 ternary packing, peripherals, Quick Draw, and edition defaults. |
 | `Gate` | [#154](https://github.com/pueo-labs/tokens4snes/issues/154) | Rented compute | **Parked owner-spend gate:** keep local 4090 path reproducible; zero rental, external job or spend without explicit approval. |
 
