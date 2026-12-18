@@ -366,6 +366,35 @@ fn check_almanac_board(core: &Path, rom: &[u8], expect_board: u8) -> Result<u16,
         ));
     }
 
+    // 3b. One slip further: ATLANTIS CAPITAL is a scripted slip with no card. The cartridge
+    // must leave last_src = REFUSE_OOS (6), last_card_id = $FF and last_checked = 0.
+    let mut sram_a = vec![0xffu8; SRAM_32K];
+    let mut aseq = gseq.to_vec();
+    aseq.extend([BTN_DOWN, BTN_START]);
+    let ra = emu::drive_battery(
+        core,
+        rom,
+        48,
+        |f| {
+            if f >= 6 && (f - 6).is_multiple_of(3) {
+                let i = ((f - 6) / 3) as usize;
+                if i < aseq.len() {
+                    return aseq[i];
+                }
+            }
+            0
+        },
+        &mut sram_a,
+    )?;
+    let wa = ra.wram_prefix(0x0500)?;
+    let t0a = read_th(wa, 0);
+    if t0a[0x01] != 9 || t0a[0x05] != 6 || t0a[0x0c] != 0xff || t0a[0x0d] != 0 {
+        return Err(format!(
+            "Harbor Almanac {expect_board}M ATLANTIS refusal not observed: slip={} src={} card={} checked={}",
+            t0a[0x01], t0a[0x05], t0a[0x0c], t0a[0x0d]
+        ));
+    }
+
     // 4. Cold-boot power-cut resume from battery SRAM + isolate clearing Thread 2 (X + A)!
     let mut sram_resume = sram.clone();
     let clear_t2 = [BTN_L, BTN_L, BTN_X, BTN_A]; // switch T0->T1->T2, clear T2 ONLY!
@@ -430,7 +459,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         return Err("Harbor Almanac 4M vs 6M SRAM CRC diverged".into());
     }
     Ok(format!(
-        "almanac-check 4M:{} 6M:{} OK (3-thread Rune#1/Mara/Rune#2 calc 54->108 & 3r1, note MISO->MILO->share->KAI snapshot isolation, #146 GOLD CHECKED=1 + ATLANTIS OOS refuse, MODEL OFF, Tray $1701 SRAM CRC ${crc_4m:04x} cold resume + 1-bit corrupt rejected)",
+        "almanac-check 4M:{} 6M:{} OK (3-thread Rune#1/Mara/Rune#2 calc 54->108 & 3r1, note MISO->MILO->share->KAI snapshot isolation, #146 GOLD CHECKED=1 + scripted ATLANTIS slip src=REFUSE_OOS card=$FF CHECKED=0 asserted, MODEL OFF, Tray $1701 SRAM CRC ${crc_4m:04x} cold resume + 1-bit corrupt rejected)",
         &sfc::sha256_hex(&rom_4m)[..12],
         &sfc::sha256_hex(&rom_6m)[..12]
     ))

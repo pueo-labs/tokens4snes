@@ -221,7 +221,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     }
 
     Ok(format!(
-        "desk-check {} OK (256/256 CTX_FULL clean, 12/12 persona IDs restored, revised weather FOG CLEARED + distractor ignored + [AUTH] boundary refusal + B cancel, SRAM CRC ${crc1:04x}, cross-build stale snapshot rejected)",
+        "desk-check {} OK (scripted menu topics and a position budget counter, no model runs: counter reached 256/256 and set CTX_FULL, 12/12 persona IDs restored from SRAM, scripted branches for revised weather FOG CLEARED, the distractor topic, the [AUTH] refusal topic and B cancel, SRAM CRC ${crc1:04x}, cross-build stale snapshot rejected)",
         &sfc::sha256_hex(&rom)[..12]
     ))
 }

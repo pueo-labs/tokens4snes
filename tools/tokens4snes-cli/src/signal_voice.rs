@@ -119,8 +119,51 @@ pub(crate) struct SoundPackBudget {
     pub dir_and_tables_bytes: usize,
     pub voiced_brr_bytes: usize,
     pub burst_brr_bytes: usize,
+    /// The 9 B silent stub sample behind directory entry 19.
+    pub stub_brr_bytes: usize,
+    /// Bytes of the `$0200..` upload that no named part occupies: the unused tail of the
+    /// driver page range, gaps between the tables, and the final 16 B alignment pad.
+    pub unused_bytes: usize,
     pub echo_bytes: usize,
     pub total_aram_bytes: usize,
+}
+
+impl SoundPackBudget {
+    /// Sum of every part. `build_apu_bank` refuses a budget where this is not the total.
+    pub(crate) fn parts_sum(&self) -> usize {
+        self.driver_bytes
+            + self.dir_and_tables_bytes
+            + self.voiced_brr_bytes
+            + self.burst_brr_bytes
+            + self.stub_brr_bytes
+            + self.unused_bytes
+            + self.echo_bytes
+    }
+}
+
+/// ARAM origin of the upload.
+const BANK_ORG: usize = 0x0200;
+/// Bank offset of the DSP sample directory (ARAM `$0600`).
+const DIR_OFF: usize = 0x0400;
+/// Directory entries the builder writes: 16 voiced, 3 bursts, 1 stub.
+const DIR_ENTRIES: usize = 20;
+/// Bank offset of the mouth pose map (ARAM `$0680`).
+const MOUTH_OFF: usize = 0x0480;
+/// Bank offset where the samples start (ARAM `$0700`).
+const SAMPLES_OFF: usize = 0x0500;
+/// The S-DSP echo ring is 4 B when `EDL = 0`. The driver points `ESA` at `$0c00`.
+const ECHO_EDL0_BYTES: usize = 4;
+const ECHO_START: usize = 0x0c00;
+
+/// Value of a `name = $hhhh` equate in the driver source.
+fn driver_equate(src: &str, name: &str) -> Result<usize, String> {
+    src.lines()
+        .find_map(|l| {
+            let (lhs, rhs) = l.split_once('=')?;
+            (lhs.trim() == name).then(|| rhs.trim().trim_start_matches('$'))
+        })
+        .and_then(|h| usize::from_str_radix(h.split_whitespace().next()?, 16).ok())
+        .ok_or_else(|| format!("formant_voice driver has no `{name}` equate"))
 }
 
 pub(crate) fn build_apu_bank(repo: &Path) -> Result<(Vec<u8>, SoundPackBudget), String> {
@@ -133,10 +176,27 @@ pub(crate) fn build_apu_bank(repo: &Path) -> Result<(Vec<u8>, SoundPackBudget), 
             code.len()
         ));
     }
-    let mut bank = vec![0u8; 0x0500]; // covers $0200..$06ff
+    // The event queue is four parallel arrays the driver declares as equates.
+    let q_phone = driver_equate(src, "q_phone")?;
+    let q_dur = driver_equate(src, "q_dur")?;
+    let q_phi = driver_equate(src, "q_phi")?;
+    let mouth_tab = driver_equate(src, "mouth_tab")?;
+    let queue_bytes = (q_phi + (q_dur - q_phone))
+        .checked_sub(q_phone)
+        .ok_or("formant_voice queue equates are out of order")?;
+    let dir_bytes = DIR_ENTRIES * 4;
+    if mouth_tab != BANK_ORG + MOUTH_OFF
+        || DIR_OFF + dir_bytes > MOUTH_OFF
+        || q_phone < mouth_tab + MOUTH_POSES.len()
+        || q_phone + queue_bytes > BANK_ORG + SAMPLES_OFF
+        || code.len() > DIR_OFF
+    {
+        return Err("formant_voice directory, mouth map and queue overlap or leave the table page".into());
+    }
+    let mut bank = vec![0u8; SAMPLES_OFF]; // covers $0200..$06ff
     bank[..code.len()].copy_from_slice(&code);
     // Mouth pose table at ARAM $0680 (offset $0480)
-    bank[0x0480..0x0480 + 24].copy_from_slice(&MOUTH_POSES);
+    bank[MOUTH_OFF..MOUTH_OFF + MOUTH_POSES.len()].copy_from_slice(&MOUTH_POSES);
 
     // Samples start at ARAM $0700 (offset $0500)
     let mut voiced_bytes = 0usize;
@@ -163,16 +223,19 @@ pub(crate) fn build_apu_bank(repo: &Path) -> Result<(Vec<u8>, SoundPackBudget), 
     let stub_addr = (0x0200 + bank.len()) as u16;
     bank[0x0400 + 19 * 4..0x0400 + 19 * 4 + 2].copy_from_slice(&stub_addr.to_le_bytes());
     bank[0x0400 + 19 * 4 + 2..0x0400 + 19 * 4 + 4].copy_from_slice(&stub_addr.to_le_bytes());
-    bank.extend_from_slice(&[0x03, 0, 0, 0, 0, 0, 0, 0, 0]);
+    let stub = [0x03u8, 0, 0, 0, 0, 0, 0, 0, 0];
+    bank.extend_from_slice(&stub);
 
-    if 0x0200 + bank.len() > 0x0c00 {
+    if BANK_ORG + bank.len() > ECHO_START {
         return Err(format!(
             "formant voice bank ends at ${:04x}, overlapping $0c00 echo buffer",
             0x0200 + bank.len()
         ));
     }
     bank.resize(bank.len().next_multiple_of(16), 0);
-    let total_aram_bytes = bank.len() + 4; // + 4 B EDL=0 echo buffer at $0c00
+    // The total is the padded upload plus the 4 B EDL=0 echo ring at $0c00, which lies
+    // outside the upload.
+    let total_aram_bytes = bank.len() + ECHO_EDL0_BYTES;
     if total_aram_bytes > ARAM_BUDGET_BYTES {
         return Err(format!(
             "formant voice ARAM {total_aram_bytes} B > 4 KiB Option A budget"
@@ -180,11 +243,20 @@ pub(crate) fn build_apu_bank(repo: &Path) -> Result<(Vec<u8>, SoundPackBudget), 
     }
     let budget = SoundPackBudget {
         driver_bytes: code.len(),
-        dir_and_tables_bytes: 80 + 24 + 64,
+        dir_and_tables_bytes: dir_bytes + MOUTH_POSES.len() + queue_bytes,
         voiced_brr_bytes: voiced_bytes,
         burst_brr_bytes: burst_bytes,
-        echo_bytes: 4,
+        stub_brr_bytes: stub.len(),
+        unused_bytes: 0,
+        echo_bytes: ECHO_EDL0_BYTES,
         total_aram_bytes,
+    };
+    let named = budget.parts_sum();
+    let budget = SoundPackBudget {
+        unused_bytes: total_aram_bytes
+            .checked_sub(named)
+            .ok_or_else(|| format!("formant voice parts total {named} B, more than {total_aram_bytes} B"))?,
+        ..budget
     };
     Ok((bank, budget))
 }
@@ -441,13 +513,15 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     }
 
     Ok(format!(
-        "signal-voice-check {} OK (T0/T2 invariant CRC ${want_crc:04x}, ARAM {} B <= 4 KiB [drv {} + tbl {} + 16 formant {} + 3 bursts {} + echo {}]) | ON peak={peak_on} onset={onset_latency_f}f mouth_skew={mouth_skew_f}f | MUTE peak={peak_mute} | CANCEL@{cancel_f}f post_peak={post_peak} | FAULT status=${flt_status:02x}",
+        "signal-voice-check {} OK (T0/T2 invariant CRC ${want_crc:04x}, ARAM {} B <= 4 KiB [drv {} + dir, mouth map and queue {} + 16 formant {} + 3 bursts {} + stub {} + unused and pad {} + echo {}]) | ON peak={peak_on} onset={onset_latency_f}f mouth_skew={mouth_skew_f}f | MUTE peak={peak_mute} | CANCEL@{cancel_f}f post_peak={post_peak} | FAULT status=${flt_status:02x}",
         &sfc::sha256_hex(&rom)[..12],
         budget.total_aram_bytes,
         budget.driver_bytes,
         budget.dir_and_tables_bytes,
         budget.voiced_brr_bytes,
         budget.burst_brr_bytes,
+        budget.stub_brr_bytes,
+        budget.unused_bytes,
         budget.echo_bytes,
     ))
 }
@@ -464,6 +538,12 @@ mod tests {
         assert!(budget.total_aram_bytes <= ARAM_BUDGET_BYTES);
         assert_eq!(budget.voiced_brr_bytes, 16 * 36);
         assert_eq!(budget.burst_brr_bytes, 3 * 207);
+        // Every part, the unused remainder included, sums to the printed total, and the
+        // total is the padded upload plus the echo ring.
+        assert_eq!(budget.parts_sum(), budget.total_aram_bytes);
+        assert_eq!(budget.total_aram_bytes, bank.len() + budget.echo_bytes);
+        assert_eq!(budget.dir_and_tables_bytes, 20 * 4 + MOUTH_POSES.len() + 4 * 16);
+        assert!(budget.unused_bytes < bank.len());
 
         // Execute the assembled formant_voice.spcasm directly inside our independent
         // Rust Spc700Runner + Sdsp (zero emulator needed!).

@@ -537,7 +537,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         return Err("Riposte 4M vs 6M habit memory CRC diverged".into());
     }
     Ok(format!(
-        "riposte-check 4M:{} 6M:{} OK (Authored control + Adaptive 8-state T0 twin exact, visible LOW tell lock + mid-bout HIGH FEINT reversal, SRAM CRC ${crc_4m:04x} + L reset, exploit search adaptive_open={adap_wins}/9 vs authored={auth_wins}/9, counter_wins={counter_wins})",
+        "riposte-check 4M:{} 6M:{} OK (Authored control + Adaptive 8-state T0 twin exact, visible LOW tell lock + mid-bout HIGH FEINT reversal, SRAM CRC ${crc_4m:04x} + L reset, host twin exploit search adaptive_open={adap_wins}/9 vs authored={auth_wins}/9, counter_wins={counter_wins})",
         &sfc::sha256_hex(&rom_4m)[..12],
         &sfc::sha256_hex(&rom_6m)[..12]
     ))

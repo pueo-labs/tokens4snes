@@ -169,7 +169,9 @@ impl IntentRouter {
             .collect()
     }
 
-    pub(crate) fn fitted() -> Self {
+    /// A hand-written keyword table. Nothing is fitted or calibrated from data, and the
+    /// keywords overlap the paraphrase and negative words of the fixture it is scored on.
+    pub(crate) fn keyword_table() -> Self {
         let train = [
             (0, "PRODUCT TIMES MULTIPLY AREA PACKS EACH"),
             (1, "SUM TOTAL TOGETHER COMBINED PLUS ADD"),
@@ -554,7 +556,7 @@ pub(crate) fn check(repo: &Path) -> Result<String, String> {
     let trace_rep = tool_wire::generate_and_verify_traces(repo)?;
 
     // 3. #139 7-state turn machine: cancel rollback, ConfirmPersist gating, CHECK fallback, & multi-turn note carry-over!
-    let router = IntentRouter::fitted();
+    let router = IntentRouter::keyword_table();
     let mut st = AssistantState::seeded_default();
     let snap = st.clone();
     let cancel_out = run_turn(
@@ -617,7 +619,7 @@ pub(crate) fn check(repo: &Path) -> Result<String, String> {
         || r_hybrid.false_neg >= r_model.false_neg
     {
         return Err(format!(
-            "#144 X4 gate failed: rules={}/{} (fp={}), model={}/{} (fp={}), hybrid={}/{} (fp={})",
+            "#144 X4 gate failed: rules={}/{} (fp={}), keyword table={}/{} (fp={}), hybrid={}/{} (fp={})",
             r_rules.exact_pos, r_rules.total_pos, r_rules.false_neg,
             r_model.exact_pos, r_model.total_pos, r_model.false_neg,
             r_hybrid.exact_pos, r_hybrid.total_pos, r_hybrid.false_neg
@@ -628,7 +630,7 @@ pub(crate) fn check(repo: &Path) -> Result<String, String> {
     let (acc_short, wrong_short, agree_200, saved_fwd) = run_first_token_vs_phrase_200()?;
 
     Ok(format!(
-        "turn-machine-check OK (wire v2 {:.1}% median call byte reduction, {} traces [trn={} dev={} neg={}] sha {} disjoint={} | {} invalid/dup guards | fixture rules={}/{} fp={}/{} model={}/{} fp={}/{} hybrid={}/{} fp={}/{} | #27 synthetic shortcuts={}/200 wrong={} agree={}/200 saved={} fwds)",
+        "turn-machine-check OK (wire v2 {:.1}% median call byte reduction, {} traces [trn={} dev={} neg={}] sha {} disjoint={} | {} invalid/dup guards | authored fixture, hand keyword table whose keywords overlap the fixture: rules={}/{} fp={}/{} keyword table={}/{} fp={}/{} hybrid={}/{} fp={}/{} | #27 constructed schedule, no model runs: shortcuts={}/200 wrong={} agree={}/200 saved={} fwds)",
         trace_rep.median_compression_pct,
         trace_rep.total,
         trace_rep.train_count,
@@ -672,7 +674,7 @@ mod tests {
     fn a_failed_reply_discards_all_staged_effects_and_the_commit_id() {
         let mut st = AssistantState::seeded_default();
         let snap = st.clone();
-        let router = IntentRouter::fitted();
+        let router = IntentRouter::keyword_table();
         let save = "SAVE NOTE 'PIER' 'SOUTH'";
         for prompt in [save, "SET TIMER 45", "ROLL 2 D 6"] {
             let flags = TurnFlags { force_bad_compose: true, ..TurnFlags::NORMAL };
@@ -693,7 +695,7 @@ mod tests {
 
     #[test]
     fn subtraction_respects_word_order_and_underflow() {
-        let router = IntentRouter::fitted();
+        let router = IntentRouter::keyword_table();
         let mut st = AssistantState::seeded_default();
         for prompt in ["subtract 12 from 30", "30 MINUS 12", "SUBTRACT 30 12"] {
             let out = run_turn(prompt, &mut st, &router, PolicyArm::RulesOnly, 0, TurnFlags::NORMAL).unwrap();
@@ -706,7 +708,7 @@ mod tests {
 
     #[test]
     fn turn_machine_x4_hybrid_beats_rules_and_eliminates_false_calls() {
-        let router = IntentRouter::fitted();
+        let router = IntentRouter::keyword_table();
         let rules = score_arm(&router, PolicyArm::RulesOnly).unwrap();
         let model = score_arm(&router, PolicyArm::ModelOnly).unwrap();
         let hybrid = score_arm(&router, PolicyArm::HybridCalibrated).unwrap();

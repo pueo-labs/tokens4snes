@@ -380,7 +380,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         return Err("Jackdaw 4M vs 6M training parity diverged".into());
     }
     Ok(format!(
-        "jackdaw-check 4M:{} 6M:{} OK (200-event pad replay T0 SRAM exact CRC ${crc_4m:04x}, thought={th_4m:?}, 2-copy torn-write recovered, forget-me clean, twin open-loop={best_open}/4 vs TM={tm_fair}/4)",
+        "jackdaw-check 4M:{} 6M:{} OK (200-event pad replay T0 SRAM exact CRC ${crc_4m:04x}, thought={th_4m:?}, 2-copy torn-write recovered, forget-me clean, host twin only, 4 contexts that appear in its 120 training events: best fixed action={best_open}/4 vs TM={tm_fair}/4)",
         &sfc::sha256_hex(&rom_4m)[..12],
         &sfc::sha256_hex(&rom_6m)[..12]
     ))

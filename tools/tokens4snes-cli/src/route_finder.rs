@@ -670,8 +670,8 @@ fn midnight_manifest() -> ProgressManifest {
 }
 
 fn build_relocated_notice(repo: &Path) -> Result<Vec<u8>, String> {
-    let temp = Scratch::new("route-finder-heldout")?;
-    let proj = temp.path().join("heldout-notice");
+    let temp = Scratch::new("route-finder-edited")?;
+    let proj = temp.path().join("edited-notice");
     fs::create_dir_all(proj.join("cfg")).map_err(|e| e.to_string())?;
     fs::create_dir_all(proj.join("src")).map_err(|e| e.to_string())?;
     fs::create_dir_all(proj.join("examples/notice_board")).map_err(|e| e.to_string())?;
@@ -695,7 +695,7 @@ fn build_relocated_notice(repo: &Path) -> Result<Vec<u8>, String> {
         .replacen("    stz z:BOARD", "    lda #2\n    sta z:BOARD", 1)
         .replace("A COPPER HANDLE BY THE LAMP", "KETTLE FOUND BY THE WINDOW.");
     if edited == orig {
-        return Err("could not construct held-out relocated Notice Board edit".into());
+        return Err("could not construct the relocated Notice Board edit".into());
     }
     rombuild::publish_file(
         &proj.join("examples/notice_board/notice.s"),
@@ -727,7 +727,7 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
             ),
             "notice-edited" => (
                 build_relocated_notice(&repo)?,
-                notice_manifest("notice-board-heldout"),
+                notice_manifest("notice-board-edited"),
             ),
             "midnight" => (
                 midnight::scene_image(&repo, None, midnight::Language::English, &[])?,
@@ -766,7 +766,7 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
 
 /// Dual-core CI gate (`route-finder-check --core <libretro.so>`):
 /// Discovers, optimizes, and cold-replays routes strictly from public RGB pixels
-/// across Notice Board (baseline), Notice Board (held-out relocated edit requiring
+/// across Notice Board (baseline), Notice Board (edited ROM, nothing is fitted so it is not a held-out set: a relocated edit requiring
 /// a distinct discovered path), and Super Midnight Signal (EN flagship title).
 pub(crate) fn check(repo: &Path, core: &Path) -> Result<String, String> {
     // Verify loopback-only planner guard fails closed on non-local URLs.
@@ -786,16 +786,16 @@ pub(crate) fn check(repo: &Path, core: &Path) -> Result<String, String> {
         ));
     }
 
-    // 2. Held-out edited Notice Board (opening moved to Mira = posting 2)
-    let rom_heldout = build_relocated_notice(repo)?;
+    // 2. Edited Notice Board ROM (opening moved to Mira = posting 2)
+    let rom_edited = build_relocated_notice(repo)?;
     let r_held = run_manifest(
         &snap.path,
-        &rom_heldout,
-        &notice_manifest("notice-board-heldout"),
+        &rom_edited,
+        &notice_manifest("notice-board-edited"),
     )?;
     if r_held.actions == r_base.actions {
         return Err(
-            "held-out relocated Notice Board reused baseline action path instead of adapting"
+            "edited relocated Notice Board reused baseline action path instead of adapting"
                 .into(),
         );
     }
@@ -821,7 +821,7 @@ pub(crate) fn check(repo: &Path, core: &Path) -> Result<String, String> {
     }
 
     Ok(format!(
-        "route-finder-check [TOOL-ASSISTED] OK (screen-only RGB555, zero WRAM oracle: notice {} {}->{}f [{} acts, {} nodes], heldout-edit {} {}->{}f [{} acts, distinct path], midnight-en {} {}->{}f [{} acts, {} nodes], morning-ferry {} {}->{}f [4 acts, {} nodes], low-water {} {}->{}f [4 acts, {} nodes])",
+        "route-finder-check [TOOL-ASSISTED] OK (screen-only RGB555, zero WRAM oracle: notice {} {}->{}f [{} acts, {} nodes], edited ROM {} {}->{}f [{} acts, distinct path], midnight-en {} {}->{}f [{} acts, {} nodes], morning-ferry {} {}->{}f [4 acts, {} nodes], low-water {} {}->{}f [4 acts, {} nodes])",
         r_base.rom_hash,
         r_base.raw_frames,
         r_base.tas_frames,

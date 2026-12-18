@@ -6,7 +6,7 @@ The evidence and decision history for Waves 1 to 11 is in [docs/roadmap-history.
 
 ## What to work on next
 
-The [issue plan](docs/issue-plan.md) lists the next change and evidence for each of 96 open issues. See the [delivery queue](docs/delivery-plan.md#next-evidence-by-wave) for dependencies across waves. The [live tracker](https://github.com/pueo-labs/tokens4snes/issues) is authoritative for later changes. Waves 23 through 26 add dependency checks, correct assistant evaluation, improve trainer validation and exercise regional controller replays.
+The [issue plan](docs/issue-plan.md) lists the next change and evidence for each of 97 open issues. See the [delivery queue](docs/delivery-plan.md#next-evidence-by-wave) for dependencies across waves. The [live tracker](https://github.com/pueo-labs/tokens4snes/issues) is authoritative for later changes. Waves 23 through 26 add dependency checks, correct assistant evaluation, improve trainer validation and exercise regional controller replays.
 
 Start with the reproducible work in the queue, including the [LLVM compatibility follow-up](https://github.com/pueo-labs/tokens4snes/issues/259) due by 2027-01-07. Four kinds of evidence require more than automated tests.
 1. **Local RTX 4090 multi-100M training runs** (`#39`, `#122`, `#123`, `#125`, `#126`, `#128` to `#135`, `#142`, `#143`, `#76`, `#149`, `#150`, `#90`) and owner judge labels (`#137`).
@@ -146,7 +146,7 @@ Waves describe release gates. Run host experiments and playtest existing cartrid
 - **Remaining:** blinded human listening studies (`#42`, `#83`, `#161`, `#169`) and `#198`/`#171` edition default decision.
 
 ### Wave 17: decisions, learning and tools (code/CI complete)
-- Landed PRs `#236` through `#238`: unified decision benchmark (`#78`), multiplication-free 65816 Tsetlin learners (`#151`), Jackdaw (`#159`), Riposte (`#160`), typed turn machine and sealed benchmark (`#139`), Wire Format v2 (`#140`), closed tool catalog (`#141`), execution-first traces (`#138`), calibrated margin and tool choice (`#144`, `#27`), Super Agent Studio (`#14`), shared ROM fact cards (`#146`), Lantern Quiz (`#162`), and Copy Desk (`#170`).
+- Landed PRs `#236` through `#238`: unified decision benchmark (`#78`), multiplication-free 65816 Tsetlin learners (`#151`), Jackdaw (`#159`), Riposte (`#160`), typed turn machine and sealed benchmark (`#139`), Wire Format v2 (`#140`), closed tool catalog (`#141`), execution-first traces (`#138`), a rules-first tool-choice fixture with a hand-written keyword table and a fixed margin threshold, nothing fitted or calibrated from data (`#144`, `#27`), Super Agent Studio (`#14`), shared ROM fact cards (`#146`), Lantern Quiz (`#162`), and Copy Desk (`#170`).
 - **Remaining:** human playtesting (`#159`, `#160`, `#162`, `#170`) and real-cartridge SRAM endurance drills (`#68`).
 
 ### Wave 18: assistant reliability and flagship (code/CI complete)

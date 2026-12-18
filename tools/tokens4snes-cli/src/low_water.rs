@@ -296,11 +296,8 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
             }
         }
     }
-    for spot in 0..5 {
-        if hashes[0][spot] == hashes[1][spot]
-            || hashes[0][spot] == hashes[2][spot]
-            || hashes[1][spot] == hashes[2][spot]
-        {
+    for (spot, ((a, b), c)) in hashes[0].iter().zip(&hashes[1]).zip(&hashes[2]).enumerate() {
+        if a == b || a == c || b == c {
             return Err(format!("gate did not change map at {spot}"));
         }
     }

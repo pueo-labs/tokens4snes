@@ -415,6 +415,46 @@ fn check_storybook_board(core: &Path, rom: &[u8], exhirom: bool) -> Result<(u16,
         ));
     }
 
+    // 5. Books 2 and 3 on the untampered ROM, from a fresh battery: turn to Book 2, open
+    //    Proof View, verify (seal bit 2), turn to Book 3, verify (seal bit 3).
+    let want_crc3 = expected_book_crc(3);
+    let mut sram_23 = vec![0xffu8; SRAM_32K];
+    let run_23 = emu::drive_battery(
+        core,
+        rom,
+        77,
+        |f| match f {
+            16 => BTN_RIGHT, // Book 1
+            22 => BTN_RIGHT, // Book 2
+            28 => BTN_Y,     // Proof View
+            34 => BTN_A,     // verify Book 2
+            44 => BTN_RIGHT, // Book 3
+            50 => BTN_A,     // verify Book 3
+            _ => 0,
+        },
+        &mut sram_23,
+    )?;
+    let w23 = run_23.wram_prefix(0x02a0)?;
+    let crc3 = u16::from_le_bytes([w23[W_PROOF_CRC], w23[W_PROOF_CRC + 1]]);
+    let title3 = std::str::from_utf8(&w23[W_TITLE_BUF..W_TITLE_BUF + 22]).unwrap_or("");
+    if w23[W_CUR_BOOK] != 3
+        || w23[W_SEAL_STATUS] != 1
+        || w23[W_MATCH_CNT] != 16
+        || w23[W_CRACK_POS] != 0xff
+        || w23[W_SEAL_MASK] != 0x0c
+        || crc3 != want_crc3
+        || title3 != BOOKS[3].title
+    {
+        return Err(format!(
+            "Storybook {expect_board}M books 2 and 3 failed: book={} status={} match={} crack={} mask=${:02x} crc=${crc3:04x} want ${want_crc3:04x} title={title3:?}",
+            w23[W_CUR_BOOK],
+            w23[W_SEAL_STATUS],
+            w23[W_MATCH_CNT],
+            w23[W_CRACK_POS],
+            w23[W_SEAL_MASK]
+        ));
+    }
+
     Ok((want_crc0, want_crc1))
 }
 
@@ -432,7 +472,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         ));
     }
     Ok(format!(
-        "storybook-check 4M:{} 6M:{} OK (4 ROM-memoized books, live 65816 16/16 WAX SEAL b0=${c0_4:04x} b1=${c1_4:04x}, two-copy SRAM + torn Page B->A fallback exact, planted 1-bit memo mismatch -> CRACKED SEAL @ pos 7)",
+        "storybook-check 4M:{} 6M:{} OK (4 ROM-memoized books, all four opened and sealed 16/16 live on the 65816, b0=${c0_4:04x} b1=${c1_4:04x}, two-copy SRAM + torn Page B->A fallback exact, planted 1-bit memo mismatch -> CRACKED SEAL @ pos 7)",
         &sfc::sha256_hex(&rom_4m)[..12],
         &sfc::sha256_hex(&rom_6m)[..12],
     ))

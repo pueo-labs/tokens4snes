@@ -360,7 +360,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         let pct_256 = ((par_256 as f64) - (ser_256 as f64)) * 100.0 / (ser_256 as f64);
 
         lines.push(format!(
-            "{label}: n=1/50/256 T0 exact (serial==paired==Rust, KV reads {reads_s}->{reads_p} B = 2.00x fewer, workspace 1,600 B at $7F:D600..DC3F, nmis={nmis}): n=50 serial={ser_50} paired={par_50} clk; n=256 serial={ser_256} paired={par_256} clk ({pct_256:+.2}%), SHA-256 {}",
+            "{label}: n=1/50/256 T0 exact (serial==paired==Rust, KV reads {reads_s}->{reads_p} B = 2.00x fewer, workspace 1,600 B at $7F:D600..DC3F as declared in src/bench_paired_kv.s whose ca65 build asserts the span, nmis={nmis}): n=50 serial={ser_50} paired={par_50} clk; n=256 serial={ser_256} paired={par_256} clk ({pct_256:+.2}%), SHA-256 {}",
             sfc::sha256_hex(&rom)
         ));
     }
