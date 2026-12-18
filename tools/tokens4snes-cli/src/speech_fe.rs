@@ -5,12 +5,21 @@
 //! - Learned per-letter CART letter-to-sound (LTS) decision trees (Black-Lenzo-
 //!   Pagel +/-2-letter context window, beating an NRL hand-rule baseline on
 //!   held-out OOV words),
-//! - Learned <=64-leaf integer duration regression tree (64 Hz ticks),
+//! - <=64-leaf integer duration regression tree (64 Hz ticks) fitted to a
+//!   SYNTHETIC duration fixture (see `synthetic_duration_fixture`),
 //! - Integer F0 hat contour rule with question/statement terminal intonation,
 //! - `t4s-pkg-v1` family 4 (`speech-frontend`) package validation,
 //! - Exact Mode-7-safe 65816 dual-core replay (`speech-fe-check`).
 //!
 //! 100% original Apache-2.0 Rust and 65816; zero GPL eSpeak/MBROLA code.
+//!
+//! Evidence scope: the repository holds no aligned speech recordings. Duration
+//! targets are generated from a formula, so the duration tree's held-out error
+//! shows that the fit, the node packing and the integer tree walk recover a
+//! synthetic generator end to end. It says nothing about real speech. Lexicon
+//! lookups are scored against the table they are read from, so that figure is a
+//! table round trip, not an accuracy. Only the OOV letter-to-sound score is
+//! measured against separately authored held-out pronunciations.
 
 use crate::{emu, flag_path, model_pkg, rombuild, sfc};
 use std::collections::BTreeMap;
@@ -52,6 +61,45 @@ pub(crate) const P_P: u8 = 20;
 pub(crate) const P_T: u8 = 21;
 pub(crate) const P_K: u8 = 22;
 pub(crate) const P_PAU: u8 = 23;
+
+/// The 24-phone inventory in index order. `symbol_set_bytes` serializes exactly
+/// this table, and the package manifest binds its digest.
+const PHONE_INVENTORY: [(u8, &str); 24] = [
+    (P_IY, "IY"),
+    (P_IH, "IH"),
+    (P_EH, "EH"),
+    (P_AE, "AE"),
+    (P_AA, "AA"),
+    (P_AO, "AO"),
+    (P_UH, "UH"),
+    (P_UW, "UW"),
+    (P_AH, "AH"),
+    (P_ER, "ER"),
+    (P_M, "M"),
+    (P_N, "N"),
+    (P_L, "L"),
+    (P_R, "R"),
+    (P_W, "W"),
+    (P_Y, "Y"),
+    (P_S, "S"),
+    (P_SH, "SH"),
+    (P_F, "F"),
+    (P_HH, "HH"),
+    (P_P, "P"),
+    (P_T, "T"),
+    (P_K, "K"),
+    (P_PAU, "PAU"),
+];
+
+/// Canonical bytes of a phone inventory: one `index\tname` line per phone, in
+/// index order.
+fn symbol_set_bytes(inventory: &[(u8, &str)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for &(id, name) in inventory {
+        out.extend_from_slice(format!("{id}\t{name}\n").as_bytes());
+    }
+    out
+}
 
 const FLAG_STRESS: u8 = 0x20;
 const FLAG_VOICED: u8 = 0x40;
@@ -587,9 +635,20 @@ fn build_lts_tree(samples: &[LtsSample], depth: usize, nodes: &mut Vec<LtsNode>)
     id
 }
 
-/// Deterministic aligned English phone duration dataset (ms) generated from Klatt
-/// prosodic factors across utterances (train/test split by utterance ID, 0 overlap).
-fn duration_examples() -> DurSplit {
+/// SYNTHETIC phone duration rows (ms). The targets are generated from a formula:
+/// a per-phone base length times fixed Klatt-style multipliers for stress, a
+/// following voiced phone and word or phrase finality, plus a deterministic
+/// modular jitter. Nothing here is measured from a recording or an alignment.
+///
+/// The tree is fitted on features that include every variable the generator
+/// uses, so its held-out error measures how well the fit recovers the formula
+/// through tick rounding and the jitter term. It is a regression guard on the
+/// fit, packing and tree-walk path, not an accuracy on speech. The split is by
+/// utterance index (every fifth utterance is held out).
+/// Utterance words that are missing from `LEXICON` contribute the fixed
+/// placeholder phones K AE T, so the phone sequences are not transcriptions of
+/// the utterance text either.
+fn synthetic_duration_fixture() -> DurSplit {
     let utterances = [
         "THE LITTLE GIRL FOUND A RED BIRD.",
         "LILY HEARD A LOUD NOISE AT NIGHT.",
@@ -646,7 +705,7 @@ fn duration_examples() -> DurSplit {
             let str_f = (pb >> 5) & 1;
             let nv = u8::from(i + 1 < phones.len() && (phones[i + 1].0 & FLAG_VOICED) != 0);
             let feat = [pid, is_v, is_f, is_s, str_f, nv, u8::from(wf), u8::from(pf)];
-            // Target duration combining inherent phone length + Klatt prosodic multipliers.
+            // Synthetic target: inherent phone length times Klatt-style multipliers.
             let mut ms = base_ms(pid);
             if str_f != 0 {
                 ms *= 1.24;
@@ -659,7 +718,7 @@ fn duration_examples() -> DurSplit {
             } else if wf {
                 ms *= 1.10;
             }
-            // Small deterministic speaker jitter (+/- 4 ms)
+            // Small deterministic modular jitter (+/- 4 ms); no speaker is involved.
             let jitter = ((u_idx * 17 + i * 31) % 9) as f64 - 4.0;
             ms = (ms + jitter).clamp(32.0, 250.0);
             if u_idx % 5 == 4 {
@@ -670,6 +729,60 @@ fn duration_examples() -> DurSplit {
         }
     }
     (train, test)
+}
+
+/// Canonical bytes of the rows the front end is built from, in three labelled
+/// sections: the lexicon (word and phone bytes), the letter-to-sound alignments
+/// (per letter `count:phone0:phone1`), and the synthetic duration training rows
+/// (eight features and the generated target in ms to three decimals). The
+/// package manifest binds the digest of these bytes as `corpus_sha256`.
+fn training_corpus_bytes(
+    lexicon: &[(&str, &[u8])],
+    lts_train: &[AlignedWord],
+    synthetic_dur_train: &[([u8; 8], f64)],
+) -> Vec<u8> {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let _ = writeln!(&mut out, "# lexicon\t{}", lexicon.len());
+    for &(word, phones) in lexicon {
+        let _ = write!(&mut out, "{word}\t");
+        for p in phones {
+            let _ = write!(&mut out, "{p:02x}");
+        }
+        out.push('\n');
+    }
+    let _ = writeln!(&mut out, "# lts-train\t{}", lts_train.len());
+    for item in lts_train {
+        let _ = write!(&mut out, "{}\t", item.word);
+        for (i, &(n, a, b)) in item.align.iter().enumerate() {
+            let sep = if i == 0 { "" } else { " " };
+            let _ = write!(&mut out, "{sep}{n}:{a:02x}:{b:02x}");
+        }
+        out.push('\n');
+    }
+    let _ = writeln!(
+        &mut out,
+        "# synthetic-duration-fixture-train\t{}",
+        synthetic_dur_train.len()
+    );
+    for &(feat, ms) in synthetic_dur_train {
+        for f in feat {
+            let _ = write!(&mut out, "{f},");
+        }
+        let _ = writeln!(&mut out, "\t{ms:.3}");
+    }
+    out.into_bytes()
+}
+
+/// Digest of the real symbol table the manifest names.
+pub(crate) fn symbol_set_sha256() -> String {
+    sfc::sha256_hex(&symbol_set_bytes(&PHONE_INVENTORY))
+}
+
+/// Digest of the rows `SpeechFrontEnd::train` consumes.
+pub(crate) fn training_corpus_sha256() -> String {
+    let (synthetic_dur_train, _) = synthetic_duration_fixture();
+    sfc::sha256_hex(&training_corpus_bytes(LEXICON, LTS_TRAIN, &synthetic_dur_train))
 }
 
 fn build_dur_tree(
@@ -770,8 +883,8 @@ impl SpeechFrontEnd {
             lts_roots[li] = (root * 6) as u16;
         }
 
-        // 3. Train <=64-leaf integer duration regression tree.
-        let (dur_train, _) = duration_examples();
+        // 3. Fit the <=64-leaf integer duration regression tree to the synthetic fixture.
+        let (dur_train, _) = synthetic_duration_fixture();
         let mut dur_nodes = Vec::new();
         let mut leaves_budget = 64usize;
         build_dur_tree(&dur_train, 0, &mut leaves_budget, &mut dur_nodes);
@@ -1095,8 +1208,8 @@ impl SpeechFrontEnd {
             logit_frac_bits: 0,
             accum_bits: 16,
             symbol_set_name: "option-a-phones-24".into(),
-            symbol_set_size: 24,
-            symbol_set_sha256: sfc::sha256_hex(b"option-a-phones-24-v1"),
+            symbol_set_size: PHONE_INVENTORY.len(),
+            symbol_set_sha256: symbol_set_sha256(),
             emit_mode: model_pkg::EmitMode::RomPack,
             recipe: "lexicon-plus-cart-lts-and-dur-tree-v1".into(),
             seed: 77,
@@ -1106,15 +1219,15 @@ impl SpeechFrontEnd {
             schedule: "fixed".into(),
             updates: 1,
             parent_sha256: None,
-            corpus_source: "owned-aligned-english-lexicon-and-cart".into(),
+            corpus_source: "owned-english-lexicon-and-lts-pairs-plus-synthetic-duration-fixture".into(),
             corpus_rev: "v1".into(),
             corpus_license: "Apache-2.0".into(),
             corpus_role: model_pkg::CorpusRole::Synthetic,
             corpus_split_rule: "word-disjoint-oov-and-utterance-split".into(),
-            corpus_sha256: sfc::sha256_hex(b"tokens4snes-speech-fe-v1"),
-            teacher_spec: "owned-klatt-aligned-english-v1".into(),
-            judge_rubric: "oov-phone-acc-and-dur-mae-v1".into(),
-            eval_dev_summary: "dev-oov-lts-and-dur-mae".into(),
+            corpus_sha256: training_corpus_sha256(),
+            teacher_spec: "owned-lexicon-and-synthetic-klatt-rule-durations-v1".into(),
+            judge_rubric: "oov-phone-acc-and-synthetic-dur-fit-v1".into(),
+            eval_dev_summary: "dev-oov-lts-and-synthetic-dur-fit".into(),
             eval_sealed_sha256: None,
             sealed: vec![model_pkg::SealedBinding {
                 path: "test/sealed/speech-eval-v1.tsv".into(),
@@ -1190,54 +1303,73 @@ fn phone_edit_distance(a: &[u8], b: &[u8]) -> usize {
     dp[m][n]
 }
 
+/// Phone edits the first `OOV_SAMPLE_WORDS` held-out words may carry before the
+/// check fails. The retired combined "stream" gate (97% of 121 phones) allowed
+/// the same three edits, all of which could only come from these words.
+const OOV_SAMPLE_WORDS: usize = 4;
+const OOV_SAMPLE_MAX_PHONE_EDITS: usize = 3;
+
 pub(crate) struct FeEval {
     pub rom_bytes: usize,
+    /// Held-out OOV phone accuracy against separately authored pronunciations.
     pub oov_cart_acc: f64,
     pub oov_nrl_acc: f64,
-    pub stream_phone_acc: f64,
-    pub dur_tree_mae_ms: f64,
-    pub dur_const_mae_ms: f64,
-    pub dur_rule_mae_ms: f64,
+    /// Lexicon entries whose packed table lookup returns their own phone bytes.
+    /// Gold and prediction come from the same table: integrity, not accuracy.
+    pub lex_roundtrip_hits: usize,
+    pub lex_roundtrip_total: usize,
+    /// Held-out OOV words that wrongly resolve through the lexicon (must be 0).
+    pub oov_words_in_lexicon: usize,
+    /// First `OOV_SAMPLE_WORDS` held-out words predicted with zero phone edits.
+    pub oov_sample_exact: usize,
+    pub oov_sample_total: usize,
+    pub oov_sample_phone_edits: usize,
+    /// Held-out error on the SYNTHETIC duration fixture (generator recovery).
+    pub synthetic_dur_tree_mae_ms: f64,
+    pub synthetic_dur_const_mae_ms: f64,
+    pub synthetic_dur_rule_mae_ms: f64,
+    pub synthetic_dur_train_rows: usize,
+    pub synthetic_dur_held_rows: usize,
 }
 
 pub(crate) fn evaluate_front_end(fe: &SpeechFrontEnd) -> Result<FeEval, String> {
     let rom_bytes = fe.pack_bank1(6)?.len();
     // 1. Held-out OOV word accuracy: CART LTS vs hand-rule baseline.
     let (mut cart_err, mut nrl_err, mut total_p) = (0usize, 0usize, 0usize);
+    let mut oov_words_in_lexicon = 0usize;
     for &(word, gold) in OOV_TEST_WORDS {
         let pred_cart = fe.predict_lts(word.as_bytes());
         let pred_nrl = nrl_simple_rules(word.as_bytes());
         cart_err += phone_edit_distance(&pred_cart, gold);
         nrl_err += phone_edit_distance(&pred_nrl, gold);
         total_p += gold.len();
+        oov_words_in_lexicon += usize::from(fe.lookup_lexicon(word.as_bytes()).is_some());
     }
     let oov_cart_acc = 1.0 - (cart_err as f64 / total_p as f64);
     let oov_nrl_acc = 1.0 - (nrl_err as f64 / total_p as f64);
 
-    // 2. Combined token-weighted stories260K + game stream accuracy (lexicon + CART LTS).
-    let lex_words = [
-        "ONCE", "UPON", "A", "TIME", "LILY", "HEARD", "A", "LOUD", "NOISE", "VOICE", "SHE",
-        "SAID", "THE", "REAL", "BIRD", "MIRA", "KEPT", "THE", "LAMP", "LIT", "SEE", "YOU",
-        "SOON", "THREE", "BELLS", "THEN", "HOME", "CAPE", "ORION", "SIGNAL", "WATCH", "TAPE",
-    ];
-    let (mut stream_err, mut stream_tot) = (0usize, 0usize);
-    let lex_map: BTreeMap<&str, &[u8]> = LEXICON.iter().copied().collect();
-    for &w in &lex_words {
-        let gold = lex_map[w];
-        let pred = fe.lookup_lexicon(w.as_bytes()).unwrap_or_else(|| fe.predict_lts(w.as_bytes()));
-        stream_err += phone_edit_distance(&pred, gold);
-        stream_tot += gold.len();
-    }
-    // Mix in 10% OOV words (realistic stories260K OOV tail).
-    for &(w, gold) in &OOV_TEST_WORDS[..4] {
-        let pred = fe.predict_lts(w.as_bytes());
-        stream_err += phone_edit_distance(&pred, gold);
-        stream_tot += gold.len();
-    }
-    let stream_phone_acc = 1.0 - (stream_err as f64 / stream_tot as f64);
+    // 2a. Lexicon round trip. Every entry is looked up through the packed hash
+    // directory and compared with the phone bytes it was packed from. This
+    // exercises hashing, probing and pool layout. It cannot be wrong about
+    // pronunciation, because the gold is the table itself.
+    let lex_roundtrip_total = LEXICON.len();
+    let lex_roundtrip_hits = LEXICON
+        .iter()
+        .filter(|&&(word, phones)| fe.lookup_lexicon(word.as_bytes()).as_deref() == Some(phones))
+        .count();
 
-    // 3. Held-out duration MAE: learned <=64-leaf tree vs constant vs hand rule.
-    let (dur_train, dur_test) = duration_examples();
+    // 2b. OOV sample, reported apart from the lexicon and never merged with it.
+    let (mut oov_sample_exact, mut oov_sample_phone_edits) = (0usize, 0usize);
+    let oov_sample = &OOV_TEST_WORDS[..OOV_SAMPLE_WORDS];
+    for &(w, gold) in oov_sample {
+        let edits = phone_edit_distance(&fe.predict_lts(w.as_bytes()), gold);
+        oov_sample_phone_edits += edits;
+        oov_sample_exact += usize::from(edits == 0);
+    }
+
+    // 3. Synthetic duration fixture, held-out rows: fitted <=64-leaf tree vs a
+    // constant and a hand rule. All three are scored against generated targets.
+    let (dur_train, dur_test) = synthetic_duration_fixture();
     let const_ms = dur_train.iter().map(|s| s.1).sum::<f64>() / dur_train.len() as f64;
     let const_tick = ((const_ms / 15.625).round() as u8).clamp(2, 16);
     let (mut e_tree, mut e_const, mut e_rule) = (0.0, 0.0, 0.0);
@@ -1260,11 +1392,85 @@ pub(crate) fn evaluate_front_end(fe: &SpeechFrontEnd) -> Result<FeEval, String> 
         rom_bytes,
         oov_cart_acc,
         oov_nrl_acc,
-        stream_phone_acc,
-        dur_tree_mae_ms: e_tree / n,
-        dur_const_mae_ms: e_const / n,
-        dur_rule_mae_ms: e_rule / n,
+        lex_roundtrip_hits,
+        lex_roundtrip_total,
+        oov_words_in_lexicon,
+        oov_sample_exact,
+        oov_sample_total: oov_sample.len(),
+        oov_sample_phone_edits,
+        synthetic_dur_tree_mae_ms: e_tree / n,
+        synthetic_dur_const_mae_ms: e_const / n,
+        synthetic_dur_rule_mae_ms: e_rule / n,
+        synthetic_dur_train_rows: dur_train.len(),
+        synthetic_dur_held_rows: dur_test.len(),
     })
+}
+
+/// The gates `speech-fe-check` applies to an evaluation, kept apart from the
+/// emulator run so planted failures can be tested without a core.
+fn gate_eval(eval: &FeEval, dur_leaves: usize) -> Result<(), String> {
+    if eval.rom_bytes > MAX_MODEL_BYTES {
+        return Err(format!("front end {} B > 16 KiB", eval.rom_bytes));
+    }
+    if eval.oov_cart_acc <= eval.oov_nrl_acc + 0.10 {
+        return Err(format!(
+            "CART LTS OOV {:.1}% did not beat hand-rule baseline {:.1}% by >=10 pts",
+            eval.oov_cart_acc * 100.0,
+            eval.oov_nrl_acc * 100.0
+        ));
+    }
+    if eval.lex_roundtrip_hits != eval.lex_roundtrip_total {
+        return Err(format!(
+            "lexicon round trip {}/{}: packed table does not return its own entries",
+            eval.lex_roundtrip_hits, eval.lex_roundtrip_total
+        ));
+    }
+    if eval.oov_words_in_lexicon != 0 {
+        return Err(format!(
+            "{} held-out OOV words resolve through the lexicon",
+            eval.oov_words_in_lexicon
+        ));
+    }
+    if eval.oov_sample_phone_edits > OOV_SAMPLE_MAX_PHONE_EDITS {
+        return Err(format!(
+            "OOV sample carries {} phone edits > {OOV_SAMPLE_MAX_PHONE_EDITS} ({}/{} words exact)",
+            eval.oov_sample_phone_edits, eval.oov_sample_exact, eval.oov_sample_total
+        ));
+    }
+    if eval.synthetic_dur_tree_mae_ms >= eval.synthetic_dur_rule_mae_ms
+        || eval.synthetic_dur_tree_mae_ms >= eval.synthetic_dur_const_mae_ms
+    {
+        return Err(format!(
+            "synthetic fixture duration tree MAE {:.2} ms did not beat rule {:.2} ms and const {:.2} ms",
+            eval.synthetic_dur_tree_mae_ms,
+            eval.synthetic_dur_rule_mae_ms,
+            eval.synthetic_dur_const_mae_ms
+        ));
+    }
+    if dur_leaves > 64 {
+        return Err(format!("duration tree has {dur_leaves} > 64 leaves"));
+    }
+    Ok(())
+}
+
+/// The evidence half of the `speech-fe-check` line. Each figure is labelled for
+/// what it measures.
+fn eval_summary(eval: &FeEval, dur_leaves: usize) -> String {
+    format!(
+        "OOV LTS {:.1}% vs rules {:.1}% | lexicon round trip {}/{} (table integrity, not accuracy), OOV sample {}/{} words exact | synthetic fixture dur MAE {:.2} ms ({} leaves) vs rule {:.2} ms / const {:.2} ms, {}/{} synthetic train/held rows (generator recovery, not real speech)",
+        eval.oov_cart_acc * 100.0,
+        eval.oov_nrl_acc * 100.0,
+        eval.lex_roundtrip_hits,
+        eval.lex_roundtrip_total,
+        eval.oov_sample_exact,
+        eval.oov_sample_total,
+        eval.synthetic_dur_tree_mae_ms,
+        dur_leaves,
+        eval.synthetic_dur_rule_mae_ms,
+        eval.synthetic_dur_const_mae_ms,
+        eval.synthetic_dur_train_rows,
+        eval.synthetic_dur_held_rows,
+    )
 }
 
 const BENCH_CASES: [&str; 6] = [
@@ -1308,38 +1514,15 @@ fn build_rom(repo: &Path, fe: &SpeechFrontEnd) -> Result<Vec<u8>, String> {
 }
 
 /// Run `speech-fe-check --core <libretro.so>`: validates `t4s-pkg-v1` family 4,
-/// checks held-out OOV LTS and duration MAE gates, and verifies T0 exact 65816
-/// replay across all 6 utterances on the libretro core.
+/// checks the held-out OOV LTS gate, the lexicon table round trip, the synthetic
+/// duration fixture recovery gate (not a real-speech accuracy), and verifies T0
+/// exact 65816 replay across all 6 utterances on the libretro core.
 pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let core = flag_path(args, "--core").ok_or("speech-fe-check requires --core <libretro.so>")?;
     let fe = SpeechFrontEnd::train()?;
     let pkg_sha = fe.validate_package()?;
     let eval = evaluate_front_end(&fe)?;
-    if eval.rom_bytes > MAX_MODEL_BYTES {
-        return Err(format!("front end {} B > 16 KiB", eval.rom_bytes));
-    }
-    if eval.oov_cart_acc <= eval.oov_nrl_acc + 0.10 {
-        return Err(format!(
-            "CART LTS OOV {:.1}% did not beat hand-rule baseline {:.1}% by >=10 pts",
-            eval.oov_cart_acc * 100.0,
-            eval.oov_nrl_acc * 100.0
-        ));
-    }
-    if eval.stream_phone_acc < 0.97 {
-        return Err(format!(
-            "token-weighted stream accuracy {:.1}% < 97.0%",
-            eval.stream_phone_acc * 100.0
-        ));
-    }
-    if eval.dur_tree_mae_ms >= eval.dur_rule_mae_ms || eval.dur_tree_mae_ms >= eval.dur_const_mae_ms {
-        return Err(format!(
-            "duration tree MAE {:.2} ms did not beat rule {:.2} ms and const {:.2} ms",
-            eval.dur_tree_mae_ms, eval.dur_rule_mae_ms, eval.dur_const_mae_ms
-        ));
-    }
-    if fe.dur_leaf_count() > 64 {
-        return Err(format!("duration tree has {} > 64 leaves", fe.dur_leaf_count()));
-    }
+    gate_eval(&eval, fe.dur_leaf_count())?;
 
     let rom = build_rom(repo, &fe)?;
     let run = emu::drive(&core, &rom, Some((0x0010, 1)), 120, false, None)?;
@@ -1392,7 +1575,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     }
 
     Ok(format!(
-        "speech-fe-check {} OK (T0 exact, {}f, {} B <= 16 KiB, pkg {}) | {} cases, {} events ({} lex / {} OOV LTS, {} LTS leaves) | OOV LTS {:.1}% vs rules {:.1}% | stream {:.1}% | dur MAE {:.2} ms ({} leaves) vs rule {:.2} ms / const {:.2} ms",
+        "speech-fe-check {} OK (T0 exact, {}f, {} B <= 16 KiB, pkg {}) | {} cases, {} events ({} lex / {} OOV LTS, {} LTS leaves) | {}",
         &sfc::sha256_hex(&rom)[..12],
         run.frames,
         eval.rom_bytes,
@@ -1402,13 +1585,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         total_lex,
         total_lts,
         fe.lts_leaf_count(),
-        eval.oov_cart_acc * 100.0,
-        eval.oov_nrl_acc * 100.0,
-        eval.stream_phone_acc * 100.0,
-        eval.dur_tree_mae_ms,
-        fe.dur_leaf_count(),
-        eval.dur_rule_mae_ms,
-        eval.dur_const_mae_ms,
+        eval_summary(&eval, fe.dur_leaf_count()),
     ))
 }
 
@@ -1431,13 +1608,149 @@ mod tests {
             eval.oov_cart_acc,
             eval.oov_nrl_acc
         );
-        assert!(eval.stream_phone_acc >= 0.97, "stream {:.3}", eval.stream_phone_acc);
-        assert!(eval.dur_tree_mae_ms < eval.dur_rule_mae_ms);
-        assert!(eval.dur_tree_mae_ms < eval.dur_const_mae_ms);
+        assert_eq!(eval.lex_roundtrip_hits, eval.lex_roundtrip_total);
+        assert_eq!(eval.lex_roundtrip_total, LEXICON.len());
+        assert_eq!(eval.oov_words_in_lexicon, 0);
+        assert!(eval.oov_sample_phone_edits <= OOV_SAMPLE_MAX_PHONE_EDITS);
+        assert!(eval.synthetic_dur_tree_mae_ms < eval.synthetic_dur_rule_mae_ms);
+        assert!(eval.synthetic_dur_tree_mae_ms < eval.synthetic_dur_const_mae_ms);
+        gate_eval(&eval, fe.dur_leaf_count()).unwrap();
 
         // Verify question terminal rise vs statement terminal fall on identical words.
         let stmt = fe.synthesize_utterance("SHE HEARD A REAL BIRD.");
         let ques = fe.synthesize_utterance("SHE HEARD A REAL BIRD?");
         assert!(ques.events.last().unwrap().f0_pitch > stmt.events.last().unwrap().f0_pitch);
+    }
+
+    /// The cartridge receives `pack_bank1`. Its bytes are pinned so a change to the
+    /// lexicon, the LTS pairs, the synthetic duration generator or a fit is visible
+    /// as a ROM change.
+    #[test]
+    fn packed_front_end_bytes_are_pinned() {
+        let fe = SpeechFrontEnd::train().unwrap();
+        let blob = fe.pack_bank1(BENCH_CASES.len() as u16).unwrap();
+        assert_eq!(blob.len(), 3_677);
+        assert_eq!(
+            sfc::sha256_hex(&blob),
+            "ef329a7d5383ab071f7e8eecbe63b3366aa37536321dbd1c659f5e1ef49442d6"
+        );
+    }
+
+    #[test]
+    fn symbol_set_digest_is_bound_to_the_phone_inventory() {
+        for (i, &(id, _)) in PHONE_INVENTORY.iter().enumerate() {
+            assert_eq!(usize::from(id), i, "inventory out of index order");
+        }
+        let base = symbol_set_sha256();
+        assert_ne!(base, sfc::sha256_hex(b"option-a-phones-24-v1"));
+
+        let mut renamed = PHONE_INVENTORY;
+        renamed[5].1 = "OW";
+        assert_ne!(sfc::sha256_hex(&symbol_set_bytes(&renamed)), base);
+
+        let mut swapped = PHONE_INVENTORY;
+        swapped.swap(20, 21);
+        assert_ne!(sfc::sha256_hex(&symbol_set_bytes(&swapped)), base);
+
+        assert_ne!(sfc::sha256_hex(&symbol_set_bytes(&PHONE_INVENTORY[..23])), base);
+    }
+
+    #[test]
+    fn corpus_digest_is_bound_to_every_training_row() {
+        let (dur_train, dur_held) = synthetic_duration_fixture();
+        let digest = |lex: &[(&str, &[u8])], lts: &[AlignedWord], dur: &[([u8; 8], f64)]| {
+            sfc::sha256_hex(&training_corpus_bytes(lex, lts, dur))
+        };
+        let base = digest(LEXICON, LTS_TRAIN, &dur_train);
+        assert_eq!(base, training_corpus_sha256());
+        assert_ne!(base, sfc::sha256_hex(b"tokens4snes-speech-fe-v1"));
+
+        // One lexicon pronunciation changed by one phone.
+        let mut lex = LEXICON.to_vec();
+        const ALT_THE: &[u8] = &[cv(P_HH), v(P_IY)];
+        assert_eq!(lex[0].0, "THE");
+        lex[0].1 = ALT_THE;
+        assert_ne!(digest(&lex, LTS_TRAIN, &dur_train), base);
+
+        // One lexicon row dropped.
+        assert_ne!(digest(&LEXICON[1..], LTS_TRAIN, &dur_train), base);
+
+        // One letter alignment changed in one LTS row.
+        let mut lts = LTS_TRAIN.to_vec();
+        const ALT_SHIP: &[(u8, u8, u8)] = &[e1(c(P_S)), E0, e1(v(P_IH)), e1(c(P_P))];
+        assert_eq!(lts[0].word, "SHIP");
+        lts[0].align = ALT_SHIP;
+        assert_ne!(digest(LEXICON, &lts, &dur_train), base);
+
+        // One synthetic duration target changed by one millisecond.
+        let mut dur = dur_train.clone();
+        dur[10].1 += 1.0;
+        assert_ne!(digest(LEXICON, LTS_TRAIN, &dur), base);
+
+        // One synthetic duration feature changed.
+        let mut feat = dur_train.clone();
+        feat[10].0[7] ^= 1;
+        assert_ne!(digest(LEXICON, LTS_TRAIN, &feat), base);
+
+        // Held-out rows are not training rows.
+        assert_ne!(digest(LEXICON, LTS_TRAIN, &dur_held), base);
+    }
+
+    #[test]
+    fn held_out_oov_words_are_disjoint_from_training_words() {
+        for &(word, _) in OOV_TEST_WORDS {
+            assert!(LEXICON.iter().all(|&(w, _)| w != word), "{word} is in the lexicon");
+            assert!(LTS_TRAIN.iter().all(|a| a.word != word), "{word} is an LTS training word");
+        }
+    }
+
+    /// Planted failures: each gate must trip on its own defect.
+    #[test]
+    fn eval_gates_trip_on_planted_defects() {
+        let fe = SpeechFrontEnd::train().unwrap();
+        let leaves = fe.dur_leaf_count();
+        let good = || evaluate_front_end(&fe).unwrap();
+        gate_eval(&good(), leaves).unwrap();
+
+        let mut e = good();
+        e.lex_roundtrip_hits -= 1;
+        assert!(gate_eval(&e, leaves).unwrap_err().contains("lexicon round trip"));
+
+        let mut e = good();
+        e.oov_words_in_lexicon = 1;
+        assert!(gate_eval(&e, leaves).unwrap_err().contains("resolve through the lexicon"));
+
+        let mut e = good();
+        e.oov_sample_phone_edits = OOV_SAMPLE_MAX_PHONE_EDITS + 1;
+        assert!(gate_eval(&e, leaves).unwrap_err().contains("OOV sample"));
+
+        let mut e = good();
+        e.synthetic_dur_tree_mae_ms = e.synthetic_dur_rule_mae_ms;
+        assert!(gate_eval(&e, leaves).unwrap_err().contains("synthetic fixture duration"));
+
+        let mut e = good();
+        e.oov_cart_acc = e.oov_nrl_acc + 0.10;
+        assert!(gate_eval(&e, leaves).unwrap_err().contains("CART LTS OOV"));
+
+        assert!(gate_eval(&good(), 65).unwrap_err().contains("> 64 leaves"));
+
+        // A lexicon with one corrupted pool byte no longer round trips.
+        let mut broken = SpeechFrontEnd::train().unwrap();
+        let last = broken.lex_pool.len() - 1;
+        broken.lex_pool[last] ^= 0x01;
+        let e = evaluate_front_end(&broken).unwrap();
+        assert_eq!(e.lex_roundtrip_hits + 1, e.lex_roundtrip_total);
+        assert!(gate_eval(&e, leaves).is_err());
+    }
+
+    #[test]
+    fn evidence_line_labels_synthetic_and_round_trip_figures() {
+        let fe = SpeechFrontEnd::train().unwrap();
+        let line = eval_summary(&evaluate_front_end(&fe).unwrap(), fe.dur_leaf_count());
+        assert!(line.contains("synthetic fixture dur MAE"));
+        assert!(line.contains("not real speech"));
+        assert!(line.contains("lexicon round trip"));
+        assert!(line.contains("not accuracy"));
+        assert!(!line.contains("stream"));
     }
 }

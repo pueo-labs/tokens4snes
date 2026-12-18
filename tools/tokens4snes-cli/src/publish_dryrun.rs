@@ -7,10 +7,7 @@
 
 use crate::bell_below;
 use crate::idea_machine;
-use crate::model_pkg::{
-    self, CorpusRole, EmitMode, LayerOp, LayerSpec, ModelFamily, PackageManifest, RoundingRule,
-    SealedBinding, TensorFormat, TensorSpec,
-};
+use crate::model_pkg;
 use crate::rights_gate::{self, LicenseClass, RightsRow};
 use crate::scratch::Scratch;
 use crate::sfc;
@@ -20,7 +17,6 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-const SEALED_DECISIONS_PATH: &str = "test/sealed/decisions-eval-v1.tsv";
 const FORBIDDEN_CORPUS_NAMES: &[&str] = &[
     "train.txt",
     "train.tsv",
@@ -66,6 +62,10 @@ struct MetricLine {
     summary: String,
 }
 
+/// Marks a field that has no committed evidence yet. The validator accepts
+/// 64 lowercase hex digits only, so a rights row carrying this cannot stage.
+const NO_DIGEST: &str = "MISSING";
+
 struct CardSpec {
     profile: CardProfile,
     model_name: &'static str,
@@ -94,6 +94,7 @@ struct CardSpec {
 }
 
 fn bell_below_spec(pkg_sha: String) -> CardSpec {
+    let fit = bell_below::evaluate(&bell_below::JuxtModel::train());
     CardSpec {
         profile: CardProfile::BellBelowV1,
         model_name: "bell-below-juxtaposition-v1",
@@ -101,10 +102,10 @@ fn bell_below_spec(pkg_sha: String) -> CardSpec {
         release_status: "READY_FOR_OWNER_REVIEW (manual upload gated on #49 and #171)",
         share_alike_blocked: false,
         architecture: "4-class x 8-feature int8 linear classifier with 16-bit signed biases and margin >= 10 abstention gate",
-        param_and_budget: "36 parameters (32 int8 weights + 4 int16 biases = 40 B ROM table [measured]); 32 KiB SlowROM LoROM + 8 KiB battery SRAM, Mode-7 safe, 0 KiB extra WRAM inference buffer [measured]",
+        param_and_budget: "36 parameters (32 int8 weights + 4 int16 biases, packed as a 40 B ROM table); 32 KiB SlowROM LoROM + 8 KiB battery SRAM",
         tokenizer_name: "bell-juxt-classes-4",
         tokenizer_size: 4,
-        tokenizer_sha256: sfc::sha256_hex(b"bell-juxt-classes-4-v1"),
+        tokenizer_sha256: sfc::sha256_hex(bell_below::CLASS_NAMES.join("\n").as_bytes()),
         checkpoint_label: "t4s-pkg-v1 package manifest SHA-256",
         checkpoint_sha256: pkg_sha,
         trainer_rev: "rust-std-bell-below-v1",
@@ -112,14 +113,14 @@ fn bell_below_spec(pkg_sha: String) -> CardSpec {
         backend: "cpu (deterministic integer fit)",
         rounding_contract: "floor-shift, act_frac_bits=0, logit_frac_bits=0, accum_bits=24",
         parity_tier: "T0 (exact 65816 integer kernel parity on Snes9x 1.63 and Mesen-S; emulator, not physical SNES hardware)",
-        parity_receipt: "ROM c2954178a5ac... matched Rust JuxtModel bit for bit (PAIR LEDGER + BELL -> UNLOCK_SEAL, score=18, margin=19) under --power-on random:1 on Snes9x 1.63 and Mesen-S",
+        parity_receipt: "The reproduction command builds the cartridge and compares its class, score and margin with the Rust JuxtModel on each core; the ROM digest of the recorded run is in docs/verification.md",
         repro_command: "tokens4snes-cli bell-below-check --core <snes9x_or_mesen_s_libretro.so>",
         intended_use: "In-cartridge witness juxtaposition scoring for The Bell Below with SELECT MODEL OFF authored fallback.",
-        cannot_do: "Cannot parse arbitrary English sentences, generalize beyond its 8 engineered witness features, or substitute for a general assistant. No human playtest or physical SNES console run has been completed yet (#222, #68).",
+        cannot_do: "Cannot parse arbitrary English sentences or substitute for a general assistant. It fits six authored pairs; two unseen pairings are too few to estimate generalization. No human playtest or physical SNES console run has been completed yet (#222, #68).",
         rights: vec![RightsRow {
             source: "owned-bell-below-witness-pairs".into(),
             revision: "v1 (cutoff 2026-12-15)".into(),
-            sha256: sfc::sha256_hex(b"tokens4snes-bell-below-v1"),
+            sha256: sfc::sha256_hex(&bell_below::train_bytes()),
             license: "Apache-2.0".into(),
             teacher: "owned-witness-rubric-v1".into(),
             teacher_license: "Apache-2.0".into(),
@@ -132,18 +133,18 @@ fn bell_below_spec(pkg_sha: String) -> CardSpec {
         }],
         metrics: vec![
             MetricLine {
-                split: "held-out pairs",
-                description: "Learned int8 juxtaposition accuracy",
-                hits: Some(8),
-                total: Some(8),
-                summary: "8/8 (100.0%) vs 4/8 authored control".into(),
+                split: "fitted pairs",
+                description: "Authored pairs the weights were fitted to; a fit check, not an accuracy estimate",
+                hits: None,
+                total: None,
+                summary: format!("{}/{}", fit.fitted, fit.fitted_total),
             },
             MetricLine {
-                split: "authored control",
-                description: "Authored baseline on identical held-out pairs",
-                hits: Some(4),
-                total: Some(8),
-                summary: "4/8 (50.0%)".into(),
+                split: "unseen pairings",
+                description: "Feature pairings absent from the fitted pairs; too few to estimate generalization",
+                hits: Some(fit.novel),
+                total: Some(fit.novel_total),
+                summary: format!("{}/{}", fit.novel, fit.novel_total),
             },
         ],
         missing_fields: vec![
@@ -155,8 +156,7 @@ fn bell_below_spec(pkg_sha: String) -> CardSpec {
 }
 
 fn idea_critic_spec(pkg_sha: String) -> CardSpec {
-    let critic = idea_machine::train_pitch_critic();
-    let pack_sha = sfc::sha256_hex(&critic.pack());
+    let probe = idea_machine::evaluate_probe_seeds(&idea_machine::train_pitch_critic());
     CardSpec {
         profile: CardProfile::IdeaCriticV1,
         model_name: "idea-machine-pitch-critic-v1",
@@ -164,41 +164,41 @@ fn idea_critic_spec(pkg_sha: String) -> CardSpec {
         release_status: "READY_FOR_OWNER_REVIEW (manual upload gated on #49 and #171)",
         share_alike_blocked: false,
         architecture: "Factorized bilinear int8 coherence critic (4x8 genre-hook + 8x8 hook-twist + 4x4 genre-feel + 4 biases)",
-        param_and_budget: "116 int8 parameters (116 B ROM table [measured]); 32 KiB SlowROM LoROM + 8 KiB T4S Slot v1 SRAM, Mode-7 safe [measured]",
+        param_and_budget: "116 int8 parameters (116 B ROM table); 32 KiB SlowROM LoROM + 8 KiB T4S Slot v1 SRAM",
         tokenizer_name: "idea-pitch-vocab-4x8x8x4",
         tokenizer_size: 24,
-        tokenizer_sha256: sfc::sha256_hex(b"idea-pitch-vocab-4x8x8x4-v1"),
+        tokenizer_sha256: idea_machine::pitch_symbol_set_sha256(),
         checkpoint_label: "t4s-pkg-v1 package manifest SHA-256",
         checkpoint_sha256: pkg_sha,
         trainer_rev: "rust-std-idea-critic-v1",
         seed: "257 (0x0101)",
-        backend: "cpu (deterministic integer fit)",
+        backend: "cpu (authored integer table, no fitting step)",
         rounding_contract: "floor-shift, act_frac_bits=0, logit_frac_bits=0, accum_bits=24",
         parity_tier: "T0 (exact 65816 integer kernel parity on Snes9x 1.63 and Mesen-S; emulator, not physical SNES hardware)",
-        parity_receipt: "ROM c753d9085df4... matched Rust PitchCritic bit for bit across PLAN->CRITIQUE->REVISE, Round 1 B-cancel, 21x21 RGB hand-off matrix, and T4S Slot v1 SRAM under --power-on random:1 on Snes9x 1.63 and Mesen-S",
+        parity_receipt: "The reproduction command builds the cartridge and compares its plan, critique and revise loop with the Rust PitchCritic on each core; the ROM digest of the recorded run is in docs/verification.md",
         repro_command: "tokens4snes-cli idea-machine-check --core <snes9x_or_mesen_s_libretro.so>",
         intended_use: "On-console 2-round pitch critique and revision for Idea Machine exporting IdeaPitch records into game-maker.",
-        cannot_do: "Cannot write free-form game design prose, evaluate unencoded genres outside its 4x8x8x4 slot grammar, or guarantee commercial game quality. Blind human pitch ranking remains open (#69, #79).",
+        cannot_do: "Cannot write free-form game design prose, evaluate unencoded genres outside its 4x8x8x4 slot grammar, or guarantee commercial game quality. The weights are an authored coherence table, so a higher score means the search followed that table, not that a pitch is better. Blind human pitch ranking remains open (#69, #79).",
         rights: vec![RightsRow {
-            source: "owned-pitch-grammar-triples".into(),
+            source: "owned-pitch-coherence-pair-tables".into(),
             revision: "v1 (cutoff 2026-12-15)".into(),
-            sha256: pack_sha,
+            sha256: idea_machine::pitch_rubric_sha256(),
             license: "Apache-2.0".into(),
             teacher: "owned-pitch-coherence-rubric-v1".into(),
             teacher_license: "Apache-2.0".into(),
             teacher_rev: "v1".into(),
-            role: "ship-training-data".into(),
+            role: "ship-authored-table".into(),
             rom_eligible: true,
             share_alike: false,
             obligations: "retain Apache-2.0 notice".into(),
             attribution: "Tokens4SNES project-authored original pitch rubric".into(),
         }],
         metrics: vec![MetricLine {
-            split: "held-out seeds",
-            description: "2-round PLAN->CRITIQUE->REVISE beats single-pass seed",
-            hits: Some(32),
-            total: Some(32),
-            summary: "32/32 seeds improved (mean coherence 14.7 -> 72.4)".into(),
+            split: "probe seeds",
+            description: "Search objective and structural checks; no independent quality measure exists",
+            hits: None,
+            total: None,
+            summary: probe.summary(),
         }],
         missing_fields: vec![
             "Blind human pitch ranking study (#69, #79): not yet collected.",
@@ -220,7 +220,7 @@ fn harbor_35m_pre1_spec() -> CardSpec {
         release_status: "HOST_EXPERIMENT_ONLY (BLOCKED_PENDING_171: share-alike pre-mix1 data + missing integer/parity receipts)",
         share_alike_blocked: true,
         architecture: "5-layer decoder transformer: dim=256, hidden=688, layers=5, heads=8, kv_heads=1, vocab=512, context=256",
-        param_and_budget: "~3.5M parameters [estimate]; host float/int8 stand-in only (does NOT fit 512 KiB stock board; awaits frozen 4 MiB / 6 MiB cartridge architecture and kernel receipts)",
+        param_and_budget: "about 3.5M parameters by shape arithmetic; host float/int8 stand-in only (does NOT fit 512 KiB stock board; awaits frozen 4 MiB / 6 MiB cartridge architecture and kernel receipts)",
         tokenizer_name: "tok512.bin (pinned SentencePiece/BPE 512-piece vocabulary)",
         tokenizer_size: 512,
         tokenizer_sha256: sfc::EXPECTED_TOK_SHA256.to_string(),
@@ -228,7 +228,7 @@ fn harbor_35m_pre1_spec() -> CardSpec {
         checkpoint_sha256: "MISSING (local RTX 4090 run directory E:/ML/runs/pre1-s1 run.json not committed to git)".into(),
         trainer_rev: "MISSING (supply run.json via tokens4snes-train model-card --run <dir>)",
         seed: "MISSING (read from local run.json config_fields.seed)",
-        backend: "cuda (RTX 4090 measured host rate ~129K tok/s; exact GPU/driver from local segments.tsv)",
+        backend: "cuda (GPU, driver and host rate live in the local segments.tsv and are not committed)",
         rounding_contract: "host post-hoc int8 calibration study only; single-rounding QAT contract pending final 4M/6M architecture",
         parity_tier: "host-only (NO emulator T1/T2 cartridge parity; speed estimates are host training rates, not console speed)",
         parity_receipt: "MISSING (no 65816 cartridge build or dual-core Snes9x/Mesen-S replay exists for the 3.5M stand-in shape)",
@@ -239,7 +239,7 @@ fn harbor_35m_pre1_spec() -> CardSpec {
             RightsRow {
                 source: "pre-mix1-wikipedia-derived".into(),
                 revision: "snapshot-pending-local-corpus-manifest".into(),
-                sha256: sfc::sha256_hex(b"placeholder-pre-mix1-wikipedia-pending-local-manifest"),
+                sha256: NO_DIGEST.into(),
                 license: "CC-BY-SA-4.0+GFDL".into(),
                 teacher: "none".into(),
                 teacher_license: "n/a".into(),
@@ -253,7 +253,7 @@ fn harbor_35m_pre1_spec() -> CardSpec {
             RightsRow {
                 source: "pre-mix1-chat-openmdw".into(),
                 revision: "snapshot-pending-local-corpus-manifest".into(),
-                sha256: sfc::sha256_hex(b"placeholder-pre-mix1-chat-openmdw-pending-local-manifest"),
+                sha256: NO_DIGEST.into(),
                 license: "OpenMDW-1.1".into(),
                 teacher: "none".into(),
                 teacher_license: "n/a".into(),
@@ -344,7 +344,7 @@ fn render_card(spec: &CardSpec) -> String {
             r.teacher_rev,
             if r.rom_eligible { "yes" } else { "no" },
             if r.share_alike { "yes" } else { "no" },
-            &r.sha256[..16],
+            r.sha256.get(..16).unwrap_or(&r.sha256),
             r.obligations,
         );
     }
@@ -365,218 +365,18 @@ fn render_card(spec: &CardSpec) -> String {
     out
 }
 
-/// Write canonical `t4s-pkg-v1` package directory for `bell-below-v1` and return
-/// its verified manifest SHA-256.
-fn stage_bell_below_package(repo: &Path, pkg_dir: &Path) -> Result<String, String> {
+/// Stage the Bell Below package with the module's own writer, so the staged
+/// manifest cannot drift from the one `bell-below-check` validates.
+fn stage_bell_below_package(pkg_dir: &Path) -> Result<String, String> {
     fs::create_dir_all(pkg_dir).map_err(|e| format!("create {}: {e}", pkg_dir.display()))?;
-    let model = bell_below::JuxtModel::train();
-    let packed = model.pack_40b();
-    let mut w_bytes = Vec::with_capacity(32);
-    let mut b_bytes = Vec::with_capacity(8);
-    for c in 0..4 {
-        w_bytes.extend_from_slice(&packed[c * 10..c * 10 + 8]);
-        b_bytes.extend_from_slice(&packed[c * 10 + 8..c * 10 + 10]);
-    }
-    fs::write(pkg_dir.join("bell_juxt_w.bin"), &w_bytes)
-        .map_err(|e| format!("write bell_juxt_w.bin: {e}"))?;
-    fs::write(pkg_dir.join("bell_juxt_b.bin"), &b_bytes)
-        .map_err(|e| format!("write bell_juxt_b.bin: {e}"))?;
-    let sealed_sha = rights_gate::sha256_stream_file(&repo.join(SEALED_DECISIONS_PATH))?;
-
-    let manifest = PackageManifest {
-        family: ModelFamily::DecisionPolicy,
-        name: "bell-below-juxtaposition-v1".into(),
-        rounding: RoundingRule::FloorShift,
-        act_frac_bits: 0,
-        logit_frac_bits: 0,
-        accum_bits: 24,
-        symbol_set_name: "bell-juxt-classes-4".into(),
-        symbol_set_size: 4,
-        symbol_set_sha256: sfc::sha256_hex(b"bell-juxt-classes-4-v1"),
-        emit_mode: EmitMode::RomPack,
-        recipe: "witness-juxtaposition-linear-i8-v1".into(),
-        seed: 222,
-        trainer_rev: "rust-std-bell-below-v1".into(),
-        backend: "cpu".into(),
-        optimizer: "exact-margin-i8".into(),
-        schedule: "fixed".into(),
-        updates: 1,
-        parent_sha256: None,
-        corpus_source: "owned-bell-below-witness-pairs".into(),
-        corpus_rev: "v1".into(),
-        corpus_license: "Apache-2.0".into(),
-        corpus_role: CorpusRole::Ship,
-        corpus_split_rule: "held-out-juxtaposition-pairs".into(),
-        corpus_sha256: sfc::sha256_hex(b"tokens4snes-bell-below-v1"),
-        teacher_spec: "owned-witness-rubric-v1".into(),
-        judge_rubric: "juxtaposition-accuracy-vs-recombination-v1".into(),
-        eval_dev_summary: "8/8 held-out vs 4/8 authored control".into(),
-        eval_sealed_sha256: None,
-        sealed: vec![SealedBinding {
-            path: SEALED_DECISIONS_PATH.into(),
-            sha256: sealed_sha,
-        }],
-        corpus_docs: Vec::new(),
-        layers: vec![LayerSpec {
-            index: 0,
-            op: LayerOp::I8Proj,
-            rows: 4,
-            cols: 8,
-            format: TensorFormat::I8,
-            shift: 0,
-            accum_bound: 130_000,
-            tensor_name: "bell_juxt_w".into(),
-            scale_tensor: None,
-        }],
-        tensors: vec![
-            TensorSpec {
-                name: "bell_juxt_w".into(),
-                rel_path: "bell_juxt_w.bin".into(),
-                format: TensorFormat::I8,
-                shape: vec![4, 8],
-                bytes: w_bytes.len(),
-                sha256: sfc::sha256_hex(&w_bytes),
-            },
-            TensorSpec {
-                name: "bell_juxt_b".into(),
-                rel_path: "bell_juxt_b.bin".into(),
-                format: TensorFormat::I16Le,
-                shape: vec![4],
-                bytes: b_bytes.len(),
-                sha256: sfc::sha256_hex(&b_bytes),
-            },
-        ],
-    };
-    let mp = pkg_dir.join("manifest.t4s");
-    fs::write(&mp, manifest.render()).map_err(|e| format!("write manifest.t4s: {e}"))?;
-    let rep = model_pkg::check_package(&mp)?;
-    Ok(rep.manifest_sha256)
+    bell_below::JuxtModel::train().write_package(pkg_dir)
 }
 
-/// Write canonical `t4s-pkg-v1` package directory for `idea-critic-v1` and
-/// return its verified manifest SHA-256.
+/// Stage the pitch critic package with the module's own writer.
 fn stage_idea_critic_package(repo: &Path, pkg_dir: &Path) -> Result<String, String> {
     fs::create_dir_all(pkg_dir).map_err(|e| format!("create {}: {e}", pkg_dir.display()))?;
-    let critic = idea_machine::train_pitch_critic();
-    let packed = critic.pack();
-    let w_gh = &packed[0..32];
-    let w_ht = &packed[32..96];
-    let w_gf = &packed[96..112];
-    let b_g = &packed[112..116];
-    fs::write(pkg_dir.join("w_gh.bin"), w_gh).map_err(|e| e.to_string())?;
-    fs::write(pkg_dir.join("w_ht.bin"), w_ht).map_err(|e| e.to_string())?;
-    fs::write(pkg_dir.join("w_gf.bin"), w_gf).map_err(|e| e.to_string())?;
-    fs::write(pkg_dir.join("b_g.bin"), b_g).map_err(|e| e.to_string())?;
-    let sealed_sha = rights_gate::sha256_stream_file(&repo.join(SEALED_DECISIONS_PATH))?;
-
-    let manifest = PackageManifest {
-        family: ModelFamily::Critic,
-        name: "idea-machine-pitch-critic-v1".into(),
-        rounding: RoundingRule::FloorShift,
-        act_frac_bits: 0,
-        logit_frac_bits: 0,
-        accum_bits: 24,
-        symbol_set_name: "idea-pitch-vocab-4x8x8x4".into(),
-        symbol_set_size: 24,
-        symbol_set_sha256: sfc::sha256_hex(b"idea-pitch-vocab-4x8x8x4-v1"),
-        emit_mode: EmitMode::RomPack,
-        recipe: "bilinear-coherence-critic-i8-v1".into(),
-        seed: 0x0101,
-        trainer_rev: "rust-std-idea-critic-v1".into(),
-        backend: "cpu".into(),
-        optimizer: "grammar-margin-i8".into(),
-        schedule: "fixed".into(),
-        updates: 1,
-        parent_sha256: None,
-        corpus_source: "owned-pitch-grammar-triples".into(),
-        corpus_rev: "v1".into(),
-        corpus_license: "Apache-2.0".into(),
-        corpus_role: CorpusRole::Ship,
-        corpus_split_rule: "held-out-seed-split-32".into(),
-        corpus_sha256: sfc::sha256_hex(&packed),
-        teacher_spec: "owned-pitch-coherence-rubric-v1".into(),
-        judge_rubric: "agentic-vs-single-pass-coherence-v1".into(),
-        eval_dev_summary: "32/32 held-out seeds improved (mean 14.7 -> 72.4)".into(),
-        eval_sealed_sha256: None,
-        sealed: vec![SealedBinding {
-            path: SEALED_DECISIONS_PATH.into(),
-            sha256: sealed_sha,
-        }],
-        corpus_docs: Vec::new(),
-        layers: vec![
-            LayerSpec {
-                index: 0,
-                op: LayerOp::I8Proj,
-                rows: 4,
-                cols: 8,
-                format: TensorFormat::I8,
-                shift: 0,
-                accum_bound: 130_000,
-                tensor_name: "w_gh".into(),
-                scale_tensor: None,
-            },
-            LayerSpec {
-                index: 1,
-                op: LayerOp::I8Proj,
-                rows: 8,
-                cols: 8,
-                format: TensorFormat::I8,
-                shift: 0,
-                accum_bound: 130_000,
-                tensor_name: "w_ht".into(),
-                scale_tensor: None,
-            },
-            LayerSpec {
-                index: 2,
-                op: LayerOp::I8Proj,
-                rows: 4,
-                cols: 4,
-                format: TensorFormat::I8,
-                shift: 0,
-                accum_bound: 130_000,
-                tensor_name: "w_gf".into(),
-                scale_tensor: None,
-            },
-        ],
-        tensors: vec![
-            TensorSpec {
-                name: "w_gh".into(),
-                rel_path: "w_gh.bin".into(),
-                format: TensorFormat::I8,
-                shape: vec![4, 8],
-                bytes: w_gh.len(),
-                sha256: sfc::sha256_hex(w_gh),
-            },
-            TensorSpec {
-                name: "w_ht".into(),
-                rel_path: "w_ht.bin".into(),
-                format: TensorFormat::I8,
-                shape: vec![8, 8],
-                bytes: w_ht.len(),
-                sha256: sfc::sha256_hex(w_ht),
-            },
-            TensorSpec {
-                name: "w_gf".into(),
-                rel_path: "w_gf.bin".into(),
-                format: TensorFormat::I8,
-                shape: vec![4, 4],
-                bytes: w_gf.len(),
-                sha256: sfc::sha256_hex(w_gf),
-            },
-            TensorSpec {
-                name: "b_g".into(),
-                rel_path: "b_g.bin".into(),
-                format: TensorFormat::I8,
-                shape: vec![4],
-                bytes: b_g.len(),
-                sha256: sfc::sha256_hex(b_g),
-            },
-        ],
-    };
-    let mp = pkg_dir.join("manifest.t4s");
-    fs::write(&mp, manifest.render()).map_err(|e| format!("write manifest.t4s: {e}"))?;
-    let rep = model_pkg::check_package(&mp)?;
-    Ok(rep.manifest_sha256)
+    let sealed_sha = rights_gate::sha256_stream_file(&repo.join(idea_machine::IDEA_SEALED_PATH))?;
+    idea_machine::train_pitch_critic().write_package(pkg_dir, &sealed_sha)
 }
 
 /// Stage a complete local candidate model repository directory (no upload).
@@ -605,7 +405,7 @@ fn stage_candidate_repo(repo: &Path, profile: CardProfile, out_dir: &Path) -> Re
     let pkg_dir = out_dir.join("package");
     let (pkg_sha, spec, symbols_text) = match profile {
         CardProfile::BellBelowV1 => {
-            let sha = stage_bell_below_package(repo, &pkg_dir)?;
+            let sha = stage_bell_below_package(&pkg_dir)?;
             let spec = bell_below_spec(sha.clone());
             let syms = "symbol_set=bell-juxt-classes-4\ncount=4\n0=NO_SIGNAL\n1=HINT_TOWER\n2=UNLOCK_SEAL\n3=ABSTAIN\n";
             (sha, spec, syms)
@@ -799,7 +599,7 @@ pub(crate) fn run_model_card(repo: &Path, args: &[String]) -> Result<String, Str
     let scratch = Scratch::new("model-card-pkg")?;
     let spec = match profile {
         CardProfile::BellBelowV1 => {
-            let sha = stage_bell_below_package(repo, scratch.path())?;
+            let sha = stage_bell_below_package(scratch.path())?;
             bell_below_spec(sha)
         }
         CardProfile::IdeaCriticV1 => {
@@ -869,15 +669,37 @@ pub(crate) fn run_publish_dryrun(repo: &Path, args: &[String]) -> Result<String,
     if !h35_hits.is_empty() {
         return Err(format!("harbor-3.5m-pre1 card hygiene failure: {}", h35_hits.join("; ")));
     }
+    // The corpus digests are not committed, so even the host-only gate must
+    // refuse these rows until a real manifest digest is supplied.
     let h35_rights = rights_gate::format_rights_tsv(&h35_spec.rights);
-    rights_gate::parse_and_validate_rights_tsv(&h35_rights, true)?;
+    match rights_gate::parse_and_validate_rights_tsv(&h35_rights, true) {
+        Err(e) if e.contains("invalid sha256") => {}
+        other => {
+            return Err(format!(
+                "harbor-3.5m-pre1 rights rows without a corpus digest must be refused, got {other:?}"
+            ));
+        }
+    }
 
     // Negative control 1: share-alike host experiment blocked from public staging & validation.
     if stage_candidate_repo(repo, CardProfile::Harbor35mPre1, &base.join("neg-sa")).is_ok() {
         return Err("negative control 1 failed: share-alike 3.5M experiment staged as public repo".into());
     }
-    if rights_gate::parse_and_validate_rights_tsv(&h35_rights, false).is_ok() {
-        return Err("negative control 1b failed: share-alike RIGHTS.tsv passed public gate".into());
+    // Give the rows a well-formed fixture digest so the public gate is tested
+    // on the share-alike license itself, not on the missing digest.
+    let mut fixture_rows = h35_spec.rights.clone();
+    for row in &mut fixture_rows {
+        row.sha256 = sfc::sha256_hex(b"control-1b-fixture-digest");
+    }
+    let fixture_tsv = rights_gate::format_rights_tsv(&fixture_rows);
+    rights_gate::parse_and_validate_rights_tsv(&fixture_tsv, true)?;
+    match rights_gate::parse_and_validate_rights_tsv(&fixture_tsv, false) {
+        Err(e) if e.contains("blocked") => {}
+        other => {
+            return Err(format!(
+                "negative control 1b failed: share-alike RIGHTS.tsv was not blocked by the public gate, got {other:?}"
+            ));
+        }
     }
 
     // Negative control 2: leaked .sfc ROM image inside staged bundle.
@@ -982,7 +804,9 @@ mod tests {
             assert!(card.contains("Missing or pending fields"));
         }
         let bell = run_model_card(&repo, &[]).unwrap();
-        assert!(bell.contains("[0.676, 1.000]"), "missing exact Wilson 95% CI");
+        // Two unseen pairings give a wide interval, and the card must show it.
+        assert!(bell.contains("[0.342, 1.000]"), "missing Wilson 95% interval for 2/2");
+        assert!(!bell.contains("held-out"), "the fitted pairs are not a held-out set");
     }
 
     #[test]
@@ -997,7 +821,7 @@ mod tests {
     fn student_packages_match_publish_dryrun_and_sealed_manifest() {
         let repo = repo_root();
         let scratch = Scratch::new("pkg-parity-test").unwrap();
-        let bell_pub = stage_bell_below_package(&repo, &scratch.path().join("bell")).unwrap();
+        let bell_pub = stage_bell_below_package(&scratch.path().join("bell")).unwrap();
         let bell_mod = bell_below::JuxtModel::train()
             .validate_package()
             .unwrap();

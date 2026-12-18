@@ -47,7 +47,7 @@ pub(crate) struct JuxtModel {
 }
 
 /// Class names in index order. Their bytes are the symbol set digest.
-const CLASS_NAMES: [&str; 4] = [
+pub(crate) const CLASS_NAMES: [&str; 4] = [
     "DEFENSIVE_DENIAL",
     "CONFESS_KEY_LOAN",
     "POINT_TO_REGISTER",
@@ -73,7 +73,7 @@ const NOVEL: [([i8; 8], usize); 2] = [
 ];
 
 /// Canonical bytes of the fitted pairs: eight feature bytes then the class.
-fn train_bytes() -> Vec<u8> {
+pub(crate) fn train_bytes() -> Vec<u8> {
     TRAIN
         .iter()
         .flat_map(|(x, gold)| x.iter().map(|&v| v as u8).chain([*gold as u8]))
@@ -184,6 +184,12 @@ impl JuxtModel {
     /// Validate as canonical `t4s-pkg-v1` family 5 (`decision-policy`) package.
     pub(crate) fn validate_package(&self) -> Result<String, String> {
         let dir = crate::scratch::Scratch::new("bell-below-pkg")?;
+        self.write_package(dir.path())
+    }
+
+    /// Write the package into `dir` and return its checked manifest digest.
+    /// The publish dry run stages the same bytes through this one writer.
+    pub(crate) fn write_package(&self, dir: &std::path::Path) -> Result<String, String> {
         let mut w_bytes = Vec::with_capacity(32);
         for row in &self.weights {
             w_bytes.extend(row.iter().map(|&v| v as u8));
@@ -192,9 +198,9 @@ impl JuxtModel {
         for &b in &self.biases {
             b_bytes.extend_from_slice(&b.to_le_bytes());
         }
-        std::fs::write(dir.path().join("bell_juxt_w.bin"), &w_bytes)
+        std::fs::write(dir.join("bell_juxt_w.bin"), &w_bytes)
             .map_err(|e| format!("write bell_juxt_w.bin: {e}"))?;
-        std::fs::write(dir.path().join("bell_juxt_b.bin"), &b_bytes)
+        std::fs::write(dir.join("bell_juxt_b.bin"), &b_bytes)
             .map_err(|e| format!("write bell_juxt_b.bin: {e}"))?;
         let manifest = model_pkg::PackageManifest {
             family: model_pkg::ModelFamily::DecisionPolicy,
@@ -260,7 +266,7 @@ impl JuxtModel {
                 },
             ],
         };
-        let mp = dir.path().join("manifest.t4s");
+        let mp = dir.join("manifest.t4s");
         std::fs::write(&mp, manifest.render()).map_err(|e| format!("write manifest: {e}"))?;
         let rep = model_pkg::check_package(&mp)?;
         Ok(rep.manifest_sha256)

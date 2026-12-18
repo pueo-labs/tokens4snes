@@ -1,4 +1,5 @@
-//! Wave 18A (#147): Assistant typing overlap (Experiment X8 cost model), Peek,
+//! Wave 18A (#147): Assistant typing overlap (Experiment X8 cost model, a closed-form
+//! estimate over authored queries with no typing trace or console timing behind it), Peek,
 //! speculative pure-tool/card execution guard, priority idle queue, and 27-byte
 //! bit-packed `memo` builder.
 //!
@@ -7,7 +8,27 @@
 use crate::fact_cards::{build_card_deck, djb16, query_term_hashes, FactIndex};
 use crate::tool_wire::{AssistantState, CatalogCall, EffectClass};
 
-/// Experiment X8 cell result for one `(wpm, step_sec)` pair across held-out typing traces (#147).
+/// Assumed tokens per typed word in the X8 cost model. Not measured from a tokenizer run.
+pub(crate) const MODEL_TOKENS_PER_WORD: usize = 2;
+/// Assumed typing speeds swept by the X8 cost model, in words per minute.
+pub(crate) const MODEL_WPM: [u32; 2] = [6, 12];
+/// Assumed model step times swept by the X8 cost model, in seconds per token.
+/// These are inputs to the sweep. No console, emulator or host timing sets them.
+pub(crate) const MODEL_STEP_SEC: [u32; 3] = [4, 7, 10];
+/// Authored queries the cost model walks. Two carry a scripted one-word edit.
+/// They are fixed inputs written for this model, not recorded typing traces.
+const MODEL_QUERIES: [(&[&str], Option<usize>); 6] = [
+    (&["WHAT", "IS", "THE", "ATOMIC", "NUMBER", "GOLD"], None),
+    (&["CONVERT", "FIVE", "METRES", "TO", "CM"], Some(2)),
+    (&["SIX", "TIMES", "NINE", "PLUS", "TEN"], None),
+    (&["TELL", "ME", "ABOUT", "PLANET", "MARS"], Some(3)),
+    (&["WHAT", "IS", "MT", "EVEREST", "HEIGHT"], None),
+    (&["HALF", "OF", "SEVEN", "CHECK", "WORK"], None),
+];
+
+/// One cell of the Experiment X8 cost model for a `(wpm, step_sec)` pair (#147).
+/// Every field is closed-form arithmetic over the assumptions above. Nothing
+/// here is a measured time.
 #[derive(Clone, Debug)]
 pub(crate) struct OverlapCell {
     pub wpm: u32,
@@ -18,19 +39,13 @@ pub(crate) struct OverlapCell {
     pub backspace_snapshots: usize,
 }
 
-/// Simulate word-boundary streaming prefill + word-level backspace snapshot rewind across
-/// held-out 6-word queries (2 tokens/word + 1 reply token) at `wpm` and `step_sec` (#147 X8).
-pub(crate) fn simulate_x8_cell(wpm: u32, step_sec: u32) -> OverlapCell {
-    let traces: [(&[&str], Option<usize>); 6] = [
-        (&["WHAT", "IS", "THE", "ATOMIC", "NUMBER", "GOLD"], None),
-        (&["CONVERT", "FIVE", "METRES", "TO", "CM"], Some(2)), // backspace 1 word mid-typing!
-        (&["SIX", "TIMES", "NINE", "PLUS", "TEN"], None),
-        (&["TELL", "ME", "ABOUT", "PLANET", "MARS"], Some(3)),
-        (&["WHAT", "IS", "MT", "EVEREST", "HEIGHT"], None),
-        (&["HALF", "OF", "SEVEN", "CHECK", "WORK"], None),
-    ];
+/// Cost model of word-boundary streaming prefill with word-level backspace
+/// snapshot rewind over the six authored queries, at an assumed `wpm`,
+/// `step_sec` seconds per token and `tok_per_word` tokens per word, plus one
+/// reply token (#147 X8). A model, not a measurement.
+pub(crate) fn model_x8_cell(wpm: u32, step_sec: u32, tok_per_word: usize) -> OverlapCell {
+    let traces = MODEL_QUERIES;
     let sec_per_word = 60.0 / f64::from(wpm);
-    let tok_per_word = 2usize;
     let step = f64::from(step_sec);
 
     let mut cold_sum = 0.0;
@@ -79,12 +94,13 @@ pub(crate) fn simulate_x8_cell(wpm: u32, step_sec: u32) -> OverlapCell {
     }
 }
 
-/// Run the full Experiment X8 matrix (`6` and `12` WPM x `4, 7, 10 s` model steps).
+/// Evaluate the Experiment X8 cost model over the assumed sweep
+/// (`MODEL_WPM` x `MODEL_STEP_SEC`).
 pub(crate) fn run_x8_matrix() -> Vec<OverlapCell> {
-    let mut out = Vec::with_capacity(6);
-    for wpm in [6u32, 12] {
-        for step in [4u32, 7, 10] {
-            out.push(simulate_x8_cell(wpm, step));
+    let mut out = Vec::with_capacity(MODEL_WPM.len() * MODEL_STEP_SEC.len());
+    for wpm in MODEL_WPM {
+        for step in MODEL_STEP_SEC {
+            out.push(model_x8_cell(wpm, step, MODEL_TOKENS_PER_WORD));
         }
     }
     out
@@ -286,7 +302,11 @@ impl MemoTable {
 /// Host verb `overlap-check` / `overlap-sim` / `memo` (#147).
 pub(crate) fn check() -> Result<String, String> {
     let matrix = run_x8_matrix();
-    // Verify all 6 X8 cells cover (6,12) WPM x (4,7,10)s steps with backspace snapshots and real overlap!
+    // Regression check on the cost model: all 6 cells cover (6,12) WPM x (4,7,10) s
+    // assumed steps, the scripted edits take snapshots and the modelled gain holds.
+    if matrix.len() != 6 {
+        return Err(format!("X8 cost model has {} cells, expected 6", matrix.len()));
+    }
     let c_6_4 = &matrix[0];
     let c_12_10 = &matrix[5];
     let total_snaps: usize = matrix.iter().map(|c| c.backspace_snapshots).sum();
@@ -298,7 +318,7 @@ pub(crate) fn check() -> Result<String, String> {
         || c_6_4.hidden_pct < 45.0
         || c_12_10.hidden_pct < 15.0
     {
-        return Err(format!("X8 overlap gain unexpectedly low: {c_6_4:?} {c_12_10:?}"));
+        return Err(format!("X8 cost model gain unexpectedly low: {c_6_4:?} {c_12_10:?}"));
     }
 
     // Verify priority idle queue order
@@ -358,7 +378,12 @@ pub(crate) fn check() -> Result<String, String> {
     }
 
     Ok(format!(
-        "overlap-check OK (X8 6wpm/4s {:.1}% hidden [{:.1}s->{:.1}s], 12wpm/10s {:.1}% hidden | IdleQueue 5/5 | Spec pure=54 card=#78 side-effects=0/2 | memo {} entries x 27B payload = {}B ROM)",
+        "overlap-check OK (X8 cost model, not a measurement: {} authored queries, assumed {} tokens per word, assumed {}/{}/{} s per step, no typing trace or console timing | model 6wpm/4s {:.1}% hidden [{:.1}s->{:.1}s], model 12wpm/10s {:.1}% hidden | IdleQueue 5/5 | Spec pure=54 card=#78 side-effects=0/2 | memo {} entries x 27B payload = {}B ROM)",
+        MODEL_QUERIES.len(),
+        MODEL_TOKENS_PER_WORD,
+        MODEL_STEP_SEC[0],
+        MODEL_STEP_SEC[1],
+        MODEL_STEP_SEC[2],
         c_6_4.hidden_pct,
         c_6_4.cold_ttft_sec,
         c_6_4.overlap_ttft_sec,
@@ -373,9 +398,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn x8_cost_model_output_follows_its_assumptions() {
+        // The headline cell is arithmetic on the assumptions, so changing an
+        // assumption must change it. A fixed literal would not move.
+        let base = model_x8_cell(6, 4, MODEL_TOKENS_PER_WORD);
+        let heavier = model_x8_cell(6, 4, MODEL_TOKENS_PER_WORD + 1);
+        let slower = model_x8_cell(6, 10, MODEL_TOKENS_PER_WORD);
+        assert!((base.hidden_pct - 73.5).abs() < 0.05, "{}", base.hidden_pct);
+        assert!(heavier.cold_ttft_sec > base.cold_ttft_sec);
+        assert!(heavier.hidden_pct < base.hidden_pct);
+        assert!(slower.hidden_pct < base.hidden_pct);
+        // Two scripted edits add one snapshot each to the 31 typed words.
+        assert_eq!(base.backspace_snapshots, 33);
+    }
+
+    #[test]
     fn overlap_x8_speculation_guard_and_27b_memo_pack_pass() {
         let msg = check().unwrap();
         assert!(msg.contains("side-effects=0/2"));
+        // The X8 figures are labelled as a model with their assumptions named.
+        assert!(msg.contains("X8 cost model, not a measurement"));
+        assert!(msg.contains("assumed 2 tokens per word"));
+        assert!(msg.contains("assumed 4/7/10 s per step"));
+        assert!(!msg.contains("held-out") && !msg.contains("measured"));
         // Verify full 24-token 9-bit round trip at max ID 511
         let max_toks: Vec<u16> = (0..24).map(|i| (i * 21 + 7) % 512).collect();
         let packed = pack_24_tokens_27b(&max_toks).unwrap();

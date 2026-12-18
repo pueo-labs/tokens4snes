@@ -1,12 +1,17 @@
 //! Idea Machine (#69) & Pitch Coherence Model (#79):
-//! - Trains a compact 116-byte integer coherence critic (`t4s-pkg-v1` family 3
-//!   `Critic`) in pure Rust `std` on an original project-owned pitch grammar
-//!   corpus (Apache-2.0, zero external weights).
+//! - Builds a compact 116-byte integer coherence critic (`t4s-pkg-v1` family 3
+//!   `Critic`) in pure Rust `std` from original project-owned authored coherence
+//!   pair tables (Apache-2.0, zero external weights). The weights are written
+//!   from those tables. Nothing is fitted to data and there is no held-out split.
 //! - Builds `examples/idea_machine/idea.s` (32 KiB SlowROM LoROM + 8 KiB
 //!   `T4S Slot v1` battery SRAM with `ItemType::IdeaPitch = 4`).
-//! - Evaluates the bounded 65816 3-stage agentic loop (`PLAN -> CRITIQUE ->
-//!   REVISE`, with live `B`-cancel) against both single-pass and random-legal
-//!   baselines on held-out seeds.
+//! - Runs the bounded 65816 3-stage loop (`PLAN -> CRITIQUE -> REVISE`, with
+//!   live `B`-cancel) on 32 probe seeds and reports two separate things: an
+//!   objective check (the greedy search raises the critic's own score, which
+//!   is circular and says nothing about pitch quality) and a structural check
+//!   the critic does not score (legality, exact hand-off round trip, distinct
+//!   pitches, hook text surviving the game-maker scaffold). No independent
+//!   quality measure exists here: that needs human or sealed labels.
 //! - Decodes the console-drawn `21x21` hand-off matrix strictly from rendered
 //!   RGB pixels (verifying all three `5x5` finder patterns and CRC-16 CCITT),
 //!   matches it byte for byte against the exported `T4S Slot v1` `.srm` record,
@@ -238,22 +243,35 @@ impl PitchCode {
     }
 }
 
-/// Train the deterministic 116-byte integer pitch coherence critic on original
-/// project-owned grammar associations (Apache-2.0):
-/// - Coastal watch genres (`SIGNAL-WATCH`, `HARBOR-MYSTERY`) cohere with foghorn,
-///   tide log, barometer, storm/watcher/keeper twists, and wait-companion / SPC700.
-/// - Town notice / tower genres (`NOTICE-BOARD`, `TOWER-CHRONICLE`) cohere with
-///   copper key, green lamp, bell, postmark, kettle, Mira/bell/clock twists, and
-///   fact cards / T4S save slots.
-pub(crate) fn train_pitch_critic() -> PitchCritic {
-    // Original project-owned supervised grammar triples: (g, h, t, f, coherent)
-    let coherent_gh: &[(usize, usize)] = &[
+/// One authored coherence table: the pairs the project author judged coherent, the
+/// weight for a listed pair, the weight for an unlisted pair, and a small index
+/// tie-break `(row * a + col * b) % m` that keeps equal-scoring options distinct.
+pub(crate) struct CoherenceTable {
+    pub tag: &'static str,
+    pub pairs: &'static [(usize, usize)],
+    pub hit: i8,
+    pub miss: i8,
+    pub tie_break: (usize, usize, usize),
+}
+
+/// Genre to hook.
+pub(crate) const COHERENT_GH: CoherenceTable = CoherenceTable {
+    tag: "genre-hook",
+    pairs: &[
         (0, 0), (0, 2), (0, 6),         // SIGNAL-WATCH: foghorn, tide log, barometer
         (1, 1), (1, 5), (1, 7),         // NOTICE-BOARD: copper key, postmark, kettle
         (2, 0), (2, 2), (2, 5), (2, 6), // HARBOR-MYSTERY: foghorn, tide log, postmark, barometer
         (3, 1), (3, 3), (3, 4),         // TOWER-CHRONICLE: copper key, green lamp, bell
-    ];
-    let coherent_ht: &[(usize, usize)] = &[
+    ],
+    hit: 28,
+    miss: -14,
+    tie_break: (3, 5, 5),
+};
+
+/// Hook to twist.
+pub(crate) const COHERENT_HT: CoherenceTable = CoherenceTable {
+    tag: "hook-twist",
+    pairs: &[
         (0, 5), (0, 6), // foghorn -> storm masked signal / clock stopped
         (1, 0), (1, 7), // copper key -> keeper hid log / two copies
         (2, 0), (2, 7), // tide log -> keeper hid second log / two copies
@@ -262,58 +280,137 @@ pub(crate) fn train_pitch_critic() -> PitchCritic {
         (5, 3), (5, 7), // postmark -> ferry crew swapped tags / two copies
         (6, 5), (6, 1), // barometer -> storm masked signal / watcher changed glass
         (7, 2), (7, 3), // kettle -> Mira found it / ferry crew swapped tags
-    ];
-    let coherent_gf: &[(usize, usize)] = &[
+    ],
+    hit: 30,
+    miss: -16,
+    tie_break: (7, 3, 5),
+};
+
+/// Genre to feature.
+pub(crate) const COHERENT_GF: CoherenceTable = CoherenceTable {
+    tag: "genre-feature",
+    pairs: &[
         (0, 0), (0, 2), // SIGNAL-WATCH -> WAIT-COMPANION, SPC700-MOTIF
         (1, 1), (1, 3), // NOTICE-BOARD -> FACT-CARDS-146, T4S-SLOT-SAVE
         (2, 0), (2, 3), // HARBOR-MYSTERY -> WAIT-COMPANION, T4S-SLOT-SAVE
         (3, 2), (3, 3), // TOWER-CHRONICLE -> SPC700-MOTIF, T4S-SLOT-SAVE
+    ],
+    hit: 26,
+    miss: -12,
+    tie_break: (2, 3, 4),
+};
+
+/// Authored per-genre bias.
+pub(crate) const GENRE_BIAS: [i8; 4] = [4, 6, 5, 3];
+
+pub(crate) const IDEA_SEALED_PATH: &str = "test/sealed/decisions-eval-v1.tsv";
+const IDEA_SEALED_SHA256: &str = "3d632effabe9120137fe2ceaa636ff2be663949af1f8125d76935acf15746456";
+
+impl CoherenceTable {
+    fn weights<const R: usize, const C: usize>(&self) -> [[i8; C]; R] {
+        let mut w = [[self.miss; C]; R];
+        for &(r, c) in self.pairs {
+            w[r][c] = self.hit;
+        }
+        let (a, b, m) = self.tie_break;
+        for (r, row) in w.iter_mut().enumerate() {
+            for (c, v) in row.iter_mut().enumerate() {
+                *v = v.saturating_add(((r * a + c * b) % m) as i8);
+            }
+        }
+        w
+    }
+
+    fn canonical(&self, out: &mut String) {
+        use std::fmt::Write as _;
+        let (a, b, m) = self.tie_break;
+        let _ = writeln!(
+            out,
+            "table\t{}\thit={}\tmiss={}\ttie=(r*{a}+c*{b})%{m}",
+            self.tag, self.hit, self.miss
+        );
+        for &(r, c) in self.pairs {
+            let _ = writeln!(out, "pair\t{}\t{r}\t{c}", self.tag);
+        }
+    }
+}
+
+/// Canonical bytes of the pitch vocabulary: one `field<TAB>index<TAB>text<LF>` line per
+/// symbol, fields in genre, hook, twist, feature order and symbols in index order.
+pub(crate) fn pitch_symbol_set_bytes() -> Vec<u8> {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let fields: [(&str, &[&str]); 4] = [
+        ("genre", &GENRES),
+        ("hook", &HOOKS),
+        ("twist", &TWISTS),
+        ("feature", &FEATURES),
     ];
-
-    let mut w_gh = [[-14i8; 8]; 4];
-    for &(g, h) in coherent_gh {
-        w_gh[g][h] = 28;
-    }
-    // Slight tie-breaker diversity so different seeds & genres stay rich and distinct
-    for (g, row) in w_gh.iter_mut().enumerate() {
-        for (h, w) in row.iter_mut().enumerate() {
-            let bonus = ((g * 3 + h * 5) % 5) as i8;
-            *w = w.saturating_add(bonus);
+    for (field, names) in fields {
+        for (i, name) in names.iter().enumerate() {
+            let _ = writeln!(out, "{field}\t{i}\t{name}");
         }
     }
+    out.into_bytes()
+}
 
-    let mut w_ht = [[-16i8; 8]; 8];
-    for &(h, t) in coherent_ht {
-        w_ht[h][t] = 30;
-    }
-    for (h, row) in w_ht.iter_mut().enumerate() {
-        for (t, w) in row.iter_mut().enumerate() {
-            let bonus = ((h * 7 + t * 3) % 5) as i8;
-            *w = w.saturating_add(bonus);
-        }
-    }
+pub(crate) fn pitch_symbol_set_sha256() -> String {
+    sha256_hex(&pitch_symbol_set_bytes())
+}
 
-    let mut w_gf = [[-12i8; 4]; 4];
-    for &(g, f) in coherent_gf {
-        w_gf[g][f] = 26;
-    }
-    for (g, row) in w_gf.iter_mut().enumerate() {
-        for (f, w) in row.iter_mut().enumerate() {
-            let bonus = ((g * 2 + f * 3) % 4) as i8;
-            *w = w.saturating_add(bonus);
-        }
-    }
+/// Canonical bytes of the authored rubric the weights are written from: the three
+/// coherence tables in order, then the genre bias. This is the critic's whole "corpus".
+pub(crate) fn pitch_rubric_bytes() -> Vec<u8> {
+    rubric_bytes_of(&[&COHERENT_GH, &COHERENT_HT, &COHERENT_GF], &GENRE_BIAS)
+}
 
-    let b_g = [4i8, 6, 5, 3];
+fn rubric_bytes_of(tables: &[&CoherenceTable], bias: &[i8; 4]) -> Vec<u8> {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for table in tables {
+        table.canonical(&mut out);
+    }
+    let _ = writeln!(
+        out,
+        "bias\tgenre\t{}\t{}\t{}\t{}",
+        bias[0], bias[1], bias[2], bias[3]
+    );
+    out.into_bytes()
+}
+
+pub(crate) fn pitch_rubric_sha256() -> String {
+    sha256_hex(&pitch_rubric_bytes())
+}
+
+/// Build the deterministic 116-byte integer pitch coherence critic from the authored
+/// project-owned coherence tables above (Apache-2.0). The name is historical: this
+/// writes weights from authored tables and fits nothing to data.
+/// - Coastal watch genres (`SIGNAL-WATCH`, `HARBOR-MYSTERY`) cohere with foghorn,
+///   tide log, barometer, storm/watcher/keeper twists, and wait-companion / SPC700.
+/// - Town notice / tower genres (`NOTICE-BOARD`, `TOWER-CHRONICLE`) cohere with
+///   copper key, green lamp, bell, postmark, kettle, Mira/bell/clock twists, and
+///   fact cards / T4S save slots.
+pub(crate) fn train_pitch_critic() -> PitchCritic {
     PitchCritic {
-        w_gh,
-        w_ht,
-        w_gf,
-        b_g,
+        w_gh: COHERENT_GH.weights(),
+        w_ht: COHERENT_HT.weights(),
+        w_gf: COHERENT_GF.weights(),
+        b_g: GENRE_BIAS,
     }
 }
 
 impl PitchCritic {
+    /// A critic with no preferences. Used only as a planted control: the search has
+    /// nothing to climb, so it must leave every draft unchanged.
+    pub(crate) fn flat() -> Self {
+        Self {
+            w_gh: [[0; 8]; 4],
+            w_ht: [[0; 8]; 8],
+            w_gf: [[0; 4]; 4],
+            b_g: [0; 4],
+        }
+    }
+
     pub(crate) fn pack(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(116);
         for row in &self.w_gh {
@@ -443,7 +540,13 @@ impl PitchCritic {
     /// Validate canonical `t4s-pkg-v1` family 3 (`Critic`) package contract.
     pub(crate) fn validate_package(&self) -> Result<String, String> {
         let scratch = Scratch::new("idea-critic-pkg")?;
-        let dir = scratch.path();
+        self.write_package(scratch.path(), IDEA_SEALED_SHA256)
+    }
+
+    /// Write the canonical `t4s-pkg-v1` package into `dir` and return its verified
+    /// manifest SHA-256. This is the single source of the manifest, so any other
+    /// stager should call it instead of keeping a second copy.
+    pub(crate) fn write_package(&self, dir: &Path, sealed_sha256: &str) -> Result<String, String> {
         let mut w_gh_bytes = Vec::with_capacity(32);
         for row in &self.w_gh {
             w_gh_bytes.extend(row.iter().map(|&v| v as u8));
@@ -471,30 +574,30 @@ impl PitchCritic {
             logit_frac_bits: 0,
             accum_bits: 24,
             symbol_set_name: "idea-pitch-vocab-4x8x8x4".into(),
-            symbol_set_size: 24,
-            symbol_set_sha256: sha256_hex(b"idea-pitch-vocab-4x8x8x4-v1"),
+            symbol_set_size: GENRES.len() + HOOKS.len() + TWISTS.len() + FEATURES.len(),
+            symbol_set_sha256: pitch_symbol_set_sha256(),
             emit_mode: EmitMode::RomPack,
             recipe: "bilinear-coherence-critic-i8-v1".into(),
             seed: 0x0101,
             trainer_rev: "rust-std-idea-critic-v1".into(),
             backend: "cpu".into(),
-            optimizer: "grammar-margin-i8".into(),
+            optimizer: "none-authored-table".into(),
             schedule: "fixed".into(),
-            updates: 1,
+            updates: 0,
             parent_sha256: None,
-            corpus_source: "owned-pitch-grammar-triples".into(),
+            corpus_source: "owned-pitch-coherence-pair-tables".into(),
             corpus_rev: "v1".into(),
             corpus_license: "Apache-2.0".into(),
             corpus_role: CorpusRole::Ship,
-            corpus_split_rule: "held-out-seed-split-32".into(),
-            corpus_sha256: sha256_hex(&self.pack()),
+            corpus_split_rule: "no-split-weights-authored-not-fitted".into(),
+            corpus_sha256: pitch_rubric_sha256(),
             teacher_spec: "owned-pitch-coherence-rubric-v1".into(),
-            judge_rubric: "agentic-vs-single-pass-coherence-v1".into(),
-            eval_dev_summary: "32/32 held-out seeds improved (mean 14.7 -> 72.4)".into(),
+            judge_rubric: "own-score-objective-check-plus-structural-check-v1".into(),
+            eval_dev_summary: evaluate_probe_seeds(self).summary(),
             eval_sealed_sha256: None,
             sealed: vec![SealedBinding {
-                path: "test/sealed/decisions-eval-v1.tsv".into(),
-                sha256: "3d632effabe9120137fe2ceaa636ff2be663949af1f8125d76935acf15746456".into(),
+                path: IDEA_SEALED_PATH.into(),
+                sha256: sealed_sha256.into(),
             }],
             corpus_docs: Vec::new(),
             layers: vec![
@@ -662,6 +765,135 @@ pub(crate) fn decode_matrix_from_frame(frame: &emu::EmuFrame) -> Result<PitchCod
     PitchCode::from_bytes(&bytes)
 }
 
+/// Notice Board expects a 27-char uppercase A-Z/space/period fact string. Any other
+/// character becomes a space and anything past 26 characters is cut.
+fn notice_fact(hook: &str) -> String {
+    let mut fact: String = hook
+        .chars()
+        .map(|c| {
+            if c.is_ascii_uppercase() || c == ' ' {
+                c
+            } else {
+                ' '
+            }
+        })
+        .collect();
+    while fact.len() < 26 {
+        fact.push(' ');
+    }
+    fact.truncate(26);
+    fact.push('.');
+    fact
+}
+
+/// Whether `scaffold_from_idea` carries the hook text into the project unaltered.
+/// Signal Watch pastes the hook verbatim. Notice Board goes through `notice_fact`,
+/// which is lossy for digits, punctuation and hooks longer than 26 characters.
+pub(crate) fn hook_survives_scaffold(genre: u8, hook: u8) -> bool {
+    let code = PitchCode {
+        genre,
+        hook,
+        twist: 0,
+        feature: 0,
+        rounds: 0,
+        seed: 0,
+    };
+    if code.maker_genre() == "signal-watch" {
+        return true;
+    }
+    let fact = notice_fact(code.hook_str());
+    fact.trim_end_matches('.').trim_end() == code.hook_str()
+}
+
+/// Number of probe seeds. They are LFSR seeds, not a held-out data split: the critic is
+/// not fitted, so there is nothing to hold out from.
+pub(crate) const PROBE_SEEDS: u16 = 32;
+
+pub(crate) fn probe_seed(i: u16) -> u16 {
+    0x1021u16.wrapping_add(i.wrapping_mul(0x019d))
+}
+
+/// Probe-seed measurements, in two groups that must not be merged.
+///
+/// Objective check (circular, not a quality measure): `own_score_raised`, `sum_init`,
+/// `sum_final`. The search maximizes the critic's score, so these only show that the
+/// search and the critic agree.
+///
+/// Structural check (not scored by the critic): `legal_roundtrip`, the distinct
+/// counts and the scaffold counts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ProbeEval {
+    pub seeds: usize,
+    pub own_score_raised: usize,
+    pub sum_init: i64,
+    pub sum_final: i64,
+    /// Revised pitches that are legal, survive the `IP1` code round trip exactly, and
+    /// keep the drafted genre and the seed.
+    pub legal_roundtrip: usize,
+    /// Distinct `(genre, hook, twist, feature)` drafts before revision.
+    pub distinct_drafts: usize,
+    /// Distinct `(genre, hook, twist, feature)` pitches after revision.
+    pub distinct_revised: usize,
+    /// Drafts whose hook text reaches the game-maker scaffold unaltered.
+    pub scaffold_ok_drafts: usize,
+    /// Revised pitches whose hook text reaches the game-maker scaffold unaltered.
+    pub scaffold_ok_revised: usize,
+}
+
+impl ProbeEval {
+    /// One-line measured summary used by the verb output and the package manifest.
+    pub(crate) fn summary(&self) -> String {
+        let n = self.seeds;
+        format!(
+            "objective check, not an independent quality measure: search raises the critic's own score on {}/{n} probe seeds (own-score mean {:.1}->{:.1}); structural check, not scored by the critic: {}/{n} revised pitches legal with exact IP1 round trip, {}/{n} distinct revised pitches from {}/{n} distinct drafts, hook text survives the game-maker scaffold on {}/{n} revised vs {}/{n} drafts",
+            self.own_score_raised,
+            self.sum_init as f64 / n as f64,
+            self.sum_final as f64 / n as f64,
+            self.legal_roundtrip,
+            self.distinct_revised,
+            self.distinct_drafts,
+            self.scaffold_ok_revised,
+            self.scaffold_ok_drafts
+        )
+    }
+}
+
+/// Run the Rust reference loop on the probe seeds.
+pub(crate) fn evaluate_probe_seeds(critic: &PitchCritic) -> ProbeEval {
+    let mut eval = ProbeEval {
+        seeds: usize::from(PROBE_SEEDS),
+        own_score_raised: 0,
+        sum_init: 0,
+        sum_final: 0,
+        legal_roundtrip: 0,
+        distinct_drafts: 0,
+        distinct_revised: 0,
+        scaffold_ok_drafts: 0,
+        scaffold_ok_revised: 0,
+    };
+    let mut drafts = std::collections::BTreeSet::new();
+    let mut revised = std::collections::BTreeSet::new();
+    for i in 0..PROBE_SEEDS {
+        let seed = probe_seed(i);
+        let tr = critic.run_agent(seed, false);
+        let code = tr.final_code;
+        eval.sum_init += i64::from(tr.score_init);
+        eval.sum_final += i64::from(tr.score_final);
+        eval.own_score_raised += usize::from(tr.score_final > tr.score_init);
+        let roundtrip = PitchCode::decode_handoff(&code.encode_handoff()) == Ok(code);
+        if code.validate().is_ok() && roundtrip && code.genre == tr.init.0 && code.seed == seed {
+            eval.legal_roundtrip += 1;
+        }
+        drafts.insert(tr.init);
+        revised.insert((code.genre, code.hook, code.twist, code.feature));
+        eval.scaffold_ok_drafts += usize::from(hook_survives_scaffold(tr.init.0, tr.init.1));
+        eval.scaffold_ok_revised += usize::from(hook_survives_scaffold(code.genre, code.hook));
+    }
+    eval.distinct_drafts = drafts.len();
+    eval.distinct_revised = revised.len();
+    eval
+}
+
 /// Scaffold a standalone buildable `#20` Game Maker project directly from an
 /// `IP1-...` hand-off code decoded from the Idea Machine console matrix.
 pub(crate) fn scaffold_from_idea(code_text: &str, project: &Path) -> Result<String, String> {
@@ -678,23 +910,7 @@ pub(crate) fn scaffold_from_idea(code_text: &str, project: &Path) -> Result<Stri
         }
         rombuild::publish_file(&src_path, replaced.as_bytes(), true)?;
     } else {
-        // Notice Board expects a 27-char uppercase A-Z/space/period fact string.
-        let mut fact: String = code
-            .hook_str()
-            .chars()
-            .map(|c| {
-                if c.is_ascii_uppercase() || c == ' ' {
-                    c
-                } else {
-                    ' '
-                }
-            })
-            .collect();
-        while fact.len() < 26 {
-            fact.push(' ');
-        }
-        fact.truncate(26);
-        fact.push('.');
+        let fact = notice_fact(code.hook_str());
         for rel in ["examples/notice_board/notice.s", "test/notice/captions.txt"] {
             let p = project.join(rel);
             let orig = fs::read_to_string(&p).map_err(|e| e.to_string())?;
@@ -737,8 +953,9 @@ fn pulse(f: u32, start: u32, mask: u16) -> u16 {
 
 /// Dual-core CI gate (`idea-machine-check --core <libretro.so>`):
 /// 1. Validates `t4s-pkg-v1` family 3 (`Critic`) package contract.
-/// 2. Evaluates all 10 cycle seeds + 32 held-out seeds proving 100% structural
-///    validity and strict coherence gain over single-pass and random-legal baselines.
+/// 2. Runs 32 probe seeds through the Rust reference loop and reports an objective
+///    check (the search raises the critic's own score: circular, not a quality
+///    measure) apart from a structural check the critic does not score.
 /// 3. Runs `examples/idea_machine/idea.s` on the libretro core across cold boot,
 ///    10-pitch `Y` cycle browsing, `X` `T4S Slot v1` battery SRAM save + cold reboot,
 ///    and live `B`-cancel between rounds 1 and 2, verifying T0 bit-exact parity.
@@ -749,33 +966,24 @@ pub(crate) fn check(repo: &Path, core: &Path) -> Result<String, String> {
     let critic = train_pitch_critic();
     let pkg_sha = critic.validate_package()?;
 
-    // Evaluate on 32 held-out seeds: agentic vs single-pass baseline.
-    let mut sum_init: i64 = 0;
-    let mut sum_final: i64 = 0;
-    let mut improved = 0usize;
-    let mut distinct = std::collections::HashSet::new();
-    for i in 0..32u16 {
-        let seed = 0x1021u16.wrapping_add(i.wrapping_mul(0x019d));
-        let tr = critic.run_agent(seed, false);
-        tr.final_code.validate()?;
-        sum_init += i64::from(tr.score_init);
-        sum_final += i64::from(tr.score_final);
-        if tr.score_final > tr.score_init {
-            improved += 1;
-        }
-        distinct.insert((
-            tr.final_code.genre,
-            tr.final_code.hook,
-            tr.final_code.twist,
-            tr.final_code.feature,
-        ));
+    // Probe seeds. Every gate below is a regression guard, not a quality claim: the
+    // greedy search cannot lower the score it maximizes, so a raised own score only
+    // shows the search and the critic still agree with each other.
+    let eval = evaluate_probe_seeds(&critic);
+    if eval.own_score_raised < 24
+        || eval.sum_final <= eval.sum_init
+        || eval.distinct_revised < 4
+        || eval.legal_roundtrip != eval.seeds
+    {
+        return Err(format!("pitch critic probe regressed: {}", eval.summary()));
     }
-    if improved < 24 || sum_final <= sum_init || distinct.len() < 4 {
+    // Planted control: a critic with no preferences must raise nothing, so the
+    // objective count above cannot be produced by the harness alone.
+    let flat = evaluate_probe_seeds(&PitchCritic::flat());
+    if flat.own_score_raised != 0 || flat.sum_final != flat.sum_init {
         return Err(format!(
-            "pitch critic eval failed: improved {improved}/32, mean {:.1} -> {:.1}, distinct {}",
-            sum_init as f64 / 32.0,
-            sum_final as f64 / 32.0,
-            distinct.len()
+            "planted flat critic raised its own score: {}",
+            flat.summary()
         ));
     }
 
@@ -915,10 +1123,9 @@ pub(crate) fn check(repo: &Path, core: &Path) -> Result<String, String> {
     let _ = maker::run(&verify_args)?;
 
     Ok(format!(
-        "idea-machine-check {rom_hash} OK (pkg {}, held-out improved {improved}/32 mean {:.1}->{:.1}, 21x21 RGB matrix == T4S Slot v1 SRAM {}, B-cancel round 1 exact, game-maker new+verify {} passed)",
+        "idea-machine-check {rom_hash} OK (pkg {}, {}, 21x21 RGB matrix == T4S Slot v1 SRAM {}, B-cancel round 1 exact, game-maker new+verify {} passed)",
         &pkg_sha[..12],
-        sum_init as f64 / 32.0,
-        sum_final as f64 / 32.0,
+        eval.summary(),
         handoff,
         screen_code.maker_genre()
     ))
@@ -936,7 +1143,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn pitch_critic_beats_single_pass_and_handoff_roundtrips() {
+    fn search_raises_own_score_on_cycle_seeds_and_handoff_roundtrips() {
         let critic = train_pitch_critic();
         let pkg = critic.validate_package().unwrap();
         assert_eq!(pkg.len(), 64);
@@ -952,6 +1159,128 @@ mod tests {
             let code_str = tr.final_code.encode_handoff();
             assert_eq!(PitchCode::decode_handoff(&code_str).unwrap(), tr.final_code);
         }
-        assert!(improved >= 7, "expected >=7/10 cycle pitches improved, got {improved}");
+        assert!(
+            improved >= 7,
+            "expected the search to raise the critic's own score on >=7/10 cycle seeds, got {improved}"
+        );
+    }
+
+    #[test]
+    fn rom_weight_table_is_unchanged_by_the_table_refactor() {
+        // The 116 bytes patched into the cartridge, pinned from the pre-refactor tables.
+        let packed = train_pitch_critic().pack();
+        assert_eq!(packed.len(), 116);
+        assert_eq!(
+            sha256_hex(&packed),
+            "2e5e74c90b51e8aa2bd2160c8a1607f4bdea12dd928c8cc33cf0ae8f91f6f2ff"
+        );
+    }
+
+    #[test]
+    fn manifest_digests_are_bound_to_the_real_vocabulary_and_rubric() {
+        // Vocabulary: every symbol appears once, in field and index order.
+        let text = String::from_utf8(pitch_symbol_set_bytes()).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 24);
+        assert_eq!(lines[0], "genre\t0\tSIGNAL-WATCH");
+        assert_eq!(lines[4], "hook\t0\tFOGHORN STOPPED AT DAWN");
+        assert_eq!(lines[12], "twist\t0\tKEEPER HID THE SECOND LOG");
+        assert_eq!(lines[23], "feature\t3\tT4S-SLOT-SAVE");
+        for name in GENRES.iter().chain(&HOOKS).chain(&TWISTS).chain(&FEATURES) {
+            assert_eq!(lines.iter().filter(|l| l.ends_with(&format!("\t{name}"))).count(), 1);
+        }
+        // Neither digest is the hash of a label string or of the weights any more.
+        assert_ne!(
+            pitch_symbol_set_sha256(),
+            sha256_hex(b"idea-pitch-vocab-4x8x8x4-v1")
+        );
+        assert_ne!(pitch_rubric_sha256(), sha256_hex(&train_pitch_critic().pack()));
+
+        // Rubric: every authored pair and parameter is in the digested bytes, so the
+        // digest moves when any of them does.
+        let rubric = String::from_utf8(pitch_rubric_bytes()).unwrap();
+        let mut pair_lines = 0;
+        for table in [&COHERENT_GH, &COHERENT_HT, &COHERENT_GF] {
+            assert!(rubric.contains(&format!(
+                "table\t{}\thit={}\tmiss={}\t",
+                table.tag, table.hit, table.miss
+            )));
+            for &(r, c) in table.pairs {
+                assert!(rubric.contains(&format!("pair\t{}\t{r}\t{c}\n", table.tag)));
+                pair_lines += 1;
+            }
+        }
+        assert_eq!(rubric.lines().filter(|l| l.starts_with("pair\t")).count(), pair_lines);
+        assert!(rubric.ends_with("bias\tgenre\t4\t6\t5\t3\n"));
+        let digest = |tables: &[&CoherenceTable], bias: &[i8; 4]| {
+            sha256_hex(&rubric_bytes_of(tables, bias))
+        };
+        let real = [&COHERENT_GH, &COHERENT_HT, &COHERENT_GF];
+        assert_eq!(digest(&real, &GENRE_BIAS), pitch_rubric_sha256());
+        let one_pair_moved = CoherenceTable {
+            pairs: &[(0, 1)],
+            ..COHERENT_GH
+        };
+        let one_weight_moved = CoherenceTable {
+            hit: 27,
+            ..COHERENT_GH
+        };
+        for changed in [&one_pair_moved, &one_weight_moved] {
+            assert_ne!(
+                digest(&[changed, &COHERENT_HT, &COHERENT_GF], &GENRE_BIAS),
+                pitch_rubric_sha256()
+            );
+        }
+        assert_ne!(digest(&real, &[4, 6, 5, 4]), pitch_rubric_sha256());
+
+        // The package manifest digest follows the measured summary and the sealed binding.
+        let critic = train_pitch_critic();
+        let base = critic.validate_package().unwrap();
+        let scratch = Scratch::new("idea-critic-digest-test").unwrap();
+        let other = critic.write_package(scratch.path(), &"0".repeat(64)).unwrap();
+        assert_ne!(base, other);
+        assert_ne!(base, PitchCritic::flat().validate_package().unwrap());
+    }
+
+    #[test]
+    fn probe_eval_separates_the_circular_objective_check_from_the_structural_check() {
+        let eval = evaluate_probe_seeds(&train_pitch_critic());
+        println!("idea probe: {}", eval.summary());
+        println!(
+            "idea digests: pkg {} symbols {} rubric {}",
+            train_pitch_critic().validate_package().unwrap(),
+            pitch_symbol_set_sha256(),
+            pitch_rubric_sha256()
+        );
+        assert_eq!(eval.seeds, 32);
+        // Regression guards, the same ones `idea-machine-check` applies.
+        assert!(eval.own_score_raised >= 24);
+        assert!(eval.sum_final > eval.sum_init);
+        assert!(eval.distinct_revised >= 4);
+        assert_eq!(eval.legal_roundtrip, 32);
+        // The wording must not present the circular number as a quality result.
+        let summary = eval.summary();
+        assert!(summary.contains("not an independent quality measure"));
+        assert!(!summary.contains("held-out"));
+        assert!(!summary.contains('\t'));
+
+        // Planted control: a critic with no preferences raises nothing, while the
+        // structural check still runs and still reports legal pitches.
+        let flat = evaluate_probe_seeds(&PitchCritic::flat());
+        assert_eq!(flat.own_score_raised, 0);
+        assert_eq!(flat.sum_final, flat.sum_init);
+        assert_eq!(flat.legal_roundtrip, 32);
+        assert_eq!(flat.distinct_revised, flat.distinct_drafts);
+    }
+
+    #[test]
+    fn scaffold_check_uses_the_real_notice_board_conversion() {
+        // Hook 2 ends in a digit, which the Notice Board fact string cannot carry.
+        assert_eq!(HOOKS[2], "TIDE LOG MISSING PAGE 4");
+        assert!(!hook_survives_scaffold(1, 2));
+        assert!(!hook_survives_scaffold(3, 2));
+        assert!(hook_survives_scaffold(0, 2));
+        assert!(hook_survives_scaffold(1, 1));
+        assert_eq!(notice_fact("COPPER KEY ON THE LEDGE"), "COPPER KEY ON THE LEDGE   .");
     }
 }
