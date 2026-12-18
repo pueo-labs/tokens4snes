@@ -730,6 +730,38 @@ mod tests {
     }
 
     #[test]
+    fn damaged_checkpoint_is_rejected_and_writes_nothing() {
+        let model = synthetic_model();
+        let recorded = sha256_hex(&model);
+        let scratch_dir = crate::scratch::Scratch::new("conv-damaged").unwrap();
+        let dir = scratch_dir.path().to_path_buf();
+        let model_path = dir.join("model.bin");
+        let tok_path = dir.join("tok.bin");
+        let out = dir.join("out");
+        fs::write(&tok_path, synthetic_tok()).unwrap();
+
+        let mut flipped = model.clone();
+        let mid = flipped.len() / 2;
+        flipped[mid] ^= 0x01;
+        let mut extended = model.clone();
+        extended.push(0);
+        let truncated = model[..model.len() - 1].to_vec();
+        for (name, bytes) in [("one flipped bit", &flipped), ("one byte added", &extended), ("one byte removed", &truncated)] {
+            fs::write(&model_path, bytes).unwrap();
+            let error = convert_candidate(&model_path, &tok_path, &out, &recorded).err().unwrap();
+            assert!(error.contains("model SHA-256 mismatch"), "{name}: {error}");
+            assert!(error.contains(&recorded), "{name}: {error}");
+            assert!(!out.exists(), "{name} wrote output");
+        }
+
+        // With the digest check waived, a short file must still fail to parse.
+        fs::write(&model_path, &truncated).unwrap();
+        let error = convert_stock(&model_path, &tok_path, &out, true, false).unwrap_err();
+        assert!(!error.contains("SHA-256"), "{error}");
+        assert!(!out.exists(), "truncated checkpoint wrote output: {error}");
+    }
+
+    #[test]
     fn oversized_model_is_rejected_before_it_is_parsed() {
         let scratch_dir = crate::scratch::Scratch::new("conv-cap").unwrap();
         let dir = scratch_dir.path().to_path_buf();
