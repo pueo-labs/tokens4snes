@@ -61,6 +61,8 @@ HV_CLOSE = $0604
 CAP      = 3
 GLYPHS   = 28
 KEY_MARK = 27
+CHAT_LOWER_TILE = 97
+CHAT_PIECE_BYTES = 4864
 KEY_N    = 26
 ROW_N    = 3
 
@@ -973,6 +975,19 @@ punctuation_glyphs:
     inx
     cpx #15*8
     bne @chat_symbols
+    ; Lowercase letters use their ASCII codes as tile numbers, 97 to 122.
+    lda #<($1000 + CHAT_LOWER_TILE * 8)
+    sta VMADD
+    lda #>($1000 + CHAT_LOWER_TILE * 8)
+    sta VMADD+1
+    ldx #0
+@chat_lower:
+    lda chat_font_lower,x
+    sta VMDATAL
+    stz VMDATAL+1
+    inx
+    cpx #26*8
+    bne @chat_lower
 .else
 .if .defined(TERMINAL_INPUT) .and (.not .defined(ACTION_PANEL))
     jsr upload_punctuation
@@ -1388,6 +1403,7 @@ pad_fault:
 .byte "TOKENS4SNES-CHAT-FONT",0
 chat_font_letters: .res 27*8,0
 chat_font_symbols: .res 15*8,0
+chat_font_lower: .res 26*8,0
 .endif
 .ifdef CHAT_QUICK
 .include "quick_math.inc"

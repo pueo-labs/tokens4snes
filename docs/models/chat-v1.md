@@ -25,6 +25,8 @@ Open `build/chat-v1.sfc`. Press Y, then Start to try HEY. L and R browse HEY, WH
 
 The default cartridge has no conversation history or tool execution. Each request starts a new cache. It lowercases the draft except for the first byte, then encodes `User: `, the draft and LF together. The network writes the role marker too. Greedy decoding stops at BOS, EOS, the first LF (even inside a piece) or the position limit. A limit stop can cut a word short.
 
+The transcript keeps the case of the text. A reply draws the letters the model wrote, and the request line shows the sentence case the model reads. The keyboard, headings and tool results stay in capitals. Lowercase letters are five by seven pixels with a five-row x-height, at tiles 97 to 122. Only g, j, p, q and y use the eighth row, so the eight-pixel line pitch is unchanged. Token IDs, the tokenizer and every parity receipt are unaffected, because only the tile drawn for each character changed. The 208 glyph bytes came out of the generated-piece reservation in bank zero, which is now 4,864 bytes. The pinned vocabulary uses 2,615 of them.
+
 FastROM and 64 total positions are the defaults. Use `--slowrom` for the slower bus or `--count 18` through `--count 256` to change the budget. The prompt consumes part of it. The editor accepts at most 30 letters and spaces, or ten fewer than the budget if that is smaller. See [the WRAM bounds](../math.md).
 
 ## Quick mode

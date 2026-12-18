@@ -900,7 +900,7 @@ fn forward_image(
         let mut pad = crate::padbench::link_screen(repo, &defines)?;
         if chat {
             crate::chat_font::install(&mut pad)?;
-            crate::padbench::install_piece_tiles(&mut pad,tok,crate::chat_font::tile)?;
+            crate::padbench::install_cased_pieces(&mut pad,tok,crate::chat_font::tile)?;
             chat_check::install_line_ends(&mut pad,tok)?;
             if quick {
                 chat_check::quick::install(&mut pad)?;
