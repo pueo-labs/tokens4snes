@@ -388,7 +388,7 @@ pub(crate) fn build_target(repo: &Path, args: &[String], out: &Path) -> Result<S
     let rom = build_rom(repo, exhirom)?;
     rombuild::publish_file(out, &rom, force)?;
     Ok(format!(
-        "built {} ({}, {}, 120-tok recurrent writer + 16-tok two-copy SRAM resume)",
+        "built {} ({}, {}, six letters and a 120-ID relay with two-copy SRAM resume)",
         out.display(),
         if exhirom { "ExHiROM 6M" } else { "HiROM 4M" },
         &sfc::sha256_hex(&rom)[..12]

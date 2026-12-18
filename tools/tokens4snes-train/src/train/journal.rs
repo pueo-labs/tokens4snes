@@ -108,7 +108,7 @@ fn exists(path: &Path) -> Result<bool, String> {
     }
 }
 
-fn sync_dir(dir: &Path) -> Result<(), String> {
+pub(super) fn sync_dir(dir: &Path) -> Result<(), String> {
     #[cfg(unix)]
     File::open(dir)
         .and_then(|file| file.sync_all())

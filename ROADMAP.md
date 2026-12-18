@@ -187,7 +187,7 @@ The [context replay](docs/verification.md#context-policy-512-position-sram-lane-
 - **Wave 28.** [Morning Ferry](docs/playtest.md#morning-ferry) has six authored letters and a separate recoverable fixture. Replace the fixture only after a trained checkpoint can repeat those recovery tests.
 - **Wave 29.** [Voice Workshop](docs/voice-and-portrait.md) can now rotate and score blinded listening kits. Human results are pending.
 - **Wave 30.** [Low Water](docs/playtest.md#low-water) has 31 playable histories. Both cores can replay a [screen-only input movie](docs/route-finder.md) for a chosen ledger. Live rumors and player studies remain open.
-- **Wave 31.** The rights check now verifies the preview inventory too. Source releases remain separate from binary distribution and 1.0.
+- **Wave 31.** The rights check now verifies the preview inventory too. An [interrupted Linux CPU training run](docs/models/training-playbook.md#save-between-evaluations) reproduced the uninterrupted checkpoints. Source releases remain separate from binary distribution and 1.0.
 
 | Wave | What to decide | Required evidence |
 | --- | --- | --- |

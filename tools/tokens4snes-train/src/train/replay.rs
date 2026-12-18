@@ -209,10 +209,22 @@ impl Sampler {
         &mut self,
         step: usize,
         windows: &[(u32, u32, u16)],
+        mut cooldown: Option<(&super::CooldownSource, &mut Sampler)>,
     ) -> Result<u64, String> {
         let mut count = 0u64;
         for s in 0..step {
-            for &index in self.indices(s) {
+            let indices = self.indices(s);
+            let mut primary = indices.len();
+            if let Some((src, sampler)) = cooldown.as_mut() {
+                let n = src.row_count(s, primary);
+                primary -= n;
+                for &index in &sampler.indices(s)[..n] {
+                    count = count
+                        .checked_add(u64::from(src.windows[index as usize].2) - 1)
+                        .ok_or("cooldown transition overflow")?;
+                }
+            }
+            for &index in &indices[..primary] {
                 count = count
                     .checked_add(u64::from(windows[index as usize].2) - 1)
                     .ok_or("transition overflow")?;
@@ -279,7 +291,7 @@ mod tests {
             assert_eq!(ids.iter().collect::<HashSet<_>>().len(), 5);
             let mut resumed = Sampler::new(7, 18, 5, 2, 139).unwrap();
             assert_eq!(resumed.indices(step), ids);
-            assert_eq!(resumed.transitions_before(step, &windows).unwrap(), seen);
+            assert_eq!(resumed.transitions_before(step, &windows, None).unwrap(), seen);
             seen += ids.iter().map(|&i| u64::from(i + 1)).sum::<u64>();
         }
     }

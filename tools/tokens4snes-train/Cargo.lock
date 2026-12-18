@@ -4790,6 +4790,7 @@ dependencies = [
  "burn-flex",
  "burn-tensor",
  "bytes",
+ "libc",
  "memmap2",
  "parquet",
  "serde_json",

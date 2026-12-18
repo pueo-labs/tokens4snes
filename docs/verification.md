@@ -1306,9 +1306,9 @@ Run `bell-below-check --core <libretro.so>` and `catalog-wave19-check --core <li
 
 ### Low Water Village
 
-`build --target low-water` produces a 32 KiB LoROM with 2 KiB SRAM. Use `rom-check build/low-water.sfc --low-water` and `low-water-check --core <libretro.so> [--capture <new.png>]`. Both CI core jobs run the latter through `catalog-wave19-check`.
+`build --target low-water` produces a 32 KiB LoROM (`9dc7ebb30d8c`) with 2 KiB SRAM. Use `rom-check build/low-water.sfc --low-water` and `low-water-check --core <libretro.so> [--capture <new.png>]`. Both CI core jobs run the latter through `catalog-wave19-check`.
 
-The [year path](math.md#low-water-village-10) has 31 states. The harness reaches each through the native controller and a cold start from its parent. For each state, visit five stops and read the season, ledger and both lines from the pixels. Check the latest landscape and the inn's spring memory independently. Hash all 155 pictures in path order, west to east, by concatenating their individual SHA-256 digests after reducing each RGB channel to five bits. The expected digest is `e75774e8e1d7dd7a46f8fefcae39a698c7de32329dc9b989770b85e0612efc15`.
+The [year path](math.md#low-water-village-10) has 31 states. The harness reaches each through the native controller and a cold start from its parent. For each state, visit five stops and read the season, ledger and both lines from the pixels. Check the latest landscape and the inn's spring memory independently. Hash all 155 pictures in path order, west to east, by concatenating their individual SHA-256 digests after reducing each RGB channel to five bits. Both Snes9x and Mesen-S returned `e75774e8e1d7dd7a46f8fefcae39a698c7de32329dc9b989770b85e0612efc15`.
 
 Thirty appends plus one confirmed new year at serial wrap each have nine SRAM stores. A diagnostic build reads back every byte and is compared with the normal cartridge. Reboot the normal image before and after each successive write for 310 total boundaries. Check the complete old state until the marker, then the new one. Also check Y cancellation, CRC damage and three impossible histories with otherwise valid checksums. All these checks cover the authored game. Physical cuts, generated rumors and player recall remain open.
 

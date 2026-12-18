@@ -547,7 +547,9 @@ frame_loop:
     asl
     asl
     asl
-    ora #$49
+    ; Horizontal screen pairs start at $4800, $5000 and $5800 words.
+    clc
+    adc #$49
     sta BG1SC
     upload map, 1792, $3800
     lda #15
