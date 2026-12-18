@@ -666,6 +666,19 @@ fn run_planted_self_tests() -> Result<usize, String> {
     Ok(6)
 }
 
+// Screens, enlarged derivatives and audio have separate review paths. A
+// second copy elsewhere in the tree must not silently bypass the inventory.
+fn media_path_checked(rel: &str) -> bool {
+    let allowed = match audit::extension_key(rel).as_str() {
+        "png" => &["docs/screens/", "docs/previews/"][..],
+        "wav" => &["docs/audio/"][..],
+        "jpg" | "jpeg" | "gif" | "webp" | "avif" | "mp3" | "ogg" | "flac" | "mp4" | "webm" => return false,
+        _ => return true,
+    };
+    allowed.iter().any(|base| rel.strip_prefix(base)
+        .is_some_and(|file| !file.contains(['/', '\\']) && !file.is_empty()))
+}
+
 /// Entry point for `tokens4snes-cli rights-check` (wired into `ci host`).
 pub(crate) fn check_repo(repo: &Path) -> Result<String, String> {
     let files = audit::git_visible(repo)?;
@@ -674,6 +687,9 @@ pub(crate) fn check_repo(repo: &Path) -> Result<String, String> {
         let ext = audit::extension_key(rel);
         if audit::forbidden_tracked(rel) || ext == "py" {
             forbidden.push(rel.clone());
+        }
+        if !media_path_checked(rel) {
+            return Err(format!("media outside the reviewed inventory: {rel}"));
         }
     }
     if !forbidden.is_empty() {
@@ -696,12 +712,13 @@ pub(crate) fn check_repo(repo: &Path) -> Result<String, String> {
     check_homebrew_notice(&readme_text)?;
 
     let screens = check_media_inventory(repo, &files, "docs/screens/", "png", SCREEN_MANIFEST)?;
+    let previews = crate::previews::run(repo, &[])?;
     let audio = check_media_inventory(repo, &files, "docs/audio/", "wav", AUDIO_MANIFEST)?;
     let tests = check_test_manifest(repo, &files)?;
     let planted = run_planted_self_tests()?;
 
     Ok(format!(
-        "rights-check OK: {} visible files (0 forbidden binaries), {} screens, {} wavs, {} test/sealed manifest digests verified, Apache-2.0 + independent-homebrew notice verified, {}/{} planted violation controls rejected",
+        "rights-check OK: {} visible files (0 forbidden binaries), {} screens, {} wavs, {} test/sealed manifest digests verified, Apache-2.0 + independent-homebrew notice verified, {}/{} planted violation controls rejected. {previews}",
         files.len(),
         screens,
         audio,
@@ -714,6 +731,16 @@ pub(crate) fn check_repo(repo: &Path) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn misplaced_media_cannot_bypass_review_by_changing_case_or_folder() {
+        for allowed in ["docs/screens/menu.png", "docs/previews/menu.png", "docs/audio/note.wav", "docs/notes.md"] {
+            assert!(media_path_checked(allowed));
+        }
+        for blocked in ["docs/menu.PNG", "docs/screens/extra/menu.png", "test/note.WAV", "docs/screens/clip.mp4", "docs/audio/card.png", "art/a.GiF", "art/song.ogg"] {
+            assert!(!media_path_checked(blocked), "{blocked}");
+        }
+    }
 
     #[test]
     fn license_allowlist_and_denylist_are_fail_closed() {

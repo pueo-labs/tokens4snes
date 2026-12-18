@@ -132,6 +132,26 @@ Use a small synthetic `bench --backend cpu --shape 8,16,1,2,1 --seq 4 --batch 2 
 
 For `fit-curve`, choose one input form. Use a tab-separated tokens and loss file with `--points`, or pass directories containing `log.tsv` to `--runs`. Run logs require exactly one `tokens` and one `dev_bpb` column. Empty runs, malformed values, nonpositive token budgets and nonfinite losses fail. Keep each row within 64 KiB. Sort by token count before choosing the last N observations for `--holdout`. A budget shared by several seeds must stay together, leaving at least three distinct training budgets. Use a finite positive Huber delta and 1 to 100,000 bootstrap resamples. Compare the held-out errors before using the extrapolation.
 
+### Save between evaluations
+
+Add `--checkpoint-every N` to a direct `train` invocation to sync `state.t4s` after every N updates. N must be positive. This is an operational option. A restart can change the cadence without changing the learning schedule. Periodic saves retain the latest optimizer state. Only evaluation boundaries add a scored log row and a numbered model. A periodic save that coincides with evaluation uses the evaluation journal.
+
+On Linux the standalone `train` command also installs a [SIGTERM handler](https://man7.org/linux/man-pages/man2/sigaction.2.html) when this option is present. The locked `libc` dependency supplies the platform ABI. The handler sets one atomic flag, leaving all tensor and filesystem calls to the training loop in accordance with [signal safety](https://man7.org/linux/man-pages/man7/signal-safety.7.html). Allow time for the current update, any evaluation and the save to finish. A cooperative stop reports the saved update and exits with status 143. Repeat the same command with the same run directory to resume. A completed run verifies its final receipt.
+
+The signal hook is specific to a direct Linux invocation. The queue and packed trainer retain their existing lifecycle. SIGKILL and abrupt power loss can still interrupt a write. Static activation scales use a separately synced file. Keep the complete run directory together. Training loss after a restart covers the current segment of the evaluation interval. Dev results and cumulative transition counts span the run.
+
+**Local rehearsal for [#154](https://github.com/pueo-labs/tokens4snes/issues/154).** Run `cargo test --locked --manifest-path tools/tokens4snes-train/Cargo.toml periodic_checkpoint`. On Linux an isolated test process receives SIGTERM at update three, after a periodic save at two. It checks the resumed exports at four and eight against a continuous run. A separate Linux CPU test used a local synthetic corpus and these options.
+
+```sh
+tokens4snes-train train --backend cpu --init scratch --shape 4,8,1,2,1 \
+  --context 16 --seed 7 --steps 24 --batch 2 --seq 8 --eval-every 8 \
+  --eval-docs 2 --prefetch 2 --readback-every 3 --checkpoint-every 3 \
+  --corpus "$corpus" --run "$run"
+```
+
+An external SIGTERM after the first periodic save paused the process at update four. The resumed and uninterrupted runs had identical exports at updates 8, 16 and 24, identical dev scores, cumulative transition counts of 112, 223 and 334, and matching final optimizer bytes (SHA-256 `97928d36483dbd3459f92e927bea7a85959d0d6c527d8f53b4a9b48346bf3137`). This covers CPU resumption. Rental, external synchronization and GPU preemption are separate decisions.
+
+
 ## 3. The pipeline
 
 Each stage lists its purpose, the default, the command, the check that must pass, the evidence to keep and the rule for moving on.

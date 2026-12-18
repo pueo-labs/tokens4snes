@@ -6,7 +6,7 @@ The evidence and decision history for Waves 1 to 11 is in [docs/roadmap-history.
 
 ## What to work on next
 
-The [delivery queue](docs/delivery-plan.md#next-evidence-by-wave) assigns each of the 94 remaining issues to a follow-up wave and identifies the next evidence needed. The [live tracker](https://github.com/pueo-labs/tokens4snes/issues) is authoritative for later changes. Waves 23 through 26 add dependency checks, correct assistant evaluation, improve trainer validation and exercise regional controller replays.
+The [issue plan](docs/issue-plan.md) lists the next change and evidence for each of 94 open issues. See the [delivery queue](docs/delivery-plan.md#next-evidence-by-wave) for dependencies across waves. The [live tracker](https://github.com/pueo-labs/tokens4snes/issues) is authoritative for later changes. Waves 23 through 26 add dependency checks, correct assistant evaluation, improve trainer validation and exercise regional controller replays.
 
 Start with the reproducible work in the queue, including the [LLVM compatibility follow-up](https://github.com/pueo-labs/tokens4snes/issues/259) due by 2027-01-07. Four kinds of evidence require more than automated tests.
 1. **Local RTX 4090 multi-100M training runs** (`#39`, `#122`, `#123`, `#125`, `#126`, `#128` to `#135`, `#142`, `#143`, `#76`, `#149`, `#150`, `#90`) and owner judge labels (`#137`).
@@ -20,7 +20,7 @@ Start with the reproducible work in the queue, including the [LLVM compatibility
 | --- | --- | --- |
 | Stock transformer | `stories260K` int8, all five layers, 256-position WRAM cache, SlowROM and FastROM | T1 and T2 token and cache parity on Snes9x and Mesen-S ([verification](docs/verification.md)) |
 | Kit, maker and wait companion | Relocatable lifecycle ABI, Notice Board + Signal Watch genres, reusable Wait Companion (`#97`), offline maker (`new --from-idea`, `new --from-save`), 4 MiB HiROM and 6 MiB ExHiROM boards, `t4s-pkg-v1` 7-family runtime | Dual-core CI receipts (`#15`, `#20`, `#97`, `#104`, `#105`, PRs `#221`, `#224`, `#243`) |
-| Games | 35+ playable titles across LoROM, 4 MiB HiROM, and 6 MiB ExHiROM (D24): Midnight Signal (EN/JA), Notice Board, Ferry Chest, Comet Dispatch, TURTLE, Intermission Club, Vanishing Act, Postcard Harbor, Parlor Sketch, Pulse Deck, Afterimage Sessions, Night Bus, A Good Measure, Woodshed, Singing Telegram, Jackdaw, Riposte, Agent Studio, Lantern Quiz, Copy Desk, Harbor Almanac, Midnight Desk, Morning Ferry, Night School, Fair Copy, Night Line, Sealed Storybook, Signal Watch, The Bell Below, Idea Machine, Bindery, Scene Composer, terminal, Action Desk, Ferry Post, voice carts | Controller replays, scene VBlank budgets, save-cut tests, extended 61-cart `playtest-kit --extended`, and byte-exact captures in CI ([catalog](docs/games.md)) |
+| Games | 35+ playable titles across LoROM, 4 MiB HiROM, and 6 MiB ExHiROM (D24): Midnight Signal (EN/JA), Notice Board, Ferry Chest, Comet Dispatch, Low Water, TURTLE, Intermission Club, Vanishing Act, Postcard Harbor, Parlor Sketch, Pulse Deck, Afterimage Sessions, Night Bus, A Good Measure, Woodshed, Singing Telegram, Jackdaw, Riposte, Agent Studio, Lantern Quiz, Copy Desk, Harbor Almanac, Midnight Desk, Morning Ferry, Night School, Fair Copy, Night Line, Sealed Storybook, Signal Watch, The Bell Below, Idea Machine, Bindery, Scene Composer, terminal, Action Desk, Ferry Post, voice carts | Controller replays, scene VBlank budgets, save-cut tests, extended 62-cart `playtest-kit --extended`, and byte-exact captures in CI ([catalog](docs/games.md)) |
 | Custom-model pipeline (Wave 13) | Rust CPU/GPU trainer, serial queue, mmap corpus, WSD/sweeps, bit-exact int8/ternary QAT, recurrent ternary + MoE + lookup + P1/P2 packing, 65816 ternary recurrent go/no-go kernel (`#87`) | CPU trainer CI + dual-core native T0 receipts (PRs `#216` to `#226`); multi-100M local 4090 runs and `#133`/`#171` packing decision remain open |
 | Pictures and saves (Wave 14) | Pairwise relation planner (`#73`), exact checklist + T3 critic (`#75`), `.shp` writer + 4bpp rasterizer (`#74`), `T4S Slot v1` journal + PC CLI (`#82`), Prompt Painter pad/kana (`#7`, `#39`), Parlor Sketch (`#168`) | T0 exact dual-core Snes9x/Mesen-S CI receipts (PRs `#227` to `#231`) |
 | Speech and audio (Wave 15) | Apache-2.0 32 kHz Rust S-DSP + SPC700 runner (`#99`), `<= 16 KiB` English lexicon/CART-LTS/duration front end (`#77`), `<= 4 KiB` ARAM Option A concurrent Signal Voice (`#8`), JSUT-free Japanese kana-to-mora/accent front end (`#80`) | Dual-core Snes9x/Mesen-S CI receipts (PRs `#232`, `#233`) |
@@ -182,7 +182,12 @@ Waves describe release gates. Run host experiments and playtest existing cartrid
 
 ### Waves 27 to 31
 
-Wave 27 starts with an executable [host context replay](docs/verification.md#context-policy-512-position-sram-lane-and-super-midnight-desk-18-24-25-26-1-6). Cold prefill, a live cache and a saved-token reload must produce the same 32 continuations. The fixture uses synthetic weights. The two-model comparison remains open.
+The [context replay](docs/verification.md#context-policy-512-position-sram-lane-and-super-midnight-desk-18-24-25-26-1-6) checks 32 continuations after a cold fill, warm reuse and reload with synthetic weights. The [held-out comparison](docs/context-study.md) now measures two checkpoints and equal-budget windows on the host. It leaves the Qwen activation and memory decisions open.
+
+- **Wave 28.** [Morning Ferry](docs/playtest.md#morning-ferry) has six authored letters and a separate recoverable fixture. Replace the fixture only after a trained checkpoint can repeat those recovery tests.
+- **Wave 29.** [Voice Workshop](docs/voice-and-portrait.md) can now rotate and score blinded listening kits. Human results are pending.
+- **Wave 30.** [Low Water](docs/playtest.md#low-water) has 31 playable histories. Both cores can replay a [screen-only input movie](docs/route-finder.md) for a chosen ledger. Live rumors and player studies remain open.
+- **Wave 31.** The rights check now verifies the preview inventory too. An [interrupted Linux CPU training run](docs/models/training-playbook.md#save-between-evaluations) reproduced the uninterrupted checkpoints. Source releases remain separate from binary distribution and 1.0.
 
 | Wave | What to decide | Required evidence |
 | --- | --- | --- |

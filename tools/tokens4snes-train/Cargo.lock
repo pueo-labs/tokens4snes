@@ -2377,9 +2377,9 @@ checksum = "0b32dfe1fdfc0bbde1f22a5da25355514b5e450c33a6af6770884c8750aedfbc"
 
 [[package]]
 name = "generator"
-version = "0.8.15"
+version = "0.8.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa83ebf2cebe8c974e052e120d354ccfd167556e0530602579f1ade5c2fae4b9"
+checksum = "6a21f54afe86e67834c2a19ac93fd4f35d46033b89020bd4ba2daaf5770b041b"
 dependencies = [
  "libc",
  "log",
@@ -4790,6 +4790,7 @@ dependencies = [
  "burn-flex",
  "burn-tensor",
  "bytes",
+ "libc",
  "memmap2",
  "parquet",
  "serde_json",

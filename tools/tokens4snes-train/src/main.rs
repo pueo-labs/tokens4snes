@@ -31,6 +31,7 @@ mod planner;
 mod qat;
 mod quality;
 mod queue;
+mod termination;
 mod recurrent;
 mod runs;
 mod sealed;
@@ -538,13 +539,26 @@ pub(crate) fn write_new(path: &str, bytes: &[u8]) -> Result<(), String> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(target_os = "linux")]
+    if args.first().is_some_and(|s| s == "train")
+        && args.iter().any(|s| s == "--checkpoint-every")
+        && let Err(error) = termination::install()
+    {
+        eprintln!("{error}");
+        std::process::exit(1);
+    }
     let result = match args.first().map(String::as_str) {
         Some("queue") => queue::run(&args[1..]),
         Some("__queue-worker") => queue::worker(&args[1..]),
         _ => dispatch(&args),
     };
     match result {
-        Ok(msg) => println!("{msg}"),
+        Ok(msg) => {
+            println!("{msg}");
+            if termination::requested() {
+                std::process::exit(143);
+            }
+        }
         Err(msg) => {
             eprintln!("{msg}");
             std::process::exit(1);

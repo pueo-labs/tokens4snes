@@ -5,11 +5,12 @@
 ;     hot code/font/anchors in lower FastROM ($80/$C1/$C2), cold archive at $41:0000.
 ;
 ; Aesthetic: period night-blue-to-dawn-rose harbor correspondence desk (Mode 1 BG3):
-;   Field = night blue ($1083), Ink = letter cream ($77BD), Highlight = candle amber ($1EFE).
+;   Field = night blue ($28C5), Ink = letter cream ($77BD), Highlight = candle amber ($1EFE).
 ; Mode-7 safe: zero writes to $211B-$2120 or $4202/$4203.
 ;
 ; Controls (pad only):
-;   SELECT    : Toggle MODEL OFF (authored letter default = 0) / MODEL ON (120-tok writer = 1)
+;   SELECT    : Toggle authored mail / deterministic 120-step relay
+;   LEFT/RIGHT: Pick a question. B pauses an automatic relay at a checkpoint.
 ;   UP / DOWN : Choose correspondent (0=Lighthouse Niece, 1=Ship's Cook, 2=Field Botanist)
 ;   START     : Advance one 16-token checkpoint window & commit atomic two-copy SRAM
 ;   A         : Complete authored letter (MODEL OFF) or run remaining tokens to 120 (MODEL ON)
@@ -25,7 +26,7 @@ HVBJOY        = $4212
 JOY1L         = $4218
 MDMAEN        = $420b
 
-FONT_BANK     = $c1          ; $C1:0000 = 50 2bpp glyphs (800 B)
+FONT_BANK     = $c1          ; $C1:0000 = 50 glyphs + 192 panorama tiles
 ANCHOR_BASE   = $c20000      ; 3 x 16 B ROM persona anchors (folded at cold boot!)
 SRAM_PAGE_A   = $b06000      ; Two-copy atomic journal Page A (164 B)
 SRAM_PAGE_B   = $b07000      ; Two-copy atomic journal Page B (164 B)
@@ -71,6 +72,7 @@ W_HUD_DIRTY   = $0214 ; u8
 W_NMI_CNT     = $0216 ; u16
 W_SNAP_COUNT  = $0218 ; u8  = valid snapshots in ring (0..4)
 W_SNAP_TOKS   = $0219 ; 4 B = saved W_TOK_DONE per snapshot slot
+W_RUNNING     = $021d ; one bounded batch per poll until B or completion
 
 W_REC_STATE   = $0240 ; 16 B recurrent hidden state
 W_NEXT_STATE  = $0250 ; 16 B scratch next state
@@ -78,6 +80,10 @@ W_SNAP_RING   = $0260 ; 64 B = 4 x 16 B word-boundary WRAM undo snapshots (#145)
 W_SLIP_LEDGER = $02a0 ; 16 B exact player fact-slip ledger (X6: never decays!)
 W_TOK_JOURNAL = $0300 ; 120 B committed output token IDs (0..119)
 W_SRAM_BUF    = $0400 ; 164 B atomic SRAM staging buffer
+.ifdef FERRY_TRACE
+W_TRACE_LEN   = $04b0
+W_TRACE       = $0500 ; 166 offset/value pairs read back from the selected SRAM page
+.endif
 W_BG3_MAP     = $1000 ; 2 KiB BG3 tilemap mirror
 
 .segment "CODE"
@@ -172,6 +178,12 @@ marker_str:
     rts
 .endproc
 
+; CRC-16/CCITT for one byte starting from zero, high bit first.
+crc_table:
+    ; Host fills this slot with 256 little-endian CRC-16 residues.
+    .byte "MFCCITT0"
+    .res 504
+
 .proc crc16_wram
     .a8
     .i16
@@ -186,22 +198,19 @@ marker_str:
     beq @done
     lda a:0,x
     eor z:DP_CRC+1
-    sta z:DP_CRC+1
     phx
-    ldx #8
-@bit:
     rep #$20
     .a16
-    lda z:DP_CRC
+    and #$00ff
     asl a
-    bcc @nx
-    eor #$1021
-@nx:
+    tax
+    lda z:DP_CRC
+    xba
+    and #$ff00
+    eor f:crc_table,x
     sta z:DP_CRC
     sep #$20
     .a8
-    dex
-    bne @bit
     plx
     inx
     dey
@@ -320,6 +329,10 @@ marker_str:
     bne @skip_tok
     lda a:W_SNAP_TOKS,x
     sta a:W_TOK_DONE
+    phx
+    jsr clear_unused_ids
+    plx
+    lda a:W_TOK_DONE
     cmp #TARGET_TOKS
     bcs @skip_tok
     stz a:W_LETTER_DONE
@@ -371,6 +384,60 @@ marker_str:
     .a8
     rts
 .endproc
+
+; An earlier letter or a discarded continuation must never leak into a new save.
+.proc clear_unused_ids
+    .a8
+    .i16
+    rep #$20
+    .a16
+    lda a:W_TOK_DONE
+    and #$00ff
+    tax
+    sep #$20
+    .a8
+@tail:
+    cpx #TARGET_TOKS
+    bcs @done
+    stz a:W_TOK_JOURNAL,x
+    inx
+    bra @tail
+@done:
+    rts
+.endproc
+
+; The diagnostic build records each actual SRAM store, including invalidation.
+.macro store_byte base
+    sta f:base,x
+.ifdef FERRY_TRACE
+    pha
+    ldy a:W_TRACE_LEN
+    txa
+    sta a:W_TRACE,y
+    lda f:base,x
+    sta a:W_TRACE+1,y
+    iny
+    iny
+    sty a:W_TRACE_LEN
+    pla
+.endif
+.endmacro
+
+.macro write_page base
+    .local copy
+    lda #0
+    ldx #162
+    store_byte base
+    inx
+    store_byte base
+    ldx #0
+copy:
+    lda a:W_SRAM_BUF,x
+    store_byte base
+    inx
+    cpx #REC_LEN
+    bne copy
+.endmacro
 
 ; Atomic two-copy battery SRAM commit (#145, #158):
 ; Alternates Page A ($B0:6000) and Page B ($B0:7000) by epoch parity, writing $CAFE last!
@@ -434,43 +501,23 @@ marker_str:
     .a8
 
     ; Odd epoch -> Page A ($B0:6000); Even epoch -> Page B ($B0:7000)
+.ifdef FERRY_TRACE
+    rep #$20
+    .a16
+    stz a:W_TRACE_LEN
+    sep #$20
+    .a8
+.endif
     lda a:W_GEN_EPOCH
     and #$01
-    beq @write_b
+    beq write_b
 
-    ; Invalidate Page A commit word first, write body + CRC, then commit word last!
-    lda #0
-    sta f:SRAM_PAGE_A+162
-    sta f:SRAM_PAGE_A+163
-    ldx #0
-@wa:
-    lda a:W_SRAM_BUF,x
-    sta f:SRAM_PAGE_A,x
-    inx
-    cpx #162
-    bne @wa
-    lda a:W_SRAM_BUF+162
-    sta f:SRAM_PAGE_A+162
-    lda a:W_SRAM_BUF+163
-    sta f:SRAM_PAGE_A+163
+    write_page SRAM_PAGE_A
     stz a:W_ACTIVE_PAGE
     rts
 
-@write_b:
-    lda #0
-    sta f:SRAM_PAGE_B+162
-    sta f:SRAM_PAGE_B+163
-    ldx #0
-@wb:
-    lda a:W_SRAM_BUF,x
-    sta f:SRAM_PAGE_B,x
-    inx
-    cpx #162
-    bne @wb
-    lda a:W_SRAM_BUF+162
-    sta f:SRAM_PAGE_B+162
-    lda a:W_SRAM_BUF+163
-    sta f:SRAM_PAGE_B+163
+write_b:
+    write_page SRAM_PAGE_B
     lda #1
     sta a:W_ACTIVE_PAGE
     rts
@@ -492,6 +539,34 @@ marker_str:
     lda a:W_SRAM_BUF+3
     cmp #$31
     bne @fail
+    lda a:W_SRAM_BUF+6
+    cmp #3
+    bcs @fail
+    lda a:W_SRAM_BUF+32
+    cmp #2
+    bcs @fail
+    lda a:W_SRAM_BUF+7
+    beq @fail
+    cmp #TARGET_TOKS
+    beq @count_ok
+    bcs @fail
+    and #$0f
+    bne @fail
+@count_ok:
+    rep #$20
+    .a16
+    lda a:W_SRAM_BUF+7
+    and #$00ff
+    tax
+    sep #$20
+    .a8
+@id:
+    lda a:W_SRAM_BUF+39,x
+    beq @fail
+    cmp #129
+    bcs @fail
+    dex
+    bne @id
     rep #$20
     .a16
     lda a:W_SRAM_BUF+162
@@ -542,6 +617,9 @@ marker_str:
     bne @ra
     jsr validate_sram_buf
     bcc @chk_b
+    lda a:W_SRAM_BUF+4
+    and #1
+    beq @chk_b
     lda #1
     sta z:DP_A_OK
     rep #$20
@@ -561,6 +639,9 @@ marker_str:
     bne @rb
     jsr validate_sram_buf
     bcc @pick
+    lda a:W_SRAM_BUF+4
+    and #1
+    bne @pick
     lda #1
     sta z:DP_B_OK
     rep #$20
@@ -578,7 +659,7 @@ marker_str:
     rts
 
 @has_valid:
-    ; Choose Page B if B_OK && (!A_OK || B_EPOCH >= A_EPOCH), else reload Page A!
+    ; Serial arithmetic modulo 65536. Opposite parity excludes ties and half range.
     lda z:DP_B_OK
     beq @use_a
     lda z:DP_A_OK
@@ -586,10 +667,11 @@ marker_str:
     rep #$20
     .a16
     lda z:DP_B_EPOCH
-    cmp z:DP_A_EPOCH
+    sec
+    sbc z:DP_A_EPOCH
     sep #$20
     .a8
-    bcs @use_b
+    bpl @use_b
 
 @use_a:
     ldx #0
@@ -634,6 +716,7 @@ marker_str:
     inx
     cpx #TARGET_TOKS
     bne @ap_j
+    jsr clear_unused_ids
     lda a:W_TOK_DONE
     cmp #TARGET_TOKS
     bcc @not_fin
@@ -676,7 +759,7 @@ marker_str:
     tax                     ; X = i
     sep #$20
     .a8
-    ; next[i] = rotl8(s[i], 1) ^ s[j] ^ W_TOK_DONE + (i * 7 + W_CORR_ID * 13 + 3)
+    ; next[i] = (rotl8(s[i], 1) ^ s[j] ^ W_TOK_DONE) + i * 7 + 3 + W_CORR_ID
     lda a:W_REC_STATE,x
     asl a
     adc #0                  ; 8-bit rotate left 1!
@@ -832,6 +915,21 @@ STEP_BIAS:
     rts
 .endproc
 
+; Text lives in fixed-size rows. The route chooses one of six letters.
+.macro line text
+    .local start
+start:
+    .byte text
+    .assert *-start <= 30, error, "letter outside safe area"
+    .res 32-(*-start), $20
+.endmacro
+
+.macro show_row label, row
+    ldx #(label-str_table)
+    ldy #row
+    jsr draw_row_32
+.endmacro
+
 .proc refresh_hud
     .a8
     .i16
@@ -845,42 +943,160 @@ STEP_BIAS:
     inx
     cpx #2048
     bne @clr
-    lda #$2400              ; candle amber highlight
+    ldx #0
+@harbor:
+    txa
+    lsr
+    clc
+    adc #$2832
+    sta a:W_BG3_MAP+4*64,x
+    inx
+    inx
+    cpx #384
+    bne @harbor
+    lda #$2400
     sta z:DP_PAL_ATTR
     sep #$20
     .a8
-    ldx #0
-    ldy #2
-    jsr draw_row_32
-
+    show_row heading, 2
+    lda a:W_CORR_ID
     rep #$20
     .a16
-    lda #$2000              ; letter cream ink
+    and #$00ff
+    asl
+    asl
+    asl
+    asl
+    asl
+    clc
+    adc #(senders-str_table)
+    tax
+    sep #$20
+    .a8
+    ldy #11
+    jsr draw_row_32
+    lda a:W_LETTER_DONE
+    beq @prompt
+    lda a:W_AUTH_READY
+    bne @paper
+    show_row delivered, 20
+    bra @letter
+@paper:
+    show_row paper, 20
+@letter:
+    rep #$20
+    .a16
+    lda #$2000
+    sta z:DP_PAL_ATTR
+    lda a:W_CORR_ID
+    and #$00ff
+    asl
+    ora a:W_SLIP_LEDGER+8
+    and #7
+    asl
+    asl
+    asl
+    asl
+    asl
+    asl
+    asl
+    clc
+    adc #(letters-str_table)
+    tax
+    sep #$20
+    .a8
+    ldy #13
+    jsr draw_row_32
+    ldy #14
+    jsr draw_row_32
+    ldy #16
+    jsr draw_row_32
+    ldy #17
+    jsr draw_row_32
+    bra @controls
+@prompt:
+    lda a:W_SLIP_LEDGER+8
+    beq @cat
+    show_row pier_question, 13
+    bra @mode
+@cat:
+    show_row cat_question, 13
+@mode:
+    lda a:W_MODEL_ON
+    beq @read
+    show_row relay_hint, 16
+    bra @meter
+@read:
+    show_row read_hint, 16
+@meter:
+    show_row meter, 19
+    lda a:W_TOK_DONE
+    lsr
+    lsr
+    lsr
+    beq @controls
+    sta z:DP_TMP1
+    ldx #0
+@ink:
+    lda #48
+    sta a:W_BG3_MAP+19*64+18,x
+    inx
+    inx
+    dec z:DP_TMP1
+    bne @ink
+@controls:
+    rep #$20
+    .a16
+    lda #$2000
     sta z:DP_PAL_ATTR
     sep #$20
     .a8
-    lda a:W_LETTER_DONE
-    bne @done_row
-    ldx #32
-    bra @dr
-@done_row:
-    ldx #64
-@dr:
-    ldy #10
-    jsr draw_row_32
-    ldx #96
-    ldy #24
-    jsr draw_row_32
+    show_row choose_hint, 23
+    show_row buttons, 25
     lda #1
     sta a:W_HUD_DIRTY
     rts
 .endproc
 
 str_table:
-    .byte "  MORNING FERRY - NIGHT POST    "
-    .byte "  PEN MOVING - SAFE POWER CUT   "
-    .byte "  MORNING LETTER ON THE MAT     "
-    .byte "ST:16TOK A:ALL SEL:MODEL L:UNDO "
+heading:       line "   MORNING FERRY    NIGHT POST"
+senders:       line "   1   THE LIGHTHOUSE KEEPER"
+               line "   2   THE GALLEY COOK"
+               line "   3   THE FIELD BOTANIST"
+cat_question:  line "   HOW IS MILO DOING"
+pier_question: line "   CAN WE USE THE EAST PIER"
+read_hint:     line "   A  OPEN AN AUTHORED LETTER"
+relay_hint:    line "   A  RUN RELAY    B  PAUSE"
+meter:         line "   LOG   ---------------"
+delivered:     line "   RELAY FILED   120 OF 120"
+paper:         line "   FROM THE LETTER BOX"
+choose_hint:   line "   UP-DOWN MAIL  LEFT-RIGHT Q"
+buttons:       line "   SEL MODE   ST STEP   L UNDO"
+letters:
+    line "   MILO TOOK THE TOP STAIR"
+    line "   AND WOULD NOT COME DOWN"
+    line "   I HAD TO CARRY THE LAMP"
+    line "   AND THE CAT ALL THE WAY"
+    line "   THE EAST PIER IS OPEN"
+    line "   LOOK FOR MY SECOND LIGHT"
+    line "   THE FIRST ONE IS THE MOON"
+    line "   CAUGHT IN THE WINDOW"
+    line "   MILO MISSED HIS BREAKFAST"
+    line "   BUT NOT MINE"
+    line "   HE LEFT THE TOAST AND"
+    line "   TOOK BOTH MY SARDINES"
+    line "   THE EAST PIER IS OPEN"
+    line "   I LEFT A POT ON THE RAIL"
+    line "   BRING TWO SPOONS AND"
+    line "   I WILL BRING THE BREAD"
+    line "   MILO HAS PLANTED A GARDEN"
+    line "   IN MY TRAY OF WET CLAY"
+    line "   FOUR LITTLE PAW PRINTS"
+    line "   IN EVERY ROW"
+    line "   THE EAST PIER IS OPEN"
+    line "   THERE IS A FERN GROWING"
+    line "   BETWEEN TWO OLD PLANKS"
+    line "   MIND THE LITTLE LEAVES"
 
 .proc fast_entry
     .a8
@@ -925,11 +1141,11 @@ str_table:
     jsr update_crcs
     jsr load_sram_two_copy
 
-    ; Period night-blue desk palette: Night Blue ($1083), Cream ($77BD), Candle Amber ($1EFE)
+    ; Night blue, letter cream and candle amber
     stz CGADD
-    lda #$83
+    lda #$c5
     sta CGDATA
-    lda #$10
+    lda #$28
     sta CGDATA
     lda #$bd
     sta CGDATA
@@ -961,7 +1177,23 @@ str_table:
     lda #$1e
     sta CGDATA
 
-    ; DMA 2bpp font from $C1:0000 (800 B) -> VRAM $0000
+    ; Palette 2 adds the two sea shades for the harbor strip.
+    lda #9
+    sta CGADD
+    lda #$e7
+    sta CGDATA
+    lda #$41
+    sta CGDATA
+    lda #$70
+    sta CGDATA
+    lda #$62
+    sta CGDATA
+    lda #$5e
+    sta CGDATA
+    lda #$33
+    sta CGDATA
+
+    ; DMA 242 2bpp tiles ($0F20 bytes) into the first VRAM page.
     lda #$80
     sta VMAIN
     stz VMADD
@@ -976,7 +1208,7 @@ str_table:
     sta $4304
     lda #$20
     sta $4305
-    lda #$03
+    lda #$0f
     sta $4306
     lda #$01
     sta MDMAEN
@@ -1017,7 +1249,16 @@ str_table:
     jsr dma_hud
     stz a:W_HUD_DIRTY
 @no_dma:
-
+    lda a:W_RUNNING
+    beq @idle
+    lda z:DP_EDGE+1
+    bmi @pause               ; B is bit 15
+    jmp @b_st
+@pause:
+    stz a:W_RUNNING
+    jsr update_crcs
+    jmp @main_loop
+@idle:
     rep #$20
     .a16
     lda z:DP_EDGE
@@ -1028,6 +1269,16 @@ str_table:
 
 @has_btn:
     .a16
+    bit #$0300
+    beq @not_topic
+    sep #$20
+    .a8
+    lda a:W_SLIP_LEDGER+8
+    eor #1
+    sta a:W_SLIP_LEDGER+8
+    jmp @new_draft
+@not_topic:
+    .a16
     bit #$2000              ; SELECT: toggle MODEL OFF/ON
     bne @b_sel
     bit #$0800              ; UP: previous correspondent
@@ -1037,9 +1288,13 @@ str_table:
     bit #$0020              ; L: undo WRAM snapshot
     bne @b_l
     bit #$1000              ; START: advance 16-token checkpoint batch
-    bne @b_st
+    beq @not_start
+    jmp @b_st
+@not_start:
     bit #$0080              ; A: finish authored letter or all remaining tokens to 120
-    bne @b_a
+    beq @unused
+    jmp @b_a
+@unused:
     sep #$20
     .a8
     jmp @main_loop
@@ -1050,6 +1305,13 @@ str_table:
     lda a:W_MODEL_ON
     eor #1
     sta a:W_MODEL_ON
+    stz a:W_AUTH_READY
+    stz a:W_LETTER_DONE
+    lda a:W_TOK_DONE
+    cmp #TARGET_TOKS
+    bne @sel_draw
+    inc a:W_LETTER_DONE
+@sel_draw:
     jsr refresh_hud
     jmp @main_loop
 
@@ -1073,7 +1335,9 @@ str_table:
     lda #0
 @c_ok:
     sta a:W_CORR_ID
+@new_draft:
     stz a:W_TOK_DONE
+    jsr clear_unused_ids
     stz a:W_LETTER_DONE
     stz a:W_AUTH_READY
     stz a:W_SNAP_HEAD
@@ -1095,6 +1359,10 @@ str_table:
 @b_st:
     sep #$20
     .a8
+    lda #1
+    sta a:W_MODEL_ON
+    stz a:W_AUTH_READY
+    stz a:W_LETTER_DONE
     lda #16
     sta z:DP_STEP_REM
 @b16_lp:
@@ -1105,7 +1373,19 @@ str_table:
     dec z:DP_STEP_REM
     bne @b16_lp
 @b16_done:
+    lda a:W_TOK_DONE
+    cmp #TARGET_TOKS
+    bcc @more
+    stz a:W_RUNNING
+    lda #1
+    sta a:W_LETTER_DONE
+@more:
+    ; Each checkpoint has its own CRC. Refresh the two inspection CRCs
+    ; when control returns to the player, including a B pause.
+    lda a:W_RUNNING
+    bne @progress
     jsr update_crcs
+@progress:
     jsr refresh_hud
     jmp @main_loop
 
@@ -1122,15 +1402,9 @@ str_table:
     jmp @main_loop
 
 @run_all:
-    lda a:W_TOK_DONE
-    cmp #TARGET_TOKS
-    bcs @all_done
-    jsr step_one_token
-    bra @run_all
-@all_done:
-    jsr update_crcs
-    jsr refresh_hud
-    jmp @main_loop
+    lda #1
+    sta a:W_RUNNING
+    jmp @b_st
 .endproc
 
 .segment "HEADER"

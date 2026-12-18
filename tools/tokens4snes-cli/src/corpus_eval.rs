@@ -231,22 +231,33 @@ fn load_pinned_float_baseline(
     ))
 }
 
-pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
-    let corpus =
-        crate::flag_path(args, "--corpus").ok_or("eval requires --corpus <validation file>")?;
+fn evaluation_window(args: &[String]) -> Result<AttentionWindow, String> {
+    for flag in ["--window", "--sinks"] {
+        if args.iter().filter(|v| *v == flag).count() > 1 || args.last().is_some_and(|v| v == flag) {
+            return Err(format!("expected one value for {flag}"));
+        }
+    }
     let recent = match crate::flag_value(args, "--window").as_deref() {
         None | Some("full") => usize::MAX,
         Some(v) => v
             .parse::<usize>()
             .ok()
-            .filter(|n| [64, 112, 144, 256].contains(n))
-            .ok_or("--window expects full, 64, 112, 144 or 256")?,
+            .filter(|n| [60, 64, 108, 112, 140, 144, 202, 206, 252, 256].contains(n))
+            .ok_or("--window expects full, 60, 64, 108, 112, 140, 144, 202, 206, 252 or 256")?,
     };
     let sinks = match crate::flag_value(args, "--sinks").as_deref() {
         None | Some("0") => 0,
         Some("4") if recent != usize::MAX => 4,
         _ => return Err("--sinks expects 0 or 4 with a finite window".into()),
     };
+    Ok(AttentionWindow { recent, sinks })
+}
+
+pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
+    let corpus =
+        crate::flag_path(args, "--corpus").ok_or("eval requires --corpus <validation file>")?;
+    let window = evaluation_window(args)?;
+    let AttentionWindow { recent, sinks } = window;
     let bytes = crate::sfc::read_capped(&corpus, 20_000_000)?;
     let source_hash = crate::sfc::sha256_hex(&bytes);
     let lineage = source_hash == TOKENS4NES_EVAL1;
@@ -346,7 +357,6 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         )?;
         return Ok(format!("{identity} source {SOURCE}\n{comparison}"));
     }
-    let window = AttentionWindow { recent, sinks };
     let mut f = FloatTransformer::load(&snapshot)?;
     let mut i = IntTransformer::for_validation(tables.path(), window)?;
     let mut metrics = Metrics::default();
@@ -478,6 +488,23 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sweep_accepts_all_planned_pairs_and_rejects_ambiguous_flags() {
+        for width in [64, 112, 144, 206, 256] {
+            for n in [0, 4] {
+                let w = evaluation_window(&["--window".into(), width.to_string(), "--sinks".into(), n.to_string()]).unwrap();
+                assert_eq!((w.recent, w.sinks), (width, n));
+                if n == 4 {
+                    let matched = evaluation_window(&["--window".into(), (width - n).to_string(), "--sinks".into(), "4".into()]).unwrap();
+                    assert_eq!(matched.recent + matched.sinks, width);
+                }
+            }
+        }
+        for flags in ["--window", "--sinks", "--window 206 --window 64", "--sinks 4", "--window 205", "--window 64 --sinks 3"] {
+            assert!(evaluation_window(&flags.split_whitespace().map(String::from).collect::<Vec<_>>()).is_err());
+        }
+    }
 
     #[test]
     fn lineage_eval_matches_the_eight_passage_receipt() {

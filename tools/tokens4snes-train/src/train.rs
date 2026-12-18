@@ -855,6 +855,7 @@ struct TrainNumbers {
     eval_every: usize,
     eval_docs: usize,
     pause: Option<usize>,
+    checkpoint_every: Option<usize>,
 }
 
 fn train_numbers(args: &[String]) -> Result<TrainNumbers, String> {
@@ -879,6 +880,10 @@ fn train_numbers(args: &[String]) -> Result<TrainNumbers, String> {
         return Err("--wd must be finite and nonnegative".into());
     }
     let pause = numeric_option(args, "--pause-after")?;
+    let checkpoint_every = numeric_option(args, "--checkpoint-every")?;
+    if checkpoint_every == Some(0) {
+        return Err("--checkpoint-every must be at least 1".into());
+    }
     if pause.is_some_and(|step| step > steps) {
         return Err("--pause-after cannot exceed --steps".into());
     }
@@ -892,6 +897,7 @@ fn train_numbers(args: &[String]) -> Result<TrainNumbers, String> {
         eval_every: positive("--eval-every", 1000)?,
         eval_docs,
         pause,
+        checkpoint_every,
     })
 }
 
@@ -926,6 +932,15 @@ struct CooldownSource {
     start_step: usize,
 }
 
+impl CooldownSource {
+    fn row_count(&self, step: usize, batch: usize) -> usize {
+        if step < self.start_step || self.ratio <= 0.0 {
+            return 0;
+        }
+        ((batch as f64 * self.ratio).round() as usize).clamp(1, batch)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn build_host_batch_mixed(
     primary_indices: &[u32],
@@ -937,10 +952,9 @@ fn build_host_batch_mixed(
     step: usize,
 ) -> Result<HostBatch, String> {
     let (cd_count, cd_src, cd_idx) = match cooldown {
-        Some((src, idxs)) if step >= src.start_step && src.ratio > 0.0 => {
-            let n = ((primary_indices.len() as f64) * src.ratio).round() as usize;
-            let n = n.clamp(1, primary_indices.len());
-            (n, Some(src), idxs)
+        Some((src, idxs)) => {
+            let n = src.row_count(step, primary_indices.len());
+            (n, (n != 0).then_some(src), idxs)
         }
         _ => (0, None, &[][..]),
     };
@@ -1238,6 +1252,28 @@ pub fn run(args: &[String]) -> Result<String, String> {
 }
 
 fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec<u8>>, String>) -> Result<String, String> {
+    train_until(args, load_vocab, |_| crate::termination::requested())
+}
+
+fn save_scales(path: &Path, scales: &crate::qat::StaticActScales) -> Result<(), String> {
+    let mut raw = Vec::with_capacity(scales.shifts.len() + 1);
+    raw.push(u8::from(scales.initialized));
+    raw.extend(scales.shifts.iter().map(|&s| s as u8));
+    let temp = path.with_extension("tmp");
+    clear_checkpoint_stage(&temp)?;
+    let mut file = OpenOptions::new().write(true).create_new(true).open(&temp)
+        .map_err(|e| format!("create {}: {e}", temp.display()))?;
+    file.write_all(&raw).and_then(|()| file.sync_all())
+        .map_err(|e| format!("sync {}: {e}", temp.display()))?;
+    drop(file);
+    fs::rename(temp, path).map_err(|e| format!("publish {}: {e}", path.display()))
+}
+
+fn train_until(
+    args: &[String],
+    load_vocab: impl FnOnce() -> Result<Vec<Vec<u8>>, String>,
+    stop_requested: impl Fn(usize) -> bool,
+) -> Result<String, String> {
     let replies = replies_requested(args)?;
     let prompt_weight = objective::prompt_weight(args, replies)?;
     let numbers = train_numbers(args)?;
@@ -1462,7 +1498,7 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
     if train_w.is_empty() || dev_w.is_empty() {
         return Err("empty corpus split".into());
     }
-    let (cooldown_src, cooldown_sampler) = if let (Some(cd_dir), Some(cd_man), Some(ratio)) =
+    let (cooldown_src, mut cooldown_sampler) = if let (Some(cd_dir), Some(cd_man), Some(ratio)) =
         (&cooldown_corpus_path, &cooldown_manifest, config.cooldown_ratio)
     {
         let cd_train = if loader_memory {
@@ -1628,10 +1664,12 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
     let mut last_qat_model: Option<crate::qat::QuantizedModel> = None;
     let mut qat_clamps = crate::qat::ClampCounts::default();
     let mut qat_steps_run = 0usize;
-    let (mut acc_loss, mut acc_steps, mut seen) = (0.0, 0usize, 0u64);
-    if replay_rows != 0 {
-        seen = sampler.transitions_before(state.step, &train_w)?;
-    }
+    let (mut acc_loss, mut acc_steps) = (0.0, 0usize);
+    let mut seen = sampler.transitions_before(
+        state.step,
+        &train_w,
+        cooldown_src.as_ref().zip(cooldown_sampler.as_mut()),
+    )?;
     let segment_start_step = state.step;
     let mut segment_tokens = 0u64;
     let segment_clock = Instant::now();
@@ -1681,24 +1719,31 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
         };
 
         while state.step < config.steps {
-            if pause == Some(state.step) {
+            let stopping = stop_requested(state.step);
+            let pausing = stopping || pause == Some(state.step);
+            // Evaluations already sync a complete snapshot. A periodic save
+            // updates only resumable state and never inserts a dev score.
+            let periodic = state.step > start_step
+                && !state.step.is_multiple_of(config.eval_every)
+                && numbers.checkpoint_every.is_some_and(|n| state.step.is_multiple_of(n));
+            if pausing || periodic {
                 if let (Some(l_t), Some(s_t)) = (dev_loss_acc.take(), dev_sq_acc.take()) {
                     let both = Tensor::cat(vec![l_t, s_t], 0).into_data().iter::<f32>().collect::<Vec<_>>();
                     if !both[0].is_finite() || !both[1].is_finite() {
-                        return Err(format!("nonfinite loss or gradient before pause at step {}", state.step));
+                        return Err(format!("nonfinite loss or gradient before checkpoint at step {}", state.step));
                     }
                     acc_loss += both[0] as f64;
                     acc_steps += pending_dev_steps;
                     pending_dev_steps = 0;
                 }
                 opt.download_into(&mut state, &shape);
-                save_state(&state_path, &line, &state)?;
+                previous = Some(save_state(&state_path, &line, &state)?);
                 if let Some(ref sc) = qat_scales {
-                    let mut raw = Vec::with_capacity(sc.shifts.len() + 1);
-                    raw.push(u8::from(sc.initialized));
-                    raw.extend(sc.shifts.iter().map(|&s| s as u8));
-                    fs::write(&scales_path, &raw).map_err(|e| format!("write qat-scales.bin: {e}"))?;
+                    save_scales(&scales_path, sc)?;
                 }
+                journal::sync_dir(&run_dir)?;
+            }
+            if pausing {
                 crate::runs::record_segment(
                     &run_dir,
                     segment_start_step,
@@ -1709,7 +1754,8 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
                     parent_sha256.as_deref(),
                     "paused",
                 )?;
-                return Ok(Some(format!("paused after update {}; state saved", state.step)));
+                let reason = if stopping { "SIGTERM, " } else { "" };
+                return Ok(Some(format!("{reason}paused after update {}; state saved", state.step)));
             }
             let step = state.step;
             let host_batch = if let Some(ref rx) = prefetch_rx {
@@ -1963,10 +2009,8 @@ fn train_with_vocab(args: &[String], load_vocab: impl FnOnce() -> Result<Vec<Vec
                 }
                 previous = Some(journal.commit(&line, &state, previous.as_deref(), &bin, &row)?);
                 if let Some(ref sc) = qat_scales {
-                    let mut raw = Vec::with_capacity(sc.shifts.len() + 1);
-                    raw.push(u8::from(sc.initialized));
-                    raw.extend(sc.shifts.iter().map(|&s| s as u8));
-                    fs::write(&scales_path, &raw).map_err(|e| format!("write qat-scales.bin: {e}"))?;
+                    save_scales(&scales_path, sc)?;
+                    journal::sync_dir(&run_dir)?;
                 }
                 if let Some(ref qm) = last_qat_model {
                     let exported = qm.export_t4sq();
@@ -2318,6 +2362,7 @@ pub(crate) mod tests {
             ("--wd", "-0.1"),
             ("--wd", "inf"),
             ("--eval-every", "0"),
+            ("--checkpoint-every", "0"),
             ("--eval-docs", "0"),
             ("--pause-after", "10001"),
         ] {
@@ -2473,6 +2518,73 @@ pub(crate) mod tests {
         writeln!(manifest, "\ntokenizer\t{EXPECTED_SHA256}\n{}", mask_lines.trim_end()).unwrap();
         writeln!(manifest, "\nsource\tfixture\nrevision\t1\nlicense\tCC0\nteacher\tnone\nteacher_license\tn/a\nrole\ttest").unwrap();
         fs::write(dir.join("manifest.tsv"), manifest).unwrap();
+    }
+
+    #[test]
+    fn periodic_checkpoint_and_interrupted_cpu_resume() {
+        // Signal disposition is process-wide. Only install it in a fresh
+        // single-test child, never in a parallel test runner.
+        #[cfg(target_os = "linux")]
+        if std::env::var_os("T4S_SIGTERM_TEST_CHILD").is_none() {
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "train::tests::periodic_checkpoint_and_interrupted_cpu_resume", "--nocapture"])
+                .env("T4S_SIGTERM_TEST_CHILD", "1")
+                .output()
+                .unwrap();
+            assert!(result.status.success(), "{result:?}");
+            assert!(String::from_utf8_lossy(&result.stdout).contains("SIGTERM resume verified"));
+            return;
+        }
+        let root = TempRun::new();
+        let tok = crate::assist::tests::synthetic();
+        let corpus = root.0.join("corpus");
+        fs::create_dir_all(&corpus).unwrap();
+        write_tiny_corpus(&corpus, &tok);
+        let full = root.0.join("full");
+        let split = root.0.join("split");
+        let argv = |run: &Path| {
+            let mut args = "train --backend cpu --init scratch --shape 4,8,1,2,1 --context 16 --seed 7 --steps 8 --batch 2 --seq 8 --eval-every 4 --eval-docs 2 --prefetch 2 --readback-every 3"
+                .split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+            args.extend(["--corpus".into(), corpus.display().to_string(), "--run".into(), run.display().to_string()]);
+            args
+        };
+        let vocab = || Ok(tok.vocab.clone());
+        train_with_vocab(&argv(&full), vocab).unwrap();
+        let mut args = argv(&split);
+        args.extend(["--checkpoint-every".into(), "2".into()]);
+        #[cfg(target_os = "linux")]
+        crate::termination::install().unwrap();
+        let message = train_until(&args, vocab, |step| {
+            if step != 3 {
+                return false;
+            }
+            let state = fs::read(split.join("state.t4s")).unwrap();
+            assert!(state.split(|&b| b == b'\n').nth(1) == Some(b"step=2".as_slice()));
+            #[cfg(target_os = "linux")]
+            {
+                // SAFETY: send only to this isolated process after installing
+                // its atomic handler. No other test shares this disposition.
+                assert_eq!(unsafe { libc::raise(libc::SIGTERM) }, 0);
+                assert!(crate::termination::requested());
+            }
+            true
+        }).unwrap();
+        assert!(message.contains("paused after update 3"));
+        assert_eq!(fs::read_to_string(split.join("log.tsv")).unwrap().lines().count(), 1);
+        // Simulate a new invocation with no outstanding termination request.
+        train_until(&args, vocab, |_| false).unwrap();
+        for name in ["step0000004.bin", "step0000008.bin", "state.t4s"] {
+            assert_eq!(fs::read(full.join(name)).unwrap(), fs::read(split.join(name)).unwrap(), "{name}");
+        }
+        assert_eq!(fs::read_to_string(split.join("log.tsv")).unwrap().lines().count(), 3);
+        assert_eq!(evaluation_counts(&full), evaluation_counts(&split));
+        #[cfg(target_os = "linux")]
+        println!("SIGTERM resume verified");
+    }
+
+    fn evaluation_counts(run: &Path) -> Vec<u64> {
+        fs::read_to_string(run.join("log.tsv")).unwrap().lines().skip(1)
+            .map(|row| row.split('\t').nth(5).unwrap().parse().unwrap()).collect()
     }
 
     #[test]
@@ -2723,6 +2835,7 @@ pub(crate) mod tests {
             fs::read(cd_split.join("step0000004.bin")).unwrap()
         );
         crate::runs::run(&["--verify".into(), cd_full.to_string_lossy().into_owned()]).unwrap();
+        assert_eq!(evaluation_counts(&cd_full), evaluation_counts(&cd_split));
 
         // 2. alpha=0 KD reproduces standard CE byte-for-byte.
         let ce_dir = root.0.join("ce-base");

@@ -6,7 +6,7 @@ mod art;
 #[path = "night_bus_score.rs"]
 mod music;
 const MARK: &[u8] = b"NIGHT-BUS-ART\0";
-fn image(repo: &Path) -> Result<Vec<u8>, String> {
+pub(crate) fn image(repo: &Path) -> Result<Vec<u8>, String> {
     let bank = music::bank()?;
     let (art, n) = art::build();
     let defines = [
@@ -301,7 +301,7 @@ fn check_override(core: &Path, rom: &[u8]) -> Result<(), String> {
     )
 }
 
-fn check_controls(core: &Path, rom: &[u8]) -> Result<(), String> {
+pub(crate) fn check_controls(core: &Path, rom: &[u8]) -> Result<(), String> {
     let chord = emu::drive_pad(core, rom, None, 180, |f| match f {
         100 => 256,
         130 => 1 << 7,

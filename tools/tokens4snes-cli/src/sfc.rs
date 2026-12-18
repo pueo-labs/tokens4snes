@@ -496,6 +496,7 @@ pub enum BoardProfile {
     StageTrial,
     Museum,
     Turtle,
+    LowWater,
 }
 
 const SAVE_LAYOUT: usize = 0x7f90;
@@ -540,6 +541,7 @@ impl BoardProfile {
                 ));
             }
             Self::Intermission => ("Intermission Club", b"INTERMISSION CLUB    ", 6, 1, 16, 9, &[0][..]),
+            Self::LowWater => ("Low Water Village", b"LOW WATER VILLAGE    ", 10, 1, 16, 8, &[256][..]),
             Self::Turtle => ("Super TURTLE", b"SUPER TURTLE         ", 5, 1, 16, 12, &[0][..]),
             Self::Museum => ("The Ferry Chest", b"THE FERRY CHEST      ", 3, 1, 8, 8, &[0][..]),
             Self::PictureLetters => ("Picture Letters", b"PICTURE LETTERS      ", 1, 1, 1024, 781, &[0][..]),
@@ -1536,6 +1538,7 @@ mod tests {
     fn game_boards_check_rechecksummed_substitutions_and_legacy_images() {
         for (profile, title, kind, ram_size, stride, used, starts) in [
             (BoardProfile::Intermission, b"INTERMISSION CLUB    ", 6, 1, 16u16, 9u16, &[0u16][..]),
+            (BoardProfile::LowWater, b"LOW WATER VILLAGE    ", 10, 1, 16u16, 8u16, &[256u16][..]),
             (BoardProfile::Turtle, b"SUPER TURTLE         ", 5, 1, 16u16, 12u16, &[0u16][..]),
             (BoardProfile::Museum, b"THE FERRY CHEST      ", 3, 1, 8u16, 8u16, &[0u16][..]),
             (BoardProfile::PictureLetters, b"PICTURE LETTERS      ", 1, 1, 1024u16, 781u16, &[0u16][..]),
