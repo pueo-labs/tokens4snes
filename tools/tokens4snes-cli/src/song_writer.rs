@@ -657,13 +657,19 @@ fn build_favs_rom(
     Ok(rom)
 }
 
-/// Verify #198 opt-in 2-slot battery favorites on the live libretro core while proving
-/// the default 256 KiB A Good Measure ROM remains strictly volatile ($FFD6=$00, $FFD8=$00).
-fn check_measure_favorites(repo: &Path, core: &Path) -> Result<String, String> {
+/// The favorites cartridge `song-writer-check` replays and its three songs.
+fn build_check_favs_rom(repo: &Path) -> Result<(Vec<u8>, [measure::song::Song; 3]), String> {
     let song_a = write_rule_song(0xace1, &Idea::Own);
     let song_b = write_rule_song(0x51a7, &Idea::Word(1));
     let song_c = write_rule_song(0x3b9d, &Idea::Word(2));
     let rom = build_favs_rom(repo, &song_a.recipe, &song_b.recipe, &song_c.recipe)?;
+    Ok((rom, [song_a, song_b, song_c]))
+}
+
+/// Verify #198 opt-in 2-slot battery favorites on the live libretro core while proving
+/// the default 256 KiB A Good Measure ROM remains strictly volatile ($FFD6=$00, $FFD8=$00).
+fn check_measure_favorites(repo: &Path, core: &Path) -> Result<String, String> {
+    let (rom, [song_a, _, song_c]) = build_check_favs_rom(repo)?;
     let crc_a = crc16_ccitt(&song_a.recipe, 0xffff);
     let crc_c = crc16_ccitt(&song_c.recipe, 0xffff);
 
@@ -990,6 +996,18 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         &pkg_sha[..12],
         learned_audit.song_crc
     ))
+}
+
+/// Labelled SHA-256 digests of the two cartridges `song-writer-check` replays.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    let model = SongWriterModel::fitted();
+    let base_song = write_rule_song(0xace1, &Idea::Own);
+    let cases = diagnostic_candidate_cases(&base_song.recipe);
+    let rom = build_song_writer_rom(repo, &model, &cases, &diagnostic_harmony_cases())?;
+    Ok(vec![
+        ("bench_song_writer".to_string(), sfc::sha256_hex(&rom)),
+        ("bench_measure_favs".to_string(), sfc::sha256_hex(&build_check_favs_rom(repo)?.0)),
+    ])
 }
 
 #[cfg(test)]

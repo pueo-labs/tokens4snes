@@ -506,6 +506,43 @@ fn build_learners_rom(
 /// verifies byte-exact 200-event Tsetlin SRAM training parity, readable rules,
 /// adaptation controls, forget-me reset, 4-nat bias clipping, and bit-sliced
 /// 64-gate logic-gate network vs 256-byte ROM table on Snes9x 1.63 and Mesen-S.
+/// Train the gate network, pick the probes and build the cartridge
+/// `learners-check` replays.
+fn build_check_rom(
+    repo: &Path,
+    events: &[LessonEvent],
+) -> Result<(Vec<u8>, BitSlicedGateNet, usize, [u8; 16]), String> {
+    // Train bit-sliced 16-lane Logic-Gate Network (64 gates) and build matching 256-byte ROM table!
+    let mut target_table = [0u8; 256];
+    for (s, slot) in target_table.iter_mut().enumerate() {
+        let p = s as u8;
+        *slot = match (p & 1 != 0, p & 8 != 0, p & 16 != 0) {
+            (true, false, _) => 0,
+            (true, true, _) => 3,
+            (false, _, true) => 1,
+            (false, _, false) => 2,
+        };
+    }
+    let (gate_net, gate_train_acc) = BitSlicedGateNet::train_for_table(&target_table);
+    let mut exact_gate_table = [0u8; 256];
+    for (s, slot) in exact_gate_table.iter_mut().enumerate() {
+        *slot = gate_net.eval(s as u8).0;
+    }
+    let probes: [u8; 16] = [
+        0x00, 0x01, 0x09, 0x10, 0x11, 0x19, 0x21, 0x49, 0x50, 0x81, 0x89, 0x90, 0xa5, 0xc3, 0xe1,
+        0xff,
+    ];
+
+    let rom = build_learners_rom(repo, events, &gate_net, &probes, &exact_gate_table)?;
+    Ok((rom, gate_net, gate_train_acc, probes))
+}
+
+/// Labelled SHA-256 digest of the cartridge `learners-check` replays.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    let (rom, ..) = build_check_rom(repo, &canonical_200_lesson_log())?;
+    Ok(vec![("bench_learners".to_string(), sfc::sha256_hex(&rom))])
+}
+
 pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let core = flag_path(args, "--core").ok_or("learners-check requires --core <libretro.so>")?;
 
@@ -559,28 +596,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         return Err("PersonalBiasTable failed 4-nat clip or saturating count bound".into());
     }
 
-    // Train bit-sliced 16-lane Logic-Gate Network (64 gates) and build matching 256-byte ROM table!
-    let mut target_table = [0u8; 256];
-    for (s, slot) in target_table.iter_mut().enumerate() {
-        let p = s as u8;
-        *slot = match (p & 1 != 0, p & 8 != 0, p & 16 != 0) {
-            (true, false, _) => 0,
-            (true, true, _) => 3,
-            (false, _, true) => 1,
-            (false, _, false) => 2,
-        };
-    }
-    let (gate_net, gate_train_acc) = BitSlicedGateNet::train_for_table(&target_table);
-    let mut exact_gate_table = [0u8; 256];
-    for (s, slot) in exact_gate_table.iter_mut().enumerate() {
-        *slot = gate_net.eval(s as u8).0;
-    }
-    let probes: [u8; 16] = [
-        0x00, 0x01, 0x09, 0x10, 0x11, 0x19, 0x21, 0x49, 0x50, 0x81, 0x89, 0x90, 0xa5, 0xc3, 0xe1,
-        0xff,
-    ];
-
-    let rom = build_learners_rom(repo, &events, &gate_net, &probes, &exact_gate_table)?;
+    let (rom, gate_net, gate_train_acc, probes) = build_check_rom(repo, &events)?;
 
     // 1. Live 65816 200-event training parity run into 8 KiB battery SRAM!
     let mut sram = vec![0xffu8; SRAM_8K];

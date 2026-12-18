@@ -108,6 +108,11 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     ))
 }
 
+/// Labelled SHA-256 digest of the cartridge `terminal512-check` replays.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    Ok(vec![("bench_terminal_512".to_string(), sfc::sha256_hex(&build_terminal512_rom(repo)?))])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

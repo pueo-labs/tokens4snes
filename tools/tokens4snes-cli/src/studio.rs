@@ -146,8 +146,7 @@ fn ref_exec_vector(op: u16, a: u16, b: u16, rng: u16) -> (u16, u16, u16, u16) {
     }
 }
 
-fn check_tool_kernels(repo: &Path, core: &Path) -> Result<String, String> {
-    let vecs = tool_kernel_vectors();
+fn build_tool_kernels_rom(repo: &Path, vecs: &[(u16, u16, u16, u16)]) -> Result<Vec<u8>, String> {
     let mut rom = rombuild::diagnostic_layout(
         repo,
         "bench_tool_kernels.s",
@@ -163,7 +162,7 @@ fn check_tool_kernels(repo: &Path, core: &Path) -> Result<String, String> {
     let mut off = at + KERNEL_MARKER.len();
     rom[off..off + 2].copy_from_slice(&(vecs.len() as u16).to_le_bytes());
     off += 2;
-    for &(op, a, b, rng) in &vecs {
+    for &(op, a, b, rng) in vecs {
         rom[off..off + 2].copy_from_slice(&op.to_le_bytes());
         rom[off + 2..off + 4].copy_from_slice(&a.to_le_bytes());
         rom[off + 4..off + 6].copy_from_slice(&b.to_le_bytes());
@@ -172,6 +171,12 @@ fn check_tool_kernels(repo: &Path, core: &Path) -> Result<String, String> {
     }
     sfc::fix_lorom_checksum(&mut rom)?;
     sfc::preflight(&rom)?;
+    Ok(rom)
+}
+
+fn check_tool_kernels(repo: &Path, core: &Path) -> Result<String, String> {
+    let vecs = tool_kernel_vectors();
+    let rom = build_tool_kernels_rom(repo, &vecs)?;
 
     let run = emu::drive(core, &rom, Some((0x0200, 1)), 20, false, None)?;
     let w = run.wram_prefix(0x0400)?;
@@ -342,6 +347,15 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         "{kern_msg} | studio {} OK (4 tabs, MODEL ON/OFF grounded SRC 1, 3/3 invalid/disallowed calls refused, CALC_MUL=444, ctx {ctx_used}/{ctx_budget}, 256-MAC sum={want_sum} emu scanlines PPU={ppu_lines} CPU={cpu_lines} SW={sw_lines})",
         &sfc::sha256_hex(&rom)[..12]
     ))
+}
+
+/// Labelled SHA-256 digests of the two cartridges `studio-check` replays.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    let kernels = build_tool_kernels_rom(repo, &tool_kernel_vectors())?;
+    Ok(vec![
+        ("bench_tool_kernels".to_string(), sfc::sha256_hex(&kernels)),
+        ("agent-studio".to_string(), sfc::sha256_hex(&build_studio_rom(repo)?)),
+    ])
 }
 
 #[cfg(test)]

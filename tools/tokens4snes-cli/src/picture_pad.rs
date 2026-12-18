@@ -554,6 +554,16 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     ))
 }
 
+/// Labelled SHA-256 digests of the two cartridges `picture-pad-check` replays.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    let weights = fit_encoding(PRINTS, false, true)?;
+    let rom = image(repo, "a little sailboat", &weights, true, false)?;
+    Ok(vec![
+        ("bench_picture".to_string(), sfc::sha256_hex(&rom)),
+        ("bench_picture_locale".to_string(), sfc::sha256_hex(&build_locale_rom(repo)?)),
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

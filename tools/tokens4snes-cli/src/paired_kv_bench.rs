@@ -283,6 +283,37 @@ fn install_fixture(rom: &mut [u8], fix: &PairedFixture) {
     }
 }
 
+const VARIANTS: [(&str, bool, bool); 3] = [
+    ("LoROM SlowROM ($20) quiet", false, false),
+    ("LoROM FastROM ($30) quiet", true, false),
+    ("LoROM FastROM ($30) live Mode1+NMI+joypad", true, true),
+];
+
+fn build_rom(
+    repo: &Path,
+    fix: &PairedFixture,
+    fast_rom: bool,
+    live_nmi: bool,
+) -> Result<Vec<u8>, String> {
+    let mut rom = assemble_paired(repo, fast_rom, live_nmi)?;
+    install_fixture(&mut rom, fix);
+    sfc::fix_checksum(&mut rom, RomMap::Lo)?;
+    sfc::preflight(&rom)?;
+    Ok(rom)
+}
+
+/// Labelled SHA-256 digests of the three cartridges `paired-kv-bench` replays.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    let fix = build_fixture();
+    VARIANTS
+        .iter()
+        .map(|&(label, fast_rom, live_nmi)| {
+            let rom = build_rom(repo, &fix, fast_rom, live_nmi)?;
+            Ok((label.to_string(), sfc::sha256_hex(&rom)))
+        })
+        .collect()
+}
+
 pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let core = flag_path(args, "--core").ok_or("paired-kv-bench requires --core <libretro.so>")?;
     let fix = build_fixture();
@@ -290,18 +321,9 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let ref_n50 = ref_pair(&fix, 50);
     let ref_n256 = ref_pair(&fix, 256);
 
-    let variants = [
-        ("LoROM SlowROM ($20) quiet", false, false),
-        ("LoROM FastROM ($30) quiet", true, false),
-        ("LoROM FastROM ($30) live Mode1+NMI+joypad", true, true),
-    ];
-
     let mut lines = Vec::new();
-    for (label, fast_rom, live_nmi) in variants {
-        let mut rom = assemble_paired(repo, fast_rom, live_nmi)?;
-        install_fixture(&mut rom, &fix);
-        sfc::fix_checksum(&mut rom, RomMap::Lo)?;
-        sfc::preflight(&rom)?;
+    for (label, fast_rom, live_nmi) in VARIANTS {
+        let rom = build_rom(repo, &fix, fast_rom, live_nmi)?;
 
         let run = emu::run_core(&core, &rom, 0x0200, 1, 240, false)?;
         let want_pbr = if fast_rom { 0x80 } else { 0x00 };

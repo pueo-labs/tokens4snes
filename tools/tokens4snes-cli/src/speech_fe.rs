@@ -1589,6 +1589,11 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     ))
 }
 
+/// Labelled SHA-256 digest of the cartridge `speech-fe-check` replays.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    Ok(vec![("bench_speech_fe".to_string(), sfc::sha256_hex(&build_rom(repo, &SpeechFrontEnd::train()?)?))])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

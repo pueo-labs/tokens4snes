@@ -191,6 +191,14 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     ))
 }
 
+/// Labelled SHA-256 digests of the two cartridges `kit-companion-check` replays.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    Ok(vec![
+        ("companion OFF".to_string(), sfc::sha256_hex(&build_rom(repo, false)?)),
+        ("companion ON".to_string(), sfc::sha256_hex(&build_rom(repo, true)?)),
+    ])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

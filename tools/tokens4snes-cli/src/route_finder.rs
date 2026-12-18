@@ -768,6 +768,24 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
 /// Discovers, optimizes, and cold-replays routes strictly from public RGB pixels
 /// across Notice Board (baseline), Notice Board (edited ROM, nothing is fitted so it is not a held-out set: a relocated edit requiring
 /// a distinct discovered path), and Super Midnight Signal (EN flagship title).
+/// Labelled SHA-256 digests of the five cartridges `route-finder-check` searches.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    let midnight = midnight::scene_image(repo, None, midnight::Language::English, &[])?;
+    Ok(vec![
+        ("notice-board".to_string(), sfc::sha256_hex(&notice::image(repo, false)?)),
+        (
+            "relocated notice-board".to_string(),
+            sfc::sha256_hex(&build_relocated_notice(repo)?),
+        ),
+        ("midnight-signal EN".to_string(), sfc::sha256_hex(&midnight)),
+        (
+            "morning-ferry 4 MiB".to_string(),
+            sfc::sha256_hex(&crate::morning_ferry::build_rom(repo, false)?),
+        ),
+        ("low-water".to_string(), sfc::sha256_hex(&crate::low_water::image(repo, false)?)),
+    ])
+}
+
 pub(crate) fn check(repo: &Path, core: &Path) -> Result<String, String> {
     // Verify loopback-only planner guard fails closed on non-local URLs.
     LocalPlannerConfig::parse_local("http://127.0.0.1:11434/api/generate")?;

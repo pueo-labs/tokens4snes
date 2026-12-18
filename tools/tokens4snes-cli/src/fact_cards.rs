@@ -606,13 +606,9 @@ pub(crate) fn run_cards_builder() -> Result<String, String> {
 /// Dual-core check `fact-cards-check --core <libretro.so>` (#146):
 /// verifies 128-card CC0 deck, E4/X7 metrics, and 12 native 65816 ROM BM25 + Fact Guard
 /// queries at T0 on both Snes9x 1.63 and Mesen-S!
-pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
-    let core =
-        flag_path(args, "--core").ok_or("fact-cards-check requires --core <libretro.so>")?;
-    let cards = build_card_deck()?;
-    let metrics = run_e4_x7_eval(&cards)?;
-    let idx = FactIndex::build(cards, true);
-
+/// The diagnostic cartridge with the packed index and the 12 queries
+/// installed, and the 12 results the Rust index expects from it.
+fn build_diag_rom(repo: &Path, idx: &FactIndex) -> Result<(Vec<u8>, Vec<LookupResult>), String> {
     // 12 diagnostic 65816 queries: in-store direct, synonym expansion, homonym abstain,
     // out-of-store abstain, true CHECKED claims, and counterfactual swapped falsehoods!
     let queries: [(&str, Option<(&str, &str)>); 12] = [
@@ -669,6 +665,23 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     rom[q_at..q_at + bank2.len()].copy_from_slice(&bank2);
     sfc::fix_lorom_checksum(&mut rom)?;
     sfc::preflight(&rom)?;
+    Ok((rom, want))
+}
+
+/// Labelled SHA-256 digest of the cartridge `fact-cards-check` replays.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    let idx = FactIndex::build(build_card_deck()?, true);
+    let (rom, _) = build_diag_rom(repo, &idx)?;
+    Ok(vec![("bench_fact_cards".to_string(), sfc::sha256_hex(&rom))])
+}
+
+pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
+    let core =
+        flag_path(args, "--core").ok_or("fact-cards-check requires --core <libretro.so>")?;
+    let cards = build_card_deck()?;
+    let metrics = run_e4_x7_eval(&cards)?;
+    let idx = FactIndex::build(cards, true);
+    let (rom, want) = build_diag_rom(repo, &idx)?;
 
     let run = emu::drive(&core, &rom, Some((0x0200, 1)), 20, false, None)?;
     let w = run.wram_prefix(0x0380)?;

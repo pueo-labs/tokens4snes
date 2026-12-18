@@ -842,6 +842,11 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     ))
 }
 
+/// Labelled SHA-256 digest of the cartridge `quill-check` replays.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    Ok(vec![("bench_quill".to_string(), sfc::sha256_hex(&build_quill_rom(repo)?))])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

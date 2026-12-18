@@ -117,7 +117,7 @@ fn read_u16(buf: &[u8], off: usize) -> Result<u16, String> {
     Ok(u16::from_le_bytes([bytes[0], bytes[1]]))
 }
 
-fn check_hirom_4m(repo: &Path, core: &Path) -> Result<String, String> {
+fn build_hirom_4m(repo: &Path) -> Result<Vec<u8>, String> {
     let mut rom = assemble_board(
         repo,
         "src/bench_boards.s",
@@ -136,6 +136,11 @@ fn check_hirom_4m(repo: &Path, core: &Path) -> Result<String, String> {
     sfc::fix_checksum(&mut rom, RomMap::Hi)?;
     sfc::preflight(&rom)?;
     BoardProfile::HiRom4M.verify(&rom)?;
+    Ok(rom)
+}
+
+fn check_hirom_4m(repo: &Path, core: &Path) -> Result<String, String> {
+    let rom = build_hirom_4m(repo)?;
 
     let mut sram = vec![0u8; SRAM_32K_BYTES];
     let run = emu::drive_battery_until(core, &rom, (0x10, 1), 30, |_| 0, &mut sram)?;
@@ -201,7 +206,7 @@ fn check_hirom_4m(repo: &Path, core: &Path) -> Result<String, String> {
     ))
 }
 
-fn check_exhirom_6m(repo: &Path, core: &Path) -> Result<String, String> {
+fn build_exhirom_6m(repo: &Path) -> Result<Vec<u8>, String> {
     let mut rom = assemble_board(
         repo,
         "src/bench_boards.s",
@@ -223,6 +228,11 @@ fn check_exhirom_6m(repo: &Path, core: &Path) -> Result<String, String> {
     sfc::fix_checksum(&mut rom, RomMap::ExHi)?;
     sfc::preflight(&rom)?;
     BoardProfile::ExHiRom6M.verify(&rom)?;
+    Ok(rom)
+}
+
+fn check_exhirom_6m(repo: &Path, core: &Path) -> Result<String, String> {
+    let rom = build_exhirom_6m(repo)?;
 
     let mut sram = vec![0u8; SRAM_32K_BYTES];
     let run = emu::drive_battery_until(core, &rom, (0x10, 1), 30, |_| 0, &mut sram)?;
@@ -289,7 +299,7 @@ fn check_exhirom_6m(repo: &Path, core: &Path) -> Result<String, String> {
     ))
 }
 
-fn check_kit_runtime_hirom(repo: &Path, core: &Path) -> Result<String, String> {
+fn build_kit_runtime_hirom(repo: &Path) -> Result<Vec<u8>, String> {
     let mut rom = assemble_board(
         repo,
         "src/bench_lifecycle.s",
@@ -300,6 +310,11 @@ fn check_kit_runtime_hirom(repo: &Path, core: &Path) -> Result<String, String> {
     sfc::fix_checksum(&mut rom, RomMap::Hi)?;
     sfc::preflight(&rom)?;
     BoardProfile::HiRom4M.verify(&rom)?;
+    Ok(rom)
+}
+
+fn check_kit_runtime_hirom(repo: &Path, core: &Path) -> Result<String, String> {
+    let rom = build_kit_runtime_hirom(repo)?;
     let run = emu::drive(core, &rom, Some((0x10, 1)), 12, false, None)?;
     lifecycle::compare(&run.wram)?;
     if run.wram.get(0x22) != Some(&0xC1) {
@@ -314,12 +329,34 @@ fn check_kit_runtime_hirom(repo: &Path, core: &Path) -> Result<String, String> {
     ))
 }
 
+const SYNTH_SEQ_PROMPT: [usize; 1] = [1];
+const SYNTH_SEQ_COUNT: u16 = 4;
+
+/// The synthetic 5-layer sequence cartridge hosted on 4 MiB HiROM. `dir` holds
+/// the tables `projection::synthetic_pack` wrote for `pack`.
+fn build_synthetic_hirom_sequence(
+    repo: &Path,
+    dir: &Path,
+    pack: &layout::Packed,
+) -> Result<Vec<u8>, String> {
+    let dispatch = [0, 7, 511, 200, 4];
+    let lorom = projection::build_sequence_rom(
+        repo,
+        dir,
+        pack,
+        true,
+        &dispatch,
+        SYNTH_SEQ_COUNT,
+        &SYNTH_SEQ_PROMPT,
+    )?;
+    wrap_fastrom_lorom_to_hirom4m(&lorom)
+}
+
 fn check_synthetic_hirom_sequence(repo: &Path, core: &Path) -> Result<String, String> {
     let scratch = Scratch::new("hirom-synth-seq")?;
     let pack = projection::synthetic_pack(scratch.path())?;
-    let prompt = [1usize];
-    let count = 4u16;
-    let dispatch = [0, 7, 511, 200, 4];
+    let prompt = SYNTH_SEQ_PROMPT;
+    let count = SYNTH_SEQ_COUNT;
     let mut model = IntTransformer::load(scratch.path())?;
     let mut residuals = Vec::new();
     let mut ids = Vec::new();
@@ -332,8 +369,7 @@ fn check_synthetic_hirom_sequence(repo: &Path, core: &Path) -> Result<String, St
         ids.push(next);
     }
     let cache = model.pack_prefix_kv(usize::from(count))?;
-    let lorom = projection::build_sequence_rom(repo, scratch.path(), &pack, true, &dispatch, count, &prompt)?;
-    let hirom = wrap_fastrom_lorom_to_hirom4m(&lorom)?;
+    let hirom = build_synthetic_hirom_sequence(repo, scratch.path(), &pack)?;
     let run = emu::drive_sequence(core, &hirom, count, false, None)?;
     projection::verify_sequence(&run.wram, &ids, &cache, &logits, 0, 0)?;
     let crc = projection::verify_layer_trace(&run.wram, &residuals, &ids, prompt.len(), 0)?;
@@ -420,30 +456,66 @@ struct FetchResult {
     sha256: String,
 }
 
+const FETCH_MODES: [(&str, &str, &str, RomMap, usize, usize); 4] = [
+    ("HiROM FastROM linear ($C1:4000)", "FETCH_MODE=1", "cfg/hirom4m.cfg", RomMap::Hi, 0, 0),
+    ("LoROM FastROM bank-switched ($81/$82)", "FETCH_MODE=2", "cfg/lorom256.cfg", RomMap::Lo, 0, 512),
+    ("LoROM FastROM long-indexed ($81/$82)", "FETCH_MODE=3", "cfg/lorom256.cfg", RomMap::Lo, 0, 0),
+    ("ExHiROM SlowROM upper-2M ($41:4000)", "FETCH_MODE=4", "cfg/exhirom6m.cfg", RomMap::ExHi, 0, 0),
+];
+
+/// One packed-weight fetch cartridge, `idx` indexing `FETCH_MODES`.
+fn build_fetch_rom(repo: &Path, idx: usize, payload: &[u8]) -> Result<Vec<u8>, String> {
+    let (_, def, cfg, map, _, _) = FETCH_MODES[idx];
+    let mut rom = assemble_board(repo, "src/bench_boards.s", cfg, &[def], MARKER)?;
+    match idx {
+        0 => rom[0x01_4000..0x01_4000 + FETCH_BYTES].copy_from_slice(payload),
+        1 | 2 => {
+            let b1_bytes = LOROM_BANK1_COLS * FETCH_ROWS;
+            rom[0x00_8000..0x00_8000 + b1_bytes].copy_from_slice(&payload[..b1_bytes]);
+            rom[0x01_0000..0x01_0000 + (FETCH_BYTES - b1_bytes)]
+                .copy_from_slice(&payload[b1_bytes..]);
+        }
+        3 => rom[0x41_4000..0x41_4000 + FETCH_BYTES].copy_from_slice(payload),
+        _ => unreachable!(),
+    }
+    sfc::fix_checksum(&mut rom, map)?;
+    sfc::preflight(&rom)?;
+    Ok(rom)
+}
+
+/// Labelled SHA-256 digests of the cartridges `board-check` replays without a
+/// weight file. The two `--stock-replay` cartridges need the local checkpoint
+/// and are not built here.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    let mut out = vec![
+        ("HiROM 4 MiB board probe".to_string(), sfc::sha256_hex(&build_hirom_4m(repo)?)),
+        ("ExHiROM 6 MiB board probe".to_string(), sfc::sha256_hex(&build_exhirom_6m(repo)?)),
+        (
+            "kit runtime on 4 MiB HiROM".to_string(),
+            sfc::sha256_hex(&build_kit_runtime_hirom(repo)?),
+        ),
+    ];
+    let scratch = Scratch::new("hirom-synth-seq-digest")?;
+    let pack = projection::synthetic_pack(scratch.path())?;
+    out.push((
+        "synthetic 5-layer sequence on 4 MiB HiROM".to_string(),
+        sfc::sha256_hex(&build_synthetic_hirom_sequence(repo, scratch.path(), &pack)?),
+    ));
+    let (payload, _, _) = fetch_payload();
+    for (idx, mode) in FETCH_MODES.iter().enumerate() {
+        out.push((
+            format!("fetch {}", mode.0),
+            sfc::sha256_hex(&build_fetch_rom(repo, idx, &payload)?),
+        ));
+    }
+    Ok(out)
+}
+
 fn run_fetch_comparison(repo: &Path, core: &Path) -> Result<Vec<FetchResult>, String> {
     let (payload, expected_rows, expected_sum) = fetch_payload();
-    let modes: [(&str, &str, &str, RomMap, usize, usize); 4] = [
-        ("HiROM FastROM linear ($C1:4000)", "FETCH_MODE=1", "cfg/hirom4m.cfg", RomMap::Hi, 0, 0),
-        ("LoROM FastROM bank-switched ($81/$82)", "FETCH_MODE=2", "cfg/lorom256.cfg", RomMap::Lo, 0, 512),
-        ("LoROM FastROM long-indexed ($81/$82)", "FETCH_MODE=3", "cfg/lorom256.cfg", RomMap::Lo, 0, 0),
-        ("ExHiROM SlowROM upper-2M ($41:4000)", "FETCH_MODE=4", "cfg/exhirom6m.cfg", RomMap::ExHi, 0, 0),
-    ];
-    let mut out = Vec::with_capacity(modes.len());
-    for (idx, &(label, def, cfg, map, pad_bytes, bank_switches)) in modes.iter().enumerate() {
-        let mut rom = assemble_board(repo, "src/bench_boards.s", cfg, &[def], MARKER)?;
-        match idx {
-            0 => rom[0x01_4000..0x01_4000 + FETCH_BYTES].copy_from_slice(&payload),
-            1 | 2 => {
-                let b1_bytes = LOROM_BANK1_COLS * FETCH_ROWS;
-                rom[0x00_8000..0x00_8000 + b1_bytes].copy_from_slice(&payload[..b1_bytes]);
-                rom[0x01_0000..0x01_0000 + (FETCH_BYTES - b1_bytes)]
-                    .copy_from_slice(&payload[b1_bytes..]);
-            }
-            3 => rom[0x41_4000..0x41_4000 + FETCH_BYTES].copy_from_slice(&payload),
-            _ => unreachable!(),
-        }
-        sfc::fix_checksum(&mut rom, map)?;
-        sfc::preflight(&rom)?;
+    let mut out = Vec::with_capacity(FETCH_MODES.len());
+    for (idx, &(label, _, _, _, pad_bytes, bank_switches)) in FETCH_MODES.iter().enumerate() {
+        let rom = build_fetch_rom(repo, idx, &payload)?;
         let run = emu::run_core(core, &rom, 0x10, 1, 120, false)?;
         if run.wram.get(0x10) != Some(&1) || run.wram.get(0x12) != Some(&0x80) {
             return Err(format!("{label}: incomplete or wrong PBR"));

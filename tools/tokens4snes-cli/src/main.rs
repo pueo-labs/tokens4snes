@@ -121,6 +121,7 @@ mod phrase;
 mod radio;
 mod ref_model;
 mod rescalebench;
+mod rom_digests;
 mod rombuild;
 mod scanbench;
 mod scene_tiles;
@@ -313,6 +314,7 @@ fn dispatch() -> Result<(), String> {
         "preflight-check" => finish("preflight-check", json, sfc::preflight_self_test(&repo)),
         "cpu-audit-check" => finish("cpu-audit-check", json, cpu_audit::check(&repo, &args)),
         "rights-check" => finish("rights-check", json, rights_gate::check_repo(&repo)),
+        "rom-digests" => finish("rom-digests", json, rom_digests::run(&repo, &args)),
         "model-card" => finish("model-card", json, publish_dryrun::run_model_card(&repo, &args)),
         "publish-dryrun" => finish("publish-dryrun", json, publish_dryrun::run_publish_dryrun(&repo, &args)),
         cmd @ ("ferry-post" | "ferry-check") => finish(cmd, json, projection::ferry_post::run(&repo, &args, cmd == "ferry-check")),
@@ -1082,6 +1084,9 @@ VERBS:
   pack <manifest.t4s> --board lorom256|hirom4m|exhirom6m --out <rom.sfc> [--receipt <file>] [--allow-research] [--force]
   pkg-check --core <libretro.so>
   preflight-check | cpu-audit-check | rights-check
+  rom-digests [--verb <check-verb>] [--check-docs]
+            Print the SHA-256 prefix of each cartridge a check verb builds, without a core.
+            --check-docs fails when a ROM digest quoted beside a verb in docs/verification.md is stale.
   model-card [--profile bell-below-v1|idea-critic-v1|harbor-3.5m-pre1] [--out <file>] [--rights-out <file>] [--force]
   publish-dryrun [--profile bell-below-v1|idea-critic-v1] [--out <new-dir>]
   save export <battery.srm> <new-directory>
