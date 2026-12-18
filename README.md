@@ -94,7 +94,7 @@ Public CI builds pinned Snes9x and Mesen-S cores and replays controller input, k
 
 ## Roadmap
 
-The [issue plan](docs/issue-plan.md) gives each of the 94 open issues a next step and a test in Waves 23 through 31. Recent work includes the [two-model context study](docs/context-study.md), interrupted-save trials in [Morning Ferry](docs/playtest.md#morning-ferry), [speech ballots](docs/voice-and-portrait.md) and [screen-only movie replay](docs/route-finder.md) in Low Water. The [delivery history](docs/delivery-plan.md) links to earlier work. [Roadmap](ROADMAP.md) · [Open issues](https://github.com/pueo-labs/tokens4snes/issues)
+The [issue plan](docs/issue-plan.md) gives each of the 96 open issues a next step and a test in Waves 23 through 31. Recent work includes the [two-model context study](docs/context-study.md), interrupted-save trials in [Morning Ferry](docs/playtest.md#morning-ferry), [speech ballots](docs/voice-and-portrait.md) and [screen-only movie replay](docs/route-finder.md) in Low Water. The [delivery history](docs/delivery-plan.md) links to earlier work. [Roadmap](ROADMAP.md) · [Open issues](https://github.com/pueo-labs/tokens4snes/issues)
 
 Harbor Almanac is the planned flagship assistant, targeting 4 MiB HiROM and 6 MiB ExHiROM. The model shape depends on native kernel measurements and routing experiments. [Model program](docs/models/model-program.md) · [Decision D25](docs/decisions.md#d25-a-general-assistant-cartridge-is-the-flagship-text-product) · [Model work index](https://github.com/pueo-labs/tokens4snes/issues/86)
 

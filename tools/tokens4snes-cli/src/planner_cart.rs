@@ -160,6 +160,49 @@ const SYNONYMS: &[(&str, u8)] = &[
     ("BOARD", K_BOARD),
 ];
 
+/// Canonical bytes of the concept symbol set: one `concept<TAB>index<TAB>NAME<LF>` line
+/// per concept in index order. A concept's name is its first `SYNONYMS` entry.
+fn concept_symbol_set_bytes() -> Result<Vec<u8>, String> {
+    symbol_set_bytes_of(SYNONYMS)
+}
+
+fn symbol_set_bytes_of(synonyms: &[(&str, u8)]) -> Result<Vec<u8>, String> {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for c in 0..NCON {
+        let name = synonyms
+            .iter()
+            .find(|&&(_, k)| usize::from(k) == c)
+            .map(|&(word, _)| word)
+            .ok_or_else(|| format!("concept {c} has no name in the synonym table"))?;
+        let _ = writeln!(out, "concept\t{c}\t{name}");
+    }
+    Ok(out.into_bytes())
+}
+
+/// Canonical bytes of the rows the planner is fitted to, in fitting order: a u32
+/// little-endian row count, then per row a u16 little-endian caption length, the caption,
+/// a u16 little-endian plan length and the plan's canonical bytes.
+fn training_corpus_bytes(rows: &[(String, TypedPlan)]) -> Vec<u8> {
+    let mut out = (rows.len() as u32).to_le_bytes().to_vec();
+    for (caption, plan) in rows {
+        let plan_bytes = plan.canonical_bytes();
+        out.extend_from_slice(&(caption.len() as u16).to_le_bytes());
+        out.extend_from_slice(caption.as_bytes());
+        out.extend_from_slice(&(plan_bytes.len() as u16).to_le_bytes());
+        out.extend_from_slice(&plan_bytes);
+    }
+    out
+}
+
+/// The deterministic training rows `train_cart_planner` fits: the generator's output with
+/// every held-out panel caption excluded.
+fn training_rows() -> Vec<(String, TypedPlan)> {
+    let held_out = held_out_compositional_panel();
+    let held_set: HashSet<&str> = held_out.iter().map(|c| c.caption).collect();
+    generate_training_examples(&held_set)
+}
+
 /// WRAM addresses mirroring `src/bench_planner.s`.
 const W_CANARY: usize = 0x01b0;
 const W_STATUS_DONE: usize = 0x0200;
@@ -1049,7 +1092,31 @@ impl CartPlanner {
     }
 
     /// Export canonical `t4s-pkg-v1` (family 2 `picture-planner`) manifest & validate via `model_pkg`.
+    /// Host integer reference scored on the held-out panel, beside the keyword baseline.
+    fn held_out_summary(&self) -> String {
+        let held_out = held_out_compositional_panel();
+        let mut native = 0usize;
+        let mut keyword = 0usize;
+        for case in &held_out {
+            if self.infer(case.caption).plan == case.truth {
+                native += 1;
+            }
+            if canonical_from_keyword(&comp_ref::parse(case.caption)) == case.truth {
+                keyword += 1;
+            }
+        }
+        format!(
+            "host reference on {n} held-out compositional captions: native {native}/{n} exact plans, keyword baseline {keyword}/{n}",
+            n = held_out.len()
+        )
+    }
+
     pub fn validate_t4s_pkg(&self, dir: &Path) -> Result<String, String> {
+        self.write_t4s_pkg(dir, &training_rows())
+    }
+
+    /// Write and check the package. `rows` are the rows the weights were fitted to.
+    fn write_t4s_pkg(&self, dir: &Path, rows: &[(String, TypedPlan)]) -> Result<String, String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
         let mut tensors = Vec::new();
         let mut layers = Vec::new();
@@ -1164,7 +1231,7 @@ impl CartPlanner {
             accum_bits: 16,
             symbol_set_name: "scene-composer-23".into(),
             symbol_set_size: NCON,
-            symbol_set_sha256: sha256_hex(b"scene-composer-23-v1"),
+            symbol_set_sha256: sha256_hex(&concept_symbol_set_bytes()?),
             emit_mode: EmitMode::RomPack,
             recipe: "cart-t3-pairwise-v1".into(),
             seed: 73,
@@ -1179,10 +1246,10 @@ impl CartPlanner {
             corpus_license: "Apache-2.0".into(),
             corpus_role: CorpusRole::Synthetic,
             corpus_split_rule: "held-out-compositional-disjoint".into(),
-            corpus_sha256: sha256_hex(b"scene-composer-dev-train-v1"),
+            corpus_sha256: sha256_hex(&training_corpus_bytes(rows)),
             teacher_spec: "none".into(),
             judge_rubric: "none".into(),
-            eval_dev_summary: "16-heldout-compositional-paraphrases".into(),
+            eval_dev_summary: self.held_out_summary(),
             eval_sealed_sha256: None,
             sealed: vec![SealedBinding {
                 path: "test/sealed/painter-captions-v1.tsv".into(),
@@ -1742,8 +1809,7 @@ fn softmax_step(logits: &[f32], target: usize, grad: &mut [f32]) {
 
 fn train_cart_planner() -> (CartPlanner, Vec<HeldOutCase>) {
     let held_out = held_out_compositional_panel();
-    let held_set: HashSet<&str> = held_out.iter().map(|c| c.caption).collect();
-    let train_data = generate_training_examples(&held_set);
+    let train_data = training_rows();
     let extracted: Vec<ExtractedCaption> = train_data
         .iter()
         .map(|(t, _)| extract_caption_features(t))
@@ -2343,9 +2409,47 @@ mod tests {
     fn cart_planner_trains_validates_pkg_and_beats_keyword_on_held_out() {
         let (planner, held_out) = train_cart_planner();
         let scratch = Scratch::new("planner-unit").unwrap();
-        planner
+        let sha = planner
             .validate_t4s_pkg(&scratch.path().join("pkg"))
             .unwrap();
+        assert_eq!(sha.len(), 64);
+
+        println!("planner digests: pkg {sha} summary {}", planner.held_out_summary());
+        // The digests cover the concept names and the fitted rows, not label strings.
+        let symbols = sha256_hex(&concept_symbol_set_bytes().unwrap());
+        assert_ne!(symbols, sha256_hex(b"scene-composer-23-v1"));
+        let text = String::from_utf8(concept_symbol_set_bytes().unwrap()).unwrap();
+        assert_eq!(text.lines().count(), NCON);
+        assert!(text.starts_with("concept\t0\tLIGHTHOUSE\n"));
+        assert!(text.ends_with("concept\t22\tBOARD\n"));
+        let mut renamed = SYNONYMS.to_vec();
+        renamed[0].0 = "PHAROS";
+        assert_ne!(sha256_hex(&symbol_set_bytes_of(&renamed).unwrap()), symbols);
+        assert!(symbol_set_bytes_of(&SYNONYMS[1..]).is_ok());
+        assert!(symbol_set_bytes_of(&SYNONYMS[..SYNONYMS.len() - 1]).is_err());
+
+        let rows = training_rows();
+        let corpus = sha256_hex(&training_corpus_bytes(&rows));
+        assert_ne!(corpus, sha256_hex(b"scene-composer-dev-train-v1"));
+        assert_eq!(corpus, sha256_hex(&training_corpus_bytes(&training_rows())));
+        for case in &held_out {
+            assert!(rows.iter().all(|(c, _)| c != case.caption), "{} leaked", case.caption);
+        }
+        // One changed caption, one changed plan byte or a reordering moves the corpus
+        // digest, and the package manifest digest follows it.
+        let mut word = rows.clone();
+        word[0].0.push('S');
+        let mut plan = rows.clone();
+        plan[0].1.time ^= 1;
+        let mut order = rows.clone();
+        order.swap(0, 1);
+        for (i, changed) in [&word, &plan, &order].into_iter().enumerate() {
+            assert_ne!(sha256_hex(&training_corpus_bytes(changed)), corpus);
+            let other = planner
+                .write_t4s_pkg(&scratch.path().join(format!("pkg-changed-{i}")), changed)
+                .unwrap();
+            assert_ne!(other, sha);
+        }
         let bank1 = planner.pack_bank1();
         assert!(bank1.starts_with(DATA_MARKER));
         for &c in &comp_ref::CAPTIONS {
@@ -2370,6 +2474,14 @@ mod tests {
             "native {nat_ok}/{} vs keyword {kw_ok}/{}",
             held_out.len(),
             held_out.len()
+        );
+        // The manifest summary is the same measurement, not a literal.
+        let n = held_out.len();
+        assert_eq!(
+            planner.held_out_summary(),
+            format!(
+                "host reference on {n} held-out compositional captions: native {nat_ok}/{n} exact plans, keyword baseline {kw_ok}/{n}"
+            )
         );
     }
 }

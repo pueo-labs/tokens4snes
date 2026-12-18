@@ -43,6 +43,55 @@ const KNOWN_CORPUS_LINES: &[&str] = &[
     "SWING LOW SWEET CHARIOT COMING FOR TO CARRY ME HOME",
 ];
 
+/// The Recipe is 48 bytes. This module reads the topic byte and the 13 lyric line slots.
+const RECIPE_BYTES: usize = 48;
+const RECIPE_TOPIC_BYTE: usize = 4;
+const LYRIC_SLOTS: std::ops::Range<usize> = 27..40;
+/// Lyric slot sections in slot order: verse 1, verse 2, chorus, bridge.
+const LYRIC_SECTIONS: [(&str, usize); 4] = [("verse1", 4), ("verse2", 4), ("chorus", 3), ("bridge", 2)];
+/// Harmony head classes in class order.
+const HARMONY_CLASSES: [&str; 3] = ["rest", "G2", "A2"];
+
+/// Canonical bytes of the symbols the writer works over: the Recipe size, the topic byte,
+/// every lyric slot with its section, the rhyme group of every line index, the harmony
+/// classes, and every lyric line of every topic. One LF-terminated, tab-separated line each.
+pub(crate) fn recipe_symbol_set_bytes() -> Vec<u8> {
+    symbol_set_bytes_of(&TOPICS, &HARMONY_CLASSES)
+}
+
+fn symbol_set_bytes_of(topics: &[measure::words::Topic], harmony: &[&str]) -> Vec<u8> {
+    let mut out = String::new();
+    let _ = writeln!(out, "recipe_bytes\t{RECIPE_BYTES}");
+    let _ = writeln!(out, "topic_byte\t{RECIPE_TOPIC_BYTE}");
+    let mut offset = LYRIC_SLOTS.start;
+    for (section, count) in LYRIC_SECTIONS {
+        for i in 0..count {
+            let _ = writeln!(out, "slot\t{offset}\t{section}\t{i}");
+            offset += 1;
+        }
+    }
+    let lines_per_topic = topics.first().map_or(0, |t| t.lines.len());
+    for local in 0..lines_per_topic {
+        match line_rhyme_group(local as u8) {
+            Some(g) => {
+                let _ = writeln!(out, "rhyme\t{local}\t{g}");
+            }
+            None => {
+                let _ = writeln!(out, "rhyme\t{local}\tnone");
+            }
+        }
+    }
+    for (i, name) in harmony.iter().enumerate() {
+        let _ = writeln!(out, "harmony\t{i}\t{name}");
+    }
+    for (t, topic) in topics.iter().enumerate() {
+        for (l, text) in topic.lines.iter().enumerate() {
+            let _ = writeln!(out, "line\t{t}\t{l}\t{text}");
+        }
+    }
+    out.into_bytes()
+}
+
 /// Compact integer Song Writer model (`t4s-pkg-v1` family 6 `song-writer`, <= 4 KiB).
 #[derive(Clone, Debug)]
 pub(crate) struct SongWriterModel {
@@ -53,8 +102,9 @@ pub(crate) struct SongWriterModel {
 }
 
 impl SongWriterModel {
-    /// Deterministic trained integer weights for Read-it-back candidate selection (#83/#200)
-    /// and harmony-aware paired cadence separation (#42).
+    /// Hand-authored integer weights for Read-it-back candidate selection (#83/#200)
+    /// and harmony-aware paired cadence separation (#42). The name is historical: these
+    /// are literal constants and nothing is fitted to data.
     pub(crate) fn fitted() -> Self {
         Self {
             // Candidate features: [syl_fit, stress_align, end_rhyme_match, motif_echo,
@@ -98,6 +148,55 @@ impl SongWriterModel {
             best = 2;
         }
         (scores, best as u8)
+    }
+
+    /// Canonical bytes of the authored weight table, the only thing this model is written
+    /// from: a tag, then every weight as one signed byte and every bias as i16 little-endian,
+    /// in candidate row, candidate bias, harmony rows, harmony biases order.
+    pub(crate) fn authored_table_bytes(&self) -> Vec<u8> {
+        let mut out = b"song-writer-authored-table\n".to_vec();
+        out.extend(self.w_cand.iter().map(|&w| w as u8));
+        out.extend_from_slice(&self.b_cand.to_le_bytes());
+        for row in &self.w_harm {
+            out.extend(row.iter().map(|&w| w as u8));
+        }
+        for bias in &self.b_harm {
+            out.extend_from_slice(&bias.to_le_bytes());
+        }
+        out
+    }
+
+    /// Host evaluation on the authored diagnostic cases. These cases were written beside
+    /// the weights, so this reports agreement with the authoring and nothing held out.
+    pub(crate) fn authored_case_summary(&self) -> Result<String, String> {
+        let base = write_rule_song(0xace1, &Idea::Own);
+        let cases = diagnostic_candidate_cases(&base.recipe);
+        let mut recipe = base.recipe;
+        for c in &cases {
+            let scores = [
+                self.score_cand(&c.feats[0]),
+                self.score_cand(&c.feats[1]),
+                self.score_cand(&c.feats[2]),
+            ];
+            let best = (0..3).max_by_key(|&k| scores[k]).unwrap_or(0);
+            recipe[usize::from(c.recipe_slot)] = c.cand_lines[best];
+        }
+        let audit = audit_recipe(&recipe)?;
+        let audit_ok = audit.scansion_ok
+            && audit.rhymes_ok
+            && audit.copying_clean
+            && audit.unique_lines >= 10;
+        let harmony = diagnostic_harmony_cases();
+        let harmony_hit = harmony
+            .iter()
+            .filter(|(feat, target)| self.score_harm(feat).1 == *target)
+            .count();
+        Ok(format!(
+            "authored diagnostic cases only, nothing held out: harmony class {harmony_hit}/{} correct; recipe after {} read-it-back choices {} the scansion, rhyme, copying and novelty audit",
+            harmony.len(),
+            cases.len(),
+            if audit_ok { "passes" } else { "fails" }
+        ))
     }
 
     pub(crate) fn pack_bytes(&self, num_cases: u16, num_cad: u16) -> Vec<u8> {
@@ -152,26 +251,26 @@ impl SongWriterModel {
             logit_frac_bits: 0,
             accum_bits: 16,
             symbol_set_name: "good-measure-recipe-v1".into(),
-            symbol_set_size: 48,
-            symbol_set_sha256: sfc::sha256_hex(b"good-measure-recipe-v1"),
+            symbol_set_size: RECIPE_BYTES,
+            symbol_set_sha256: sfc::sha256_hex(&recipe_symbol_set_bytes()),
             emit_mode: model_pkg::EmitMode::RomPack,
             recipe: "song-writer-cand-and-harmony-v1".into(),
             seed: 0xace1,
             trainer_rev: "dev".into(),
             backend: "cpu".into(),
-            optimizer: "integer-perceptron".into(),
+            optimizer: "none-authored-table".into(),
             schedule: "fixed".into(),
-            updates: 1,
+            updates: 0,
             parent_sha256: None,
             corpus_source: "project-authored-good-measure-line-families".into(),
             corpus_rev: "v1".into(),
             corpus_license: "Apache-2.0".into(),
             corpus_role: model_pkg::CorpusRole::Synthetic,
-            corpus_split_rule: "topic-and-harmony-pair-disjoint".into(),
-            corpus_sha256: sfc::sha256_hex(b"tokens4snes-song-writer-v1"),
+            corpus_split_rule: "no-split-weights-authored-not-fitted".into(),
+            corpus_sha256: sfc::sha256_hex(&self.authored_table_bytes()),
             teacher_spec: "owned-good-measure-rules-and-harmony-v1".into(),
             judge_rubric: "scansion-rhyme-copying-and-harmony-v1".into(),
-            eval_dev_summary: "dev-scansion-rhyme-harmony-cand".into(),
+            eval_dev_summary: self.authored_case_summary()?,
             eval_sealed_sha256: None,
             sealed: vec![model_pkg::SealedBinding {
                 path: "test/sealed/domain-text-v1.txt".into(),
@@ -239,13 +338,13 @@ pub(crate) fn check_copying_against_corpus(lines: &[String]) -> bool {
     true
 }
 
-pub(crate) fn audit_recipe(recipe: &[u8; 48]) -> Result<SongAudit, String> {
-    let topic_idx = usize::from(recipe[4]);
+pub(crate) fn audit_recipe(recipe: &[u8; RECIPE_BYTES]) -> Result<SongAudit, String> {
+    let topic_idx = usize::from(recipe[RECIPE_TOPIC_BYTE]);
     if topic_idx >= TOPICS.len() {
         return Err(format!("recipe topic {topic_idx} out of range"));
     }
     let topic = &TOPICS[topic_idx];
-    let slots = &recipe[27..40]; // 13 lyric lines (v1[0..4], v2[4..8], ch[8..11], br[11..13])
+    let slots = &recipe[LYRIC_SLOTS]; // 13 lyric lines (v1[0..4], v2[4..8], ch[8..11], br[11..13])
     let mut scansion_ok = true;
     let mut plain_lines = Vec::with_capacity(13);
     let mut seen = BTreeSet::new();
@@ -886,7 +985,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let favs_summary = check_measure_favorites(repo, &core)?;
 
     Ok(format!(
-        "song-writer-check {} OK (T0 exact, pkg {}, 4/4 Read-it-back + {pose_cnt} Matt hooks + B-cancel fallback, 4/4 harmony cadence C/G->G2 vs Am7->A2, scansion/rhyme/copying clean, learned CRC ${:04x}) | {favs_summary}",
+        "song-writer-check {} OK (T0 exact, pkg {}, 4/4 Read-it-back + {pose_cnt} Matt hooks + B-cancel fallback, 4/4 harmony cadence C/G->G2 vs Am7->A2, scansion/rhyme/copying clean, song CRC ${:04x}) | {favs_summary}",
         &sfc::sha256_hex(&rom)[..12],
         &pkg_sha[..12],
         learned_audit.song_crc
@@ -920,5 +1019,48 @@ mod tests {
         assert!(pack_dir.join("reveal-after-listening.tsv").exists());
         // Refuses to overwrite existing directory.
         assert!(build_blind_listening_pack(&pack_dir, 0xace1).is_err());
+    }
+
+    #[test]
+    fn package_digests_cover_the_recipe_symbols_and_the_authored_table() {
+        let model = SongWriterModel::fitted();
+        let symbols = sfc::sha256_hex(&recipe_symbol_set_bytes());
+        let table = sfc::sha256_hex(&model.authored_table_bytes());
+        // Neither digest is the hash of a label string any more.
+        assert_ne!(symbols, sfc::sha256_hex(b"good-measure-recipe-v1"));
+        assert_ne!(table, sfc::sha256_hex(b"tokens4snes-song-writer-v1"));
+
+        // The symbol bytes name every lyric slot once and every line of every topic.
+        let text = String::from_utf8(recipe_symbol_set_bytes()).unwrap();
+        assert_eq!(LYRIC_SECTIONS.iter().map(|s| s.1).sum::<usize>(), LYRIC_SLOTS.len());
+        assert_eq!(text.lines().filter(|l| l.starts_with("slot\t")).count(), LYRIC_SLOTS.len());
+        assert!(text.contains("slot\t27\tverse1\t0\n"));
+        assert!(text.contains("slot\t39\tbridge\t1\n"));
+        assert_eq!(
+            text.lines().filter(|l| l.starts_with("line\t")).count(),
+            TOPICS.iter().map(|t| t.lines.len()).sum::<usize>()
+        );
+        // Dropping a topic or renaming a class moves the symbol digest.
+        assert_ne!(sfc::sha256_hex(&symbol_set_bytes_of(&TOPICS[1..], &HARMONY_CLASSES)), symbols);
+        assert_ne!(sfc::sha256_hex(&symbol_set_bytes_of(&TOPICS, &["rest", "G2", "B2"])), symbols);
+
+        // Moving one weight or one bias moves the table digest and the package digest.
+        let base_pkg = model.validate_package().unwrap();
+        assert_eq!(base_pkg, model.validate_package().unwrap());
+        let mut weight = model.clone();
+        weight.w_cand[15] += 1;
+        let mut bias = model.clone();
+        bias.b_harm[2] += 1;
+        for changed in [&weight, &bias] {
+            assert_ne!(sfc::sha256_hex(&changed.authored_table_bytes()), table);
+            assert_ne!(changed.validate_package().unwrap(), base_pkg);
+        }
+
+        // The summary is measured on the authored cases, and says so.
+        let summary = model.authored_case_summary().unwrap();
+        println!("song writer digests: pkg {base_pkg} summary {summary}");
+        assert!(summary.starts_with("authored diagnostic cases only, nothing held out: "));
+        assert!(summary.contains("harmony class 4/4 correct"), "{summary}");
+        assert!(summary.contains("4 read-it-back choices passes"), "{summary}");
     }
 }

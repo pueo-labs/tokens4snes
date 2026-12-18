@@ -95,7 +95,7 @@ Connect a recorder to the audio output, press Select in the notebook and choose 
 
 Every stage on the default 256 KiB cartridge is a rule, and the footer says
 so: RULE WRITER   MODEL OFF. No trained model runs on the default volatile
-cartridge; the Wave 16B learned lyric-fix model (`#83`, `#200`), blind-listening
+cartridge; the Wave 16B lyric-fix scorer (`#83`, `#200`), an integer table with hand-authored weights and no fitting step, blind-listening
 pack builder (`song-listen-pack`, `#42`), and opt-in 2-slot `T4S Slot v1`
 battery favorites harness (`#198`) are verified separately via
 `song-writer-check` while keeping the shipped default ROM volatile pending `#171`.

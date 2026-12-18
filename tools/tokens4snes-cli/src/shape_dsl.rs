@@ -91,6 +91,82 @@ const fn slot_col(slot: u8, step: u8) -> u8 {
     1 + slot * 4 + step
 }
 
+/// `.shp` opcodes as (name, opcode byte, operand byte count), in opcode order.
+pub(crate) const SHP_OPCODES: [(&str, u8, u8); 9] = [
+    ("END", OP_END, 0),
+    ("PAL", OP_PAL, 2),
+    ("PART", OP_PART, 1),
+    ("RECT", OP_RECT, 5),
+    ("ELLIPSE", OP_ELLIPSE, 5),
+    ("POLY3", OP_POLY3, 7),
+    ("LINE", OP_LINE, 5),
+    ("DOT", OP_DOT, 3),
+    ("ERASE_RECT", OP_ERASE_RECT, 4),
+];
+
+/// Semantic part tags as (name, tag), in tag order.
+pub(crate) const SHP_PARTS: [(&str, u8); 10] = [
+    ("BODY", PART_BODY),
+    ("HEAD", PART_HEAD),
+    ("TAIL", PART_TAIL),
+    ("EAR", PART_EAR),
+    ("FIN", PART_FIN),
+    ("LEG", PART_LEG),
+    ("WING", PART_WING),
+    ("HANDLE", PART_HANDLE),
+    ("CROWN", PART_CROWN),
+    ("DETAIL", PART_DETAIL),
+];
+
+/// Material ramp names as (name, ramp index), in ramp order.
+pub(crate) const SHP_RAMPS: [(&str, u8); N_RAMPS] = [
+    ("FUR_WARM", RAMP_FUR_WARM),
+    ("SCALE_TEAL", RAMP_SCALE_TEAL),
+    ("WOOD_OAK", RAMP_WOOD_OAK),
+    ("STONE_SLATE", RAMP_STONE_SLATE),
+    ("BRASS_GOLD", RAMP_BRASS_GOLD),
+    ("LEAF_PINE", RAMP_LEAF_PINE),
+    ("CLAY_RED", RAMP_CLAY_RED),
+    ("CREAM_SAIL", RAMP_CREAM_SAIL),
+];
+
+/// Canonical bytes of the `.shp` bytecode symbol set: the grammar limits, every opcode
+/// with its operand count, every part tag, every material ramp with its four BGR555
+/// colors, and the three shared accent colors. One LF-terminated, tab-separated line each.
+pub(crate) fn shp_symbol_set_bytes() -> Vec<u8> {
+    symbol_set_bytes_of(&SHP_OPCODES, &SHP_PARTS, &MATERIAL_RAMPS)
+}
+
+fn symbol_set_bytes_of(
+    opcodes: &[(&str, u8, u8)],
+    parts: &[(&str, u8)],
+    ramps: &[[u16; 4]; N_RAMPS],
+) -> Vec<u8> {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let _ = writeln!(out, "limit\tmax_prog_bytes\t{MAX_PROG_BYTES}");
+    let _ = writeln!(out, "limit\tmax_prims\t{MAX_PRIMS}");
+    let _ = writeln!(out, "limit\tcanvas\t{CANVAS_W}\t{CANVAS_H}");
+    for &(name, op, operands) in opcodes {
+        let _ = writeln!(out, "op\t{op}\t{name}\t{operands}");
+    }
+    for &(name, tag) in parts {
+        let _ = writeln!(out, "part\t{tag}\t{name}");
+    }
+    for &(name, ramp) in &SHP_RAMPS {
+        let c = ramps[usize::from(ramp)];
+        let _ = writeln!(
+            out,
+            "ramp\t{ramp}\t{name}\t{:04x}\t{:04x}\t{:04x}\t{:04x}",
+            c[0], c[1], c[2], c[3]
+        );
+    }
+    for (name, col) in [("INK", COL_INK), ("GLINT", COL_GLINT), ("GOLD_SPARK", COL_GOLD_SPARK)] {
+        let _ = writeln!(out, "accent\t{col}\t{name}");
+    }
+    out.into_bytes()
+}
+
 // ------------------------------------------------------------ Fail-Closed Legality Automaton
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1169,7 +1245,45 @@ impl ShapeWriterModel {
         }
     }
 
+    /// Host integer reference run on the diagnostic witness captions, beside the
+    /// nearest-training-program retrieval baseline over `rows`.
+    fn witness_summary(&self, rows: &[TrainRow]) -> String {
+        let witnesses = diagnostic_witnesses();
+        let total = witnesses.len();
+        let mut unseen = 0usize;
+        let mut legal = 0usize;
+        let mut sem_total = 0usize;
+        let mut sem_pass = 0usize;
+        let mut ret_pass = 0usize;
+        for (cap, exp_opt) in witnesses {
+            if rows.iter().all(|r| r.caption != cap) {
+                unseen += 1;
+            }
+            let tr = self.generate(cap);
+            if tr.rast.legal {
+                legal += 1;
+            }
+            if let Some(exp) = exp_opt {
+                sem_total += 1;
+                if verify_shape_semantics(&tr.prog, exp).semantic_ok {
+                    sem_pass += 1;
+                }
+                if verify_shape_semantics(&retrieve_nearest_train(rows, cap).prog, exp).semantic_ok {
+                    ret_pass += 1;
+                }
+            }
+        }
+        format!(
+            "host reference on {total} witness captions ({unseen}/{total} absent from the fitted rows): legal {legal}/{total}, semantic {sem_pass}/{sem_total}, nearest-training retrieval {ret_pass}/{sem_total}"
+        )
+    }
+
     pub fn validate_t4s_pkg(&self, dir: &Path) -> Result<String, String> {
+        self.write_t4s_pkg(dir, &build_dev_training_rows())
+    }
+
+    /// Write and check the package. `rows` are the rows the weights were fitted to.
+    fn write_t4s_pkg(&self, dir: &Path, rows: &[TrainRow]) -> Result<String, String> {
         std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
         let mut tensors = Vec::new();
         let mut layers = Vec::new();
@@ -1249,7 +1363,7 @@ impl ShapeWriterModel {
             accum_bits: 16,
             symbol_set_name: "shp-bytecode-v1".into(),
             symbol_set_size: 256,
-            symbol_set_sha256: sfc::sha256_hex(b"shp-bytecode-v1"),
+            symbol_set_sha256: sfc::sha256_hex(&shp_symbol_set_bytes()),
             emit_mode: EmitMode::RomPack,
             recipe: "role-hashed-t3-shape-writer-v1".into(),
             seed: 74,
@@ -1264,10 +1378,10 @@ impl ShapeWriterModel {
             corpus_license: "Apache-2.0".into(),
             corpus_role: CorpusRole::Synthetic,
             corpus_split_rule: "heldout-role-swap-and-novel-combo".into(),
-            corpus_sha256: sfc::sha256_hex(b"owned-shp-dev-train-v1"),
+            corpus_sha256: sfc::sha256_hex(&training_corpus_bytes(rows)),
             teacher_spec: "owned-semantic-verified-shp-v1".into(),
             judge_rubric: "automaton-plus-semantic-parts-v1".into(),
-            eval_dev_summary: "role-swap-part-count-paraphrase-detail-edit-novel-combo".into(),
+            eval_dev_summary: self.witness_summary(rows),
             eval_sealed_sha256: None,
             sealed: vec![SealedBinding {
                 path: "test/sealed/shape-concepts-v1.tsv".into(),
@@ -1326,6 +1440,21 @@ pub(crate) struct TrainRow {
     pub caption: String,
     pub slots: ShapeSlots,
     pub prog: Vec<u8>,
+}
+
+/// Canonical bytes of the rows the writer is fitted to, in fitting order: a u32
+/// little-endian row count, then per row a u16 little-endian caption length, the caption,
+/// the eight slot bytes, a u16 little-endian program length and the `.shp` program.
+pub(crate) fn training_corpus_bytes(rows: &[TrainRow]) -> Vec<u8> {
+    let mut out = (rows.len() as u32).to_le_bytes().to_vec();
+    for row in rows {
+        out.extend_from_slice(&(row.caption.len() as u16).to_le_bytes());
+        out.extend_from_slice(row.caption.as_bytes());
+        out.extend_from_slice(&row.slots.as_bytes());
+        out.extend_from_slice(&(row.prog.len() as u16).to_le_bytes());
+        out.extend_from_slice(&row.prog);
+    }
+    out
 }
 
 /// Build the strictly held-out-clean dev training dataset.
@@ -2173,21 +2302,11 @@ fn run_caption_on_core(
     Ok((want, frames, rom_sha))
 }
 
-/// `shape-check --core <libretro.so>`: full #74 shape-program writer & dual-core 65816 verifier.
-pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
-    let core = flag_path(args, "--core").ok_or("shape-check requires --core <libretro.so>")?;
-
-    // 1. Verify fail-closed semantic teacher filter rejects planted legal-but-wrong rows.
-    verify_planted_teacher_filter()?;
-
-    // 2. Train owned compositional T3Gray shape writer & validate t4s-pkg-v1 manifest.
-    let train_rows = build_dev_training_rows();
-    let model = train_shape_writer(&train_rows);
-    let scratch = Scratch::new("shape-pkg")?;
-    let pkg_sha = model.validate_t4s_pkg(&scratch.path().join("pkg"))?;
-
-    // 3. Run every #74 held-out diagnostic witness natively on 65816 (ZERO retrieval seed!).
-    let witnesses: [(&str, Option<SemanticExpectation>); 10] = [
+/// The #74 diagnostic witness captions with their semantic expectations. Eight are
+/// never in the training rows, `CAT` is the edit-pair base and `ZORB QUUX` is a
+/// nonsense control with no expectation.
+fn diagnostic_witnesses() -> [(&'static str, Option<SemanticExpectation>); 10] {
+    [
         // Role-binding swap pair (NEVER in training!):
         (
             "CAT WITH FISH TAIL",
@@ -2294,7 +2413,24 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         ),
         // Open-ended nonsense control (must emit valid legal geometry without crashing):
         ("ZORB QUUX", None),
-    ];
+    ]
+}
+
+/// `shape-check --core <libretro.so>`: full #74 shape-program writer & dual-core 65816 verifier.
+pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
+    let core = flag_path(args, "--core").ok_or("shape-check requires --core <libretro.so>")?;
+
+    // 1. Verify fail-closed semantic teacher filter rejects planted legal-but-wrong rows.
+    verify_planted_teacher_filter()?;
+
+    // 2. Train owned compositional T3Gray shape writer & validate t4s-pkg-v1 manifest.
+    let train_rows = build_dev_training_rows();
+    let model = train_shape_writer(&train_rows);
+    let scratch = Scratch::new("shape-pkg")?;
+    let pkg_sha = model.validate_t4s_pkg(&scratch.path().join("pkg"))?;
+
+    // 3. Run every #74 held-out diagnostic witness natively on 65816 (ZERO retrieval seed!).
+    let witnesses = diagnostic_witnesses();
 
     let mut traces = Vec::with_capacity(witnesses.len());
     let mut max_frames = 0u16;
@@ -2405,6 +2541,80 @@ mod tests {
         let scratch = Scratch::new("shape-unit-pkg").unwrap();
         let sha = model.validate_t4s_pkg(&scratch.path().join("pkg")).unwrap();
         assert_eq!(sha.len(), 64);
+
+        println!("shape digests: pkg {sha} summary {}", model.witness_summary(&train_rows));
+        // The digests cover the bytecode grammar and the fitted rows, not label strings.
+        let symbols = sfc::sha256_hex(&shp_symbol_set_bytes());
+        assert_ne!(symbols, sfc::sha256_hex(b"shp-bytecode-v1"));
+        let corpus = sfc::sha256_hex(&training_corpus_bytes(&train_rows));
+        assert_ne!(corpus, sfc::sha256_hex(b"owned-shp-dev-train-v1"));
+        assert_eq!(corpus, sfc::sha256_hex(&training_corpus_bytes(&build_dev_training_rows())));
+
+        // The opcode table is the grammar the automaton accepts: every training program
+        // walks to its END with the table's operand counts, every part tag it uses is
+        // named, and the first byte past the table is rejected.
+        for (i, &(_, op, _)) in SHP_OPCODES.iter().enumerate() {
+            assert_eq!(usize::from(op), i);
+        }
+        for (i, &(_, tag)) in SHP_PARTS.iter().enumerate() {
+            assert_eq!(usize::from(tag), i);
+        }
+        for (i, &(_, ramp)) in SHP_RAMPS.iter().enumerate() {
+            assert_eq!(usize::from(ramp), i);
+        }
+        assert!(!validate_program(&[SHP_OPCODES.len() as u8, OP_END]).legal);
+        for row in &train_rows {
+            let mut pc = 0usize;
+            loop {
+                let op = row.prog[pc];
+                let (_, _, operands) = SHP_OPCODES[usize::from(op)];
+                if op == OP_PART {
+                    assert!(usize::from(row.prog[pc + 1]) < SHP_PARTS.len(), "{}", row.caption);
+                }
+                pc += 1 + usize::from(operands);
+                if op == OP_END {
+                    break;
+                }
+            }
+            assert_eq!(pc, row.prog.len(), "{}", row.caption);
+        }
+        // One changed operand count, part name or ramp color moves the symbol digest.
+        let mut ops = SHP_OPCODES;
+        ops[3].2 = 4;
+        let mut parts = SHP_PARTS;
+        parts[0].0 = "TORSO";
+        let mut ramps = MATERIAL_RAMPS;
+        ramps[0][0] ^= 1;
+        for changed in [
+            symbol_set_bytes_of(&ops, &SHP_PARTS, &MATERIAL_RAMPS),
+            symbol_set_bytes_of(&SHP_OPCODES, &parts, &MATERIAL_RAMPS),
+            symbol_set_bytes_of(&SHP_OPCODES, &SHP_PARTS, &ramps),
+        ] {
+            assert_ne!(sfc::sha256_hex(&changed), symbols);
+        }
+        // One changed caption, slot or program byte, or a reordering, moves the corpus
+        // digest, and the package manifest digest follows it.
+        let mut word = train_rows.clone();
+        word[0].caption.push('S');
+        let mut slot = train_rows.clone();
+        slot[0].slots.detail ^= 1;
+        let mut prog = train_rows.clone();
+        prog[0].prog[1] ^= 1;
+        let mut order = train_rows.clone();
+        order.swap(0, 1);
+        for (i, changed) in [&word, &slot, &prog, &order].into_iter().enumerate() {
+            assert_ne!(sfc::sha256_hex(&training_corpus_bytes(changed)), corpus);
+            let other = model
+                .write_t4s_pkg(&scratch.path().join(format!("pkg-changed-{i}")), changed)
+                .unwrap();
+            assert_ne!(other, sha);
+        }
+        // The manifest summary is measured on the host reference, not a literal.
+        let summary = model.witness_summary(&train_rows);
+        assert!(
+            summary.starts_with("host reference on 10 witness captions (9/10 absent from the fitted rows): legal 10/10, semantic 9/9, "),
+            "{summary}"
+        );
 
         // Verify ZERO held-out witness captions exist in the training corpus!
         let held = [

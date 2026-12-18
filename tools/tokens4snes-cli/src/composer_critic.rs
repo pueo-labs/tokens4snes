@@ -997,6 +997,58 @@ pub(crate) fn exact_eval_and_features(sc: &CritScene) -> (u8, u8, u8, u8, u8, u8
     )
 }
 
+/// Names of the 18 scene features, in the order of the `feats` array that
+/// `exact_eval_and_features` returns.
+pub(crate) const FEATURE_NAMES: [&str; N_FEAT] = [
+    "primary_thirds_fit",
+    "primary_vertical_center_fit",
+    "primary_center_x_offset",
+    "primary_margin_x",
+    "primary_margin_y",
+    "horizon_thirds_fit",
+    "left_right_balance",
+    "left_right_mass_mean",
+    "min_foreground_contrast",
+    "min_ramp_span",
+    "seam_clean",
+    "repeat_clean",
+    "detail_count",
+    "min_object_gap",
+    "sliver_headroom",
+    "time_of_day",
+    "primary_size",
+    "constant_bias",
+];
+
+/// Canonical bytes of the feature symbol set: one `feature<TAB>index<TAB>name<LF>` line
+/// per feature in index order.
+pub(crate) fn feature_symbol_set_bytes() -> Vec<u8> {
+    symbol_set_bytes_of(&FEATURE_NAMES)
+}
+
+fn symbol_set_bytes_of(names: &[&str]) -> Vec<u8> {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for (i, name) in names.iter().enumerate() {
+        let _ = writeln!(out, "feature\t{i}\t{name}");
+    }
+    out.into_bytes()
+}
+
+/// Canonical bytes of a preference-pair set, in fitting order: a u32 little-endian pair
+/// count, then per pair a u16 little-endian name length, the name, the 256-byte winning
+/// scene record and the 256-byte losing scene record.
+pub(crate) fn preference_corpus_bytes(pairs: &[(String, CritScene, CritScene)]) -> Vec<u8> {
+    let mut out = (pairs.len() as u32).to_le_bytes().to_vec();
+    for (name, win, lose) in pairs {
+        out.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&win.to_bytes());
+        out.extend_from_slice(&lose.to_bytes());
+    }
+    out
+}
+
 // ------------------------------------------------------------ T3Gray helpers
 
 fn t3_pack_triplet(t0: i8, t1: i8, t2: i8) -> u8 {
@@ -1051,6 +1103,12 @@ pub(crate) struct LearnedCritic {
     pub bhid: [i16; N_HID], // 30 B
     pub wscore_t3: Vec<u8>, // T3_G1 = 5 B (pre-doubled T3Gray)
     pub bscore: i16,        // 2 B
+    /// Digest of `preference_corpus_bytes` over the pairs the weights were fitted to.
+    /// Manifest metadata only, never packed into the ROM.
+    pub train_corpus_sha256: String,
+    /// Held-out pair result measured by the host reference at fit time. Manifest
+    /// metadata only, never packed into the ROM.
+    pub held_out_summary: String,
 }
 
 impl LearnedCritic {
@@ -1175,7 +1233,7 @@ impl LearnedCritic {
             accum_bits: 16,
             symbol_set_name: "critic-feat-18".into(),
             symbol_set_size: N_FEAT,
-            symbol_set_sha256: sfc::sha256_hex(b"critic-feat-18-v1"),
+            symbol_set_sha256: sfc::sha256_hex(&feature_symbol_set_bytes()),
             emit_mode: EmitMode::RomPack,
             recipe: "exact-checklist-plus-t3-tiebreak-v1".into(),
             seed: 75,
@@ -1190,10 +1248,10 @@ impl LearnedCritic {
             corpus_license: "Apache-2.0".into(),
             corpus_role: CorpusRole::Synthetic,
             corpus_split_rule: "caption-disjoint-dev-4-vs-4".into(),
-            corpus_sha256: sfc::sha256_hex(b"scene-composer-dev-critic-v1"),
+            corpus_sha256: self.train_corpus_sha256.clone(),
             teacher_spec: "exact-checklist-and-dev-layout-ranking".into(),
             judge_rubric: "exact-checklist-first-v1".into(),
-            eval_dev_summary: "dev-planted-defects-and-valid-pairs".into(),
+            eval_dev_summary: self.held_out_summary.clone(),
             eval_sealed_sha256: None,
             sealed: vec![SealedBinding {
                 path: "test/sealed/painter-captions-v1.tsv".into(),
@@ -1323,11 +1381,34 @@ fn build_valid_preference_pairs(kits: &[CartKit], caption_indices: &[usize]) -> 
     pairs
 }
 
+/// Caption indices whose preference pairs the critic is fitted to.
+const TRAIN_CAPTIONS: [usize; 4] = [0, 1, 2, 3];
+/// Caption indices whose preference pairs are held out of the fit.
+const HELD_CAPTIONS: [usize; 4] = [4, 5, 6, 7];
+
+/// Count held-out pairs the full rank orders correctly, and pairs the exact checklist
+/// score alone orders correctly.
+fn held_out_wins(model: &LearnedCritic, held_pairs: &[(String, CritScene, CritScene)]) -> (usize, usize) {
+    let mut learned = 0usize;
+    let mut rule = 0usize;
+    for (_, win, lose) in held_pairs {
+        let vw = model.evaluate(win);
+        let vl = model.evaluate(lose);
+        if vw.final_rank > vl.final_rank {
+            learned += 1;
+        }
+        if vw.exact_score > vl.exact_score {
+            rule += 1;
+        }
+    }
+    (learned, rule)
+}
+
 /// Deterministic host trainer for the compact `T3Gray` tie-break critic (`18 -> 15 -> 1`).
 /// Uses strict caption-disjoint dev train split (captions 0..4) vs held-out captions (4..8).
 pub(crate) fn train_learned_critic(kits: &[CartKit]) -> (LearnedCritic, Vec<(String, CritScene, CritScene)>) {
-    let train_pairs = build_valid_preference_pairs(kits, &[0, 1, 2, 3]);
-    let held_pairs = build_valid_preference_pairs(kits, &[4, 5, 6, 7]);
+    let train_pairs = build_valid_preference_pairs(kits, &TRAIN_CAPTIONS);
+    let held_pairs = build_valid_preference_pairs(kits, &HELD_CAPTIONS);
 
     // Continuous shadow weights for Bradley-Terry / pairwise margin SGD + ternary quantization.
     let mut w1 = [[0.0f64; N_FEAT]; N_HID];
@@ -1443,12 +1524,20 @@ pub(crate) fn train_learned_critic(kits: &[CartKit]) -> (LearnedCritic, Vec<(Str
         wscore_t3.push(t3_pack_triplet(t2[3 * g], t2[3 * g + 1], t2[3 * g + 2]));
     }
 
-    let critic = LearnedCritic {
+    let mut critic = LearnedCritic {
         whid_t3,
         bhid,
         wscore_t3,
         bscore: 0,
+        train_corpus_sha256: sfc::sha256_hex(&preference_corpus_bytes(&train_pairs)),
+        held_out_summary: String::new(),
     };
+    let (learned, rule) = held_out_wins(&critic, &held_pairs);
+    critic.held_out_summary = format!(
+        "host reference on {n} held-out valid preference pairs (fitted on {m} pairs from other captions): exact checklist plus learned tie-break orders {learned}/{n}, exact checklist alone {rule}/{n}",
+        n = held_pairs.len(),
+        m = train_pairs.len()
+    );
     (critic, held_pairs)
 }
 
@@ -2090,6 +2179,43 @@ mod tests {
         let sha = model.validate_t4s_pkg(&scratch.path().join("pkg")).unwrap();
         assert_eq!(sha.len(), 64);
 
+        println!("critic digests: pkg {sha} summary {}", model.held_out_summary);
+        // The digests cover the feature names and the fitted pairs, not label strings.
+        let symbols = sfc::sha256_hex(&feature_symbol_set_bytes());
+        assert_ne!(symbols, sfc::sha256_hex(b"critic-feat-18-v1"));
+        assert_ne!(model.train_corpus_sha256, sfc::sha256_hex(b"scene-composer-dev-critic-v1"));
+        let text = String::from_utf8(feature_symbol_set_bytes()).unwrap();
+        assert_eq!(text.lines().count(), N_FEAT);
+        let unique: std::collections::BTreeSet<&str> = FEATURE_NAMES.iter().copied().collect();
+        assert_eq!(unique.len(), N_FEAT);
+        let mut renamed = FEATURE_NAMES;
+        renamed.swap(0, 1);
+        assert_ne!(sfc::sha256_hex(&symbol_set_bytes_of(&renamed)), symbols);
+
+        // The corpus digest is the fitted pairs: rebuilding them reproduces it, the
+        // held-out pairs do not, and one changed scene byte, name or order moves it.
+        let train_pairs = build_valid_preference_pairs(&kits, &TRAIN_CAPTIONS);
+        assert!(train_pairs.len() >= 2);
+        let digest = |pairs: &[(String, CritScene, CritScene)]| sfc::sha256_hex(&preference_corpus_bytes(pairs));
+        assert_eq!(digest(&train_pairs), model.train_corpus_sha256);
+        assert_ne!(digest(&held_pairs), model.train_corpus_sha256);
+        assert!(TRAIN_CAPTIONS.iter().all(|c| !HELD_CAPTIONS.contains(c)));
+        let mut scene = train_pairs.clone();
+        scene[0].2.det_count ^= 1;
+        let mut name = train_pairs.clone();
+        name[0].0.push('x');
+        let mut order = train_pairs.clone();
+        order.swap(0, 1);
+        for (i, changed) in [&scene, &name, &order].into_iter().enumerate() {
+            assert_ne!(digest(changed), model.train_corpus_sha256);
+            let mut other = model.clone();
+            other.train_corpus_sha256 = digest(changed);
+            let other_sha = other
+                .validate_t4s_pkg(&scratch.path().join(format!("pkg-changed-{i}")))
+                .unwrap();
+            assert_ne!(other_sha, sha);
+        }
+
         let defects = build_planted_defect_suite(&kits);
         let mut hand_missed = 0usize;
         for dc in &defects {
@@ -2145,6 +2271,16 @@ mod tests {
             "learned {learned_wins}/{} should beat rule-only {rule_wins}/{}",
             held_pairs.len(),
             held_pairs.len()
+        );
+        // The manifest summary is the same measurement, not a literal.
+        assert_eq!(held_out_wins(&model, &held_pairs), (learned_wins, rule_wins));
+        let n = held_pairs.len();
+        assert!(
+            model.held_out_summary.ends_with(&format!(
+                "exact checklist plus learned tie-break orders {learned_wins}/{n}, exact checklist alone {rule_wins}/{n}"
+            )),
+            "{}",
+            model.held_out_summary
         );
     }
 }
