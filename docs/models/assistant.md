@@ -248,3 +248,16 @@ A stock-shape student (the `stories260K` shape with `tok512`) trained from scrat
 | `stories260K` | 4.8818 [4.6831, 5.0823] | 4.9439 [4.7438, 5.1454] | 0.0621 [0.0604, 0.0639] | 0.8913 |
 
 The baseline was trained on children's stories, so its score on this corpus shows the domain gap and is not a quality comparison. No 24-bit row overflow was observed for either checkpoint. Parity tier T2, passed: `console-bench --suite inference --emu` converted the student, built SlowROM and FastROM, and matched the four generated IDs, all 1,360 cache bytes, the final 512 logits and the running CRC against the integer reference on Snes9x and Mesen-S. That replay covers one BOS prompt and four tokens. It is not a quality result, and the checkpoint is a host experiment that is not committed or released.
+
+The recipe, with the corpus manifest and checkpoint digests above as its fixed points:
+
+```text
+tokens4snes-train train --backend cuda --corpus corpora/pre-clean-pilot --run runs/stock-s1 \
+  --init scratch --seed 1 --steps 6000 --lr 0.002 --batch 256 --seq 256 --eval-every 1000
+tokens4snes-cli eval-int --corpus corpora/pre-clean-pilot --model runs/stock-s1/step0006000.bin \
+  --model-sha256 <digest from log.tsv> --seq 256 --eval-docs 256 --threads 8
+tokens4snes-cli console-bench --suite inference --emu --model runs/stock-s1/step0006000.bin \
+  --model-sha256 <digest from log.tsv>
+```
+
+The converter refuses a checkpoint whose bytes differ from the recorded digest and writes no output. A unit test covers one flipped bit, one added byte and one removed byte (`damaged_checkpoint_is_rejected_and_writes_nothing`).
