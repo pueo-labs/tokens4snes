@@ -108,6 +108,17 @@
 .endif
     sec
     sbc #64
+.ifdef CHAT_V1
+    ; Show the request in the case the model reads: the first letter as
+    ; typed and the rest lowercase. A space stays tile zero.
+    beq @cased
+    cpy #0
+    beq @cased
+    clc
+    adc #CHAT_LOWER_TILE - 1
+@cased:
+    cmp #0
+.endif
 .ifdef TERMINAL_SETTINGS
     beq :+
     ora #$1040
@@ -232,10 +243,10 @@
     cmp #2
     bne @raw
     lda f:$7e2984
-    cmp #15
+    cmp #CHAT_LOWER_TILE + 'o' - 'a'
     bne @raw
     lda f:$7e2986
-    cmp #20
+    cmp #CHAT_LOWER_TILE + 't' - 'a'
     bne @raw
     lda f:$7e2988
     cmp #58
@@ -460,7 +471,9 @@ budget_glyph_end:
 .byte "TOKENS4SNES-DISPLAY",0
 display_offsets: .res 1024,0
 .ifdef CHAT_V1
-display_pieces: .res 5120,0
+; The pinned 512-piece vocabulary uses 2,615 bytes. The lowercase chat
+; glyphs took 256 bytes from the earlier 5,120-byte reservation.
+display_pieces: .res CHAT_PIECE_BYTES,0
 .byte "CHAT-PIECES-END",0
 .else
 display_pieces: .res 8192,0

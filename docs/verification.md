@@ -539,7 +539,7 @@ The terminal gallery ROM uses the source-only fixture to reproduce [the editor](
 | [chat-quick](screens/chat-quick.png) | Snes9x (local checkpoint) | `2c36bdc0467cbaafeebdaf8670ae311456486c4dd607bf295028e48d0d44e3ad` |
 | [chat-v1](screens/chat-v1.png) | Snes9x (local checkpoint) | `fcaabc0390a3409349d02638d243d5ebd166b6fd83eb1965256afdd46fdfa6cc` |
 | [terminal-decoding](screens/terminal-decoding.png) | Snes9x | `c37791f938a5e6654efed98b4a9564df57c323193756850b7f0a223642d1ce3e` |
-| [rune-chat](screens/rune-chat.png) | Snes9x | `1d6ac2d85f4fe006f780982ceb3b55d43b1d29c66bc9520ac567572a017da52d` |
+| [rune-chat](screens/rune-chat.png) | Snes9x | `75750ed5274163e974aa8b9c623b85ffa73017e0e18011187e7f4adc84b321ea` |
 | [voice-workshop](screens/voice-workshop.png) | Snes9x | `f7675787956e9c4f0865eaba1655ec38c3f4e07ea5ff17c2e1146c29917f2de7` |
 | [postcard-harbor](screens/postcard-harbor.png) | Snes9x | `06737087023a992be8d8c059e18f29c6e158b140ae079e2153d7a8d62fa9dbb9` |
 | [picture-pair](screens/picture-pair.png) | Snes9x | `698999285577e64b97dae30703bb86f7e2d4422bdb59a8dee059fa916e42c329` |

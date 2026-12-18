@@ -130,11 +130,7 @@ struct Turn {
 }
 
 fn framed(request: &str) -> String {
-    let mut text = request.to_ascii_lowercase();
-    if let Some(first) = text.get_mut(..1) {
-        first.make_ascii_uppercase();
-    }
-    format!("User: {text}\n")
+    format!("User: {}\n", crate::chat_font::sentence(request))
 }
 
 fn reference(
@@ -309,7 +305,7 @@ pub(crate) fn display_replay(repo: &Path, core: &Path, out: &Path) -> Result<Str
     let long = "Harbor bells! ".repeat(18);
     tok.vocab[6] = long.as_bytes().to_vec();
     crate::chat_font::install(&mut rom)?;
-    crate::padbench::install_piece_tiles(&mut rom, &tok, crate::chat_font::tile)?;
+    crate::padbench::install_cased_pieces(&mut rom, &tok, crate::chat_font::tile)?;
     sfc::fix_lorom_checksum(&mut rom)?;
     let keys = script("HELLO", 64)?;
     let submit = 12 * keys.len() as u32;

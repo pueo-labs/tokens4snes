@@ -384,6 +384,7 @@ pub(crate) fn chat_picture(
         Ok(())
     };
     const INK: u16 = 0x433d;
+    let prompt = &crate::chat_font::sentence(prompt);
     for (row, col, text) in [
         (1, 11, "T4S CHAT V1"),
         (3, 1, prompt),

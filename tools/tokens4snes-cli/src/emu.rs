@@ -640,7 +640,9 @@ pub(crate) fn legacy_chat_picture(
             let col = start + i % 30;
             let row = base + i / 30;
             for y in 0..8 {
-                let bits = crate::chat_font::rows(crate::chat_font::tile(c)).ok_or("missing chat glyph")?[y];
+                // This capture predates the mixed-case font, so it shows capitals.
+                let tile = crate::chat_font::tile(c.to_ascii_uppercase());
+                let bits = crate::chat_font::rows(tile).ok_or("missing chat glyph")?[y];
                 for x in 0..8 {
                     ink[(8 * row + y) * 256 + 8 * col + x] = bits & (0x80 >> x) != 0;
                 }

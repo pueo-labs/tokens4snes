@@ -440,6 +440,16 @@ pub(crate) fn install_piece_tiles(rom: &mut [u8], tok: &crate::ref_model::Tokeni
     })
 }
 
+/// Chat display pieces keep the case the tokenizer decodes, so a reply
+/// draws the same letters the model wrote.
+pub(crate) fn install_cased_pieces(rom: &mut [u8], tok: &crate::ref_model::Tokenizer, tile: fn(char) -> u8) -> Result<(), String> {
+    encode_tiles(rom, tok, tile)
+}
+
+/// Chat reserves this many piece bytes in bank zero. It matches
+/// `CHAT_PIECE_BYTES` in `src/bench_pad.s`.
+const CHAT_PIECE_BYTES: usize = 4864;
+
 fn encode_tiles(
     rom: &mut [u8],
     tok: &crate::ref_model::Tokenizer,
@@ -451,7 +461,7 @@ fn encode_tiles(
         .position(|b| b == marker)
         .ok_or("missing display directory")?
         + marker.len();
-    let limit = if rom.get(start + 1024 + 5120..).is_some_and(|tail| tail.starts_with(b"CHAT-PIECES-END\0")) { 5120 } else { 8192 };
+    let limit = if rom.get(start + 1024 + CHAT_PIECE_BYTES..).is_some_and(|tail| tail.starts_with(b"CHAT-PIECES-END\0")) { CHAT_PIECE_BYTES } else { 8192 };
     let directory = rom
         .get_mut(start..start + 1024 + limit)
         .ok_or("truncated display directory")?;
