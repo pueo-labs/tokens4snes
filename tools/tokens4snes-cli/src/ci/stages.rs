@@ -154,6 +154,13 @@ pub(super) fn run_host(repo: &Path, args: &[String]) -> Result<String, String> {
         start.elapsed().as_secs_f64()
     ));
 
+    let start = Instant::now();
+    run_cli(&exe, repo, None, &["rom-digests".into(), "--check-docs".into()])?;
+    lines.push(format!(
+        "  [{:6.2}s] rom-digests --check-docs (#267 ROM digests quoted beside check verbs in docs/verification.md)",
+        start.elapsed().as_secs_f64()
+    ));
+
     let header = format!(
         "ci host: {} checks passed in {:.2}s",
         lines.len(),

@@ -2268,6 +2268,11 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     ))
 }
 
+/// Labelled SHA-256 digest of the primitive cartridge `sdsp-check` replays.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    Ok(vec![("bench_sdsp_prim".to_string(), sfc::sha256_hex(&prim_rom(repo)?.0))])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

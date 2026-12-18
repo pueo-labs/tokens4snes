@@ -673,11 +673,137 @@ fn gen_init_states(seed: u32, n_layers: usize) -> (Vec<[i16; D]>, Vec<[i16; D]>)
     (hs, ps)
 }
 
+const MODEL_SEED: u32 = 0x8701_5A22;
+const INIT_SEED: u32 = 0x5A22_1337;
+const HIST_2L: [u8; 3] = [17, 42, 119];
+const HIST_3L: [u8; 3] = [201, 88, 53];
+
+/// A complete-token cartridge (`REC_MODE` 1, 2, 3 or 6) with the model and the
+/// initial state installed.
+fn build_token_rom(
+    repo: &Path,
+    mode: usize,
+    model: &SyntheticModel,
+    hist: [u8; 3],
+    init_h: &[[i16; D]],
+    init_p: &[[i16; D]],
+) -> Result<Vec<u8>, String> {
+    let mut rom = assemble_recurrent(repo, mode)?;
+    install_model(&mut rom, model);
+    install_token_init(&mut rom, hist, init_h, init_p);
+    sfc::fix_checksum(&mut rom, RomMap::Hi)?;
+    sfc::preflight(&rom)?;
+    Ok(rom)
+}
+
+/// `REC_MODE=4` page alignment cartridge and its expected 128 outputs.
+fn build_align_rom(repo: &Path) -> Result<(Vec<u8>, Vec<i16>), String> {
+    let mut rng4 = XorShift32(0x4444_1289);
+    let act4: Vec<i8> = (0..D).map(|_| rng4.next_i8(110)).collect();
+    let mat4 = gen_trit_mat(&mut rng4, 128, D);
+    let exp4 = t3_project_ref(&mat4, &act4, 0)?;
+    let packed4 = pack_t3_matrix(&mat4, D, 256);
+    let mut rom4 = assemble_recurrent(repo, 4)?;
+    let act4_u8: Vec<u8> = act4.iter().map(|&v| v as u8).collect();
+    write_bank_slice(&mut rom4, 1, 0x6500, &act4_u8);
+    write_bank_slice(&mut rom4, 17, 0xA000, &packed4);
+    for g in 0..(D / 3) {
+        let src = g * 256;
+        write_bank_slice(&mut rom4, 17, 0xC0FF + g * 256, &packed4[src..src + 128]);
+    }
+    sfc::fix_checksum(&mut rom4, RomMap::Hi)?;
+    sfc::preflight(&rom4)?;
+    Ok((rom4, exp4))
+}
+
+/// `REC_MODE=5` held-out projection cartridge and its three expected outputs.
+fn build_heldout_rom(repo: &Path) -> Result<(Vec<u8>, [Vec<i16>; 3]), String> {
+    let mut rng5 = XorShift32(0x5555_9911);
+    let act_p0: Vec<i8> = (0..D).map(|_| rng5.next_i8(120)).collect();
+    let mat_p0 = gen_trit_mat(&mut rng5, 64, D);
+    let exp_p0 = t3_project_ref(&mat_p0, &act_p0, 0)?;
+
+    let act_p1: Vec<i8> = (0..D).map(|_| rng5.next_i8(120)).collect();
+    let mat_p1 = gen_trit_mat(&mut rng5, 128, D);
+    let exp_p1 = t3_project_ref(&mat_p1, &act_p1, 0)?;
+
+    let act_p2: Vec<i8> = (0..FF).map(|_| rng5.next_i8(120)).collect();
+    let mat_p2 = gen_trit_mat(&mut rng5, 192, FF);
+    let exp_p2 = t3_project_ref(&mat_p2, &act_p2, 0)?;
+
+    let mut rom5 = assemble_recurrent(repo, 5)?;
+    write_bank_slice(&mut rom5, 1, 0x6500, &act_p0.iter().map(|&v| v as u8).collect::<Vec<_>>());
+    write_bank_slice(&mut rom5, 1, 0x6600, &act_p1.iter().map(|&v| v as u8).collect::<Vec<_>>());
+    write_bank_slice(&mut rom5, 1, 0x6700, &act_p2.iter().map(|&v| v as u8).collect::<Vec<_>>());
+    write_bank_slice(&mut rom5, 17, 0x8000, &pack_t3_matrix(&mat_p0, D, 256));
+    write_bank_slice(&mut rom5, 17, 0xA000, &pack_t3_matrix(&mat_p1, D, 256));
+    write_bank_slice(&mut rom5, 18, 0x8000, &pack_t3_matrix(&mat_p2, FF, 256));
+    sfc::fix_checksum(&mut rom5, RomMap::Hi)?;
+    sfc::preflight(&rom5)?;
+    Ok((rom5, [exp_p0, exp_p1, exp_p2]))
+}
+
+/// `REC_MODE=7` static-scale attention cartridge and its expected lanes.
+fn build_attn_rom(repo: &Path, luts: &Luts) -> Result<(Vec<u8>, [i16; ATTN_LANES]), String> {
+    let mut rng7 = XorShift32(0x7777_4242);
+    let mut q = [0i8; ATTN_LANES];
+    for slot in &mut q {
+        *slot = rng7.next_i8(40);
+    }
+    let mut k = [[0i8; ATTN_LANES]; ATTN_KEYS];
+    let mut v = [[0i8; ATTN_LANES]; ATTN_KEYS];
+    for (k_row, v_row) in k.iter_mut().zip(v.iter_mut()) {
+        for (kc, vc) in k_row.iter_mut().zip(v_row.iter_mut()) {
+            *kc = rng7.next_i8(40);
+            *vc = rng7.next_i8(45);
+        }
+    }
+    let exp_attn = static_attn_ref(&q, &k, &v, luts);
+    let mut rom7 = assemble_recurrent(repo, 7)?;
+    write_bank_slice(&mut rom7, 1, 0x6400, &luts.exp);
+    write_bank_slice(&mut rom7, 1, 0x6500, &q.map(|x| x as u8));
+    let mut kv_bytes = Vec::with_capacity(2048);
+    for row in &k {
+        kv_bytes.extend(row.iter().map(|&x| x as u8));
+    }
+    for row in &v {
+        kv_bytes.extend(row.iter().map(|&x| x as u8));
+    }
+    write_bank_slice(&mut rom7, 1, 0x6520, &kv_bytes);
+    sfc::fix_checksum(&mut rom7, RomMap::Hi)?;
+    sfc::preflight(&rom7)?;
+    Ok((rom7, exp_attn))
+}
+
+/// Labelled SHA-256 digests of the seven cartridges `recurrent-bench` replays.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    let model = build_synthetic_model(MODEL_SEED);
+    let (init_h, init_p) = gen_init_states(INIT_SEED, 3);
+    let token = |mode: usize, hist: [u8; 3]| {
+        build_token_rom(repo, mode, &model, hist, &init_h, &init_p).map(|rom| sfc::sha256_hex(&rom))
+    };
+    Ok(vec![
+        ("REC_MODE=1 clean 2L".to_string(), token(1, HIST_2L)?),
+        ("REC_MODE=2 live 2L".to_string(), token(2, HIST_2L)?),
+        ("REC_MODE=3 SlowROM weights".to_string(), token(3, HIST_2L)?),
+        ("REC_MODE=4 page alignment".to_string(), sfc::sha256_hex(&build_align_rom(repo)?.0)),
+        (
+            "REC_MODE=5 held-out projections".to_string(),
+            sfc::sha256_hex(&build_heldout_rom(repo)?.0),
+        ),
+        ("REC_MODE=6 held-out 3L".to_string(), token(6, HIST_3L)?),
+        (
+            "REC_MODE=7 static-scale attention".to_string(),
+            sfc::sha256_hex(&build_attn_rom(repo, &model.luts)?.0),
+        ),
+    ])
+}
+
 pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let core = flag_path(args, "--core").ok_or("recurrent-bench requires --core <libretro.so>")?;
-    let model = build_synthetic_model(0x8701_5A22);
-    let hist_2l = [17u8, 42, 119];
-    let (init_h, init_p) = gen_init_states(0x5A22_1337, 3);
+    let model = build_synthetic_model(MODEL_SEED);
+    let hist_2l = HIST_2L;
+    let (init_h, init_p) = gen_init_states(INIT_SEED, 3);
     let ref_2l = run_token_ref(&model, 2, hist_2l, &init_h, &init_p)?;
 
     let mirror_used = MIRROR_DP
@@ -694,11 +820,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     )];
 
     // 1. REC_MODE=1: Clean 2-layer complete recurrent token (154,368 weights), FastROM HiROM ($31).
-    let mut rom1 = assemble_recurrent(repo, 1)?;
-    install_model(&mut rom1, &model);
-    install_token_init(&mut rom1, hist_2l, &init_h, &init_p);
-    sfc::fix_checksum(&mut rom1, RomMap::Hi)?;
-    sfc::preflight(&rom1)?;
+    let rom1 = build_token_rom(repo, 1, &model, hist_2l, &init_h, &init_p)?;
     BoardProfile::HiRom4M.verify(&rom1)?;
     let run1 = emu::run_core(&core, &rom1, 0x10, 1, 180, false)?;
     verify_token_wram("Clean 2L FastROM", &run1.wram, &ref_2l, 2)?;
@@ -759,11 +881,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     ));
 
     // 2. REC_MODE=2: Live Mode 1 display + VBlank NMI + 256 B VRAM DMA + joypad + SPC700 port + B cancel.
-    let mut rom2 = assemble_recurrent(repo, 2)?;
-    install_model(&mut rom2, &model);
-    install_token_init(&mut rom2, hist_2l, &init_h, &init_p);
-    sfc::fix_checksum(&mut rom2, RomMap::Hi)?;
-    sfc::preflight(&rom2)?;
+    let rom2 = build_token_rom(repo, 2, &model, hist_2l, &init_h, &init_p)?;
     BoardProfile::HiRom4M.verify(&rom2)?;
     let run2 = emu::run_core(&core, &rom2, 0x10, 1, 200, false)?;
     verify_token_wram("Live 2L NMI+DMA+Audio", &run2.wram, &ref_2l, 2)?;
@@ -800,11 +918,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     ));
 
     // 3. REC_MODE=3: FastROM code + SlowROM weights ($01-$0B) + long WRAM ($7E) stores.
-    let mut rom3 = assemble_recurrent(repo, 3)?;
-    install_model(&mut rom3, &model);
-    install_token_init(&mut rom3, hist_2l, &init_h, &init_p);
-    sfc::fix_checksum(&mut rom3, RomMap::Hi)?;
-    sfc::preflight(&rom3)?;
+    let rom3 = build_token_rom(repo, 3, &model, hist_2l, &init_h, &init_p)?;
     let run3 = emu::run_core(&core, &rom3, 0x10, 1, 220, false)?;
     verify_token_wram("SlowROM-weights+LongWRAM 2L", &run3.wram, &ref_2l, 2)?;
     let s3 = read_stamps(&run3.wram, 2)?;
@@ -817,21 +931,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     ));
 
     // 4. REC_MODE=4: Page alignment comparison (128x96 aligned $A000 vs +$FF unaligned $C0FF crossing 127/128 rows).
-    let mut rng4 = XorShift32(0x4444_1289);
-    let act4: Vec<i8> = (0..D).map(|_| rng4.next_i8(110)).collect();
-    let mat4 = gen_trit_mat(&mut rng4, 128, D);
-    let exp4 = t3_project_ref(&mat4, &act4, 0)?;
-    let packed4 = pack_t3_matrix(&mat4, D, 256);
-    let mut rom4 = assemble_recurrent(repo, 4)?;
-    let act4_u8: Vec<u8> = act4.iter().map(|&v| v as u8).collect();
-    write_bank_slice(&mut rom4, 1, 0x6500, &act4_u8);
-    write_bank_slice(&mut rom4, 17, 0xA000, &packed4);
-    for g in 0..(D / 3) {
-        let src = g * 256;
-        write_bank_slice(&mut rom4, 17, 0xC0FF + g * 256, &packed4[src..src + 128]);
-    }
-    sfc::fix_checksum(&mut rom4, RomMap::Hi)?;
-    sfc::preflight(&rom4)?;
+    let (rom4, exp4) = build_align_rom(repo)?;
     let run4 = emu::run_core(&core, &rom4, 0x10, 1, 60, false)?;
     if run4.wram.get(0x10..0x12) != Some(&[1, 0]) {
         return Err("Page alignment check failed status".into());
@@ -856,28 +956,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     ));
 
     // 5. REC_MODE=5: 3 held-out full projections on independent activation & weight traces (H1 validation).
-    let mut rng5 = XorShift32(0x5555_9911);
-    let act_p0: Vec<i8> = (0..D).map(|_| rng5.next_i8(120)).collect();
-    let mat_p0 = gen_trit_mat(&mut rng5, 64, D);
-    let exp_p0 = t3_project_ref(&mat_p0, &act_p0, 0)?;
-
-    let act_p1: Vec<i8> = (0..D).map(|_| rng5.next_i8(120)).collect();
-    let mat_p1 = gen_trit_mat(&mut rng5, 128, D);
-    let exp_p1 = t3_project_ref(&mat_p1, &act_p1, 0)?;
-
-    let act_p2: Vec<i8> = (0..FF).map(|_| rng5.next_i8(120)).collect();
-    let mat_p2 = gen_trit_mat(&mut rng5, 192, FF);
-    let exp_p2 = t3_project_ref(&mat_p2, &act_p2, 0)?;
-
-    let mut rom5 = assemble_recurrent(repo, 5)?;
-    write_bank_slice(&mut rom5, 1, 0x6500, &act_p0.iter().map(|&v| v as u8).collect::<Vec<_>>());
-    write_bank_slice(&mut rom5, 1, 0x6600, &act_p1.iter().map(|&v| v as u8).collect::<Vec<_>>());
-    write_bank_slice(&mut rom5, 1, 0x6700, &act_p2.iter().map(|&v| v as u8).collect::<Vec<_>>());
-    write_bank_slice(&mut rom5, 17, 0x8000, &pack_t3_matrix(&mat_p0, D, 256));
-    write_bank_slice(&mut rom5, 17, 0xA000, &pack_t3_matrix(&mat_p1, D, 256));
-    write_bank_slice(&mut rom5, 18, 0x8000, &pack_t3_matrix(&mat_p2, FF, 256));
-    sfc::fix_checksum(&mut rom5, RomMap::Hi)?;
-    sfc::preflight(&rom5)?;
+    let (rom5, [exp_p0, exp_p1, exp_p2]) = build_heldout_rom(repo)?;
     let run5 = emu::run_core(&core, &rom5, 0x10, 1, 90, false)?;
     if run5.wram.get(0x10..0x12) != Some(&[1, 0]) {
         return Err("Held-out projections failed status".into());
@@ -911,13 +990,9 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     ));
 
     // 6. REC_MODE=6: Held-out complete 3-layer recurrent token (219,264 weights) on a distinct input history.
-    let hist_3l = [201u8, 88, 53];
+    let hist_3l = HIST_3L;
     let ref_3l = run_token_ref(&model, 3, hist_3l, &init_h, &init_p)?;
-    let mut rom6 = assemble_recurrent(repo, 6)?;
-    install_model(&mut rom6, &model);
-    install_token_init(&mut rom6, hist_3l, &init_h, &init_p);
-    sfc::fix_checksum(&mut rom6, RomMap::Hi)?;
-    sfc::preflight(&rom6)?;
+    let rom6 = build_token_rom(repo, 6, &model, hist_3l, &init_h, &init_p)?;
     let run6 = emu::run_core(&core, &rom6, 0x10, 1, 240, false)?;
     verify_token_wram("Held-out 3L FastROM", &run6.wram, &ref_3l, 3)?;
     let s6 = read_stamps(&run6.wram, 2)?;
@@ -936,33 +1011,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     ));
 
     // 7. REC_MODE=7: Optional static-scale int8 attention head (64 keys x 16 lanes = 1,024 lane products).
-    let mut rng7 = XorShift32(0x7777_4242);
-    let mut q = [0i8; ATTN_LANES];
-    for slot in &mut q {
-        *slot = rng7.next_i8(40);
-    }
-    let mut k = [[0i8; ATTN_LANES]; ATTN_KEYS];
-    let mut v = [[0i8; ATTN_LANES]; ATTN_KEYS];
-    for (k_row, v_row) in k.iter_mut().zip(v.iter_mut()) {
-        for (kc, vc) in k_row.iter_mut().zip(v_row.iter_mut()) {
-            *kc = rng7.next_i8(40);
-            *vc = rng7.next_i8(45);
-        }
-    }
-    let exp_attn = static_attn_ref(&q, &k, &v, &model.luts);
-    let mut rom7 = assemble_recurrent(repo, 7)?;
-    write_bank_slice(&mut rom7, 1, 0x6400, &model.luts.exp);
-    write_bank_slice(&mut rom7, 1, 0x6500, &q.map(|x| x as u8));
-    let mut kv_bytes = Vec::with_capacity(2048);
-    for row in &k {
-        kv_bytes.extend(row.iter().map(|&x| x as u8));
-    }
-    for row in &v {
-        kv_bytes.extend(row.iter().map(|&x| x as u8));
-    }
-    write_bank_slice(&mut rom7, 1, 0x6520, &kv_bytes);
-    sfc::fix_checksum(&mut rom7, RomMap::Hi)?;
-    sfc::preflight(&rom7)?;
+    let (rom7, exp_attn) = build_attn_rom(repo, &model.luts)?;
     let run7 = emu::run_core(&core, &rom7, 0x10, 1, 90, false)?;
     if run7.wram.get(0x10..0x12) != Some(&[1, 0]) {
         return Err("Static-scale attention head failed status".into());

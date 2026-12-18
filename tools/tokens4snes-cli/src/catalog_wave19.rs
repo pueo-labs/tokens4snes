@@ -3,18 +3,36 @@
 use crate::{club, emu, flag_path, low_water, midnight, museum, night_bus, sfc, turtle};
 use std::path::Path;
 
+fn midnight_rom(repo: &Path, language: midnight::Language) -> Result<Vec<u8>, String> {
+    let mut rom = midnight::scene_bank(repo, None, language)?;
+    sfc::fix_lorom_checksum(&mut rom)?;
+    Ok(rom)
+}
+
+/// Labelled SHA-256 digests of the cartridges `catalog-wave19-check` revisits.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    let roms = [
+        ("midnight-signal EN", midnight_rom(repo, midnight::Language::English)?),
+        ("midnight-signal JA", midnight_rom(repo, midnight::Language::Japanese)?),
+        ("museum", museum::image(repo, &[])?),
+        ("club", club::image(repo, None)?),
+        ("turtle", turtle::image(repo, &[])?),
+        ("low-water", low_water::image(repo, false)?),
+        ("night-bus", night_bus::image(repo)?),
+    ];
+    Ok(roms.iter().map(|(label, rom)| (label.to_string(), sfc::sha256_hex(rom))).collect())
+}
+
 pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let core =
         flag_path(args, "--core").ok_or("catalog-wave19-check requires --core <libretro.so>")?;
 
     // #2 Super Midnight Signal: bilingual EN + JA endings, SRAM logbook & second-visit callbacks!
-    let mut en_rom = midnight::scene_bank(repo, None, midnight::Language::English)?;
-    sfc::fix_lorom_checksum(&mut en_rom)?;
+    let en_rom = midnight_rom(repo, midnight::Language::English)?;
     sfc::BoardProfile::Midnight(sfc::MidnightBoard::Tape).verify(&en_rom)?;
     midnight::verify_battery(&core, &en_rom, midnight::Language::English, None)?;
 
-    let mut ja_rom = midnight::scene_bank(repo, None, midnight::Language::Japanese)?;
-    sfc::fix_lorom_checksum(&mut ja_rom)?;
+    let ja_rom = midnight_rom(repo, midnight::Language::Japanese)?;
     sfc::BoardProfile::Midnight(sfc::MidnightBoard::Tape).verify(&ja_rom)?;
     midnight::verify_battery(&core, &ja_rom, midnight::Language::Japanese, None)?;
 

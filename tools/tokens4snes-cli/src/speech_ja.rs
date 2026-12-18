@@ -917,6 +917,12 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     ))
 }
 
+/// Labelled SHA-256 digest of the cartridge `speech-ja-check` replays.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    let fit = fit_permitted_timing(SYNTHETIC_TIMING_SOURCE, &synthetic_timing_fixture_events())?;
+    Ok(vec![("bench_speech_ja".to_string(), sfc::sha256_hex(&build_rom(repo, &fit.table)?))])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -14,7 +14,7 @@ use crate::macbench::run_tool;
 use crate::scratch::Scratch;
 use crate::{emu, flag_path, maker, notice, rombuild, sfc};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const MARKER: &[u8] = b"TOKENS4SNES-SIGNAL-WATCH\0";
 const CANARY_VAL: u16 = 0xac35;
@@ -240,14 +240,9 @@ pub(crate) fn verify_project(
 
 /// Dual-core check `maker-wave19-check --core <libretro.so>`: verifies #20 (second genre
 /// scaffold/edit/verify with zero source patching) and #3 (Notice Board regeneration survival).
-pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
-    let core =
-        flag_path(args, "--core").ok_or("maker-wave19-check requires --core <libretro.so>")?;
-    let temp = Scratch::new("maker-wave19")?;
-
-    // 1. #20: Scaffold second genre `signal-watch`, edit one station fact, verify via game-maker!
-    let watch_proj = temp.path().join("harbor-watch");
-    let watch_out = temp.path().join("harbor-watch-receipt");
+/// Scaffold the `signal-watch` starter under `temp` and edit one station fact.
+fn scaffold_edited_watch(temp: &Path) -> Result<PathBuf, String> {
+    let watch_proj = temp.join("harbor-watch");
     let _ = maker::run(&[
         "game-maker".into(),
         "scaffold".into(),
@@ -263,22 +258,13 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         return Err("signal-watch starter missing expected editable fact".into());
     }
     rombuild::publish_file(&watch_src, edited_w.as_bytes(), true)?;
-    let _receipt_w = maker::run(&[
-        "game-maker".into(),
-        "verify".into(),
-        "--project".into(),
-        watch_proj.display().to_string(),
-        "--core".into(),
-        core.display().to_string(),
-        "--out".into(),
-        watch_out.display().to_string(),
-    ])?;
-    let watch_rom_bytes = fs::read(watch_out.join("signal-watch.sfc"))
-        .map_err(|e| format!("missing signal-watch.sfc in receipt: {e}"))?;
-    let (_, watch_summary) = verify_project(&watch_proj, &core, "PRESSURE FELL AT DAWN")?;
+    Ok(watch_proj)
+}
 
-    // 2. #3: Notice Board edit survival across regeneration + full evidence/ending verification!
-    let nb_proj = temp.path().join("notice-regen");
+/// Scaffold the Notice Board starter under `temp` and edit one fact in the
+/// source and in its captions.
+fn scaffold_edited_notice(temp: &Path) -> Result<PathBuf, String> {
+    let nb_proj = temp.join("notice-regen");
     let _ = maker::run(&[
         "game-maker".into(),
         "scaffold".into(),
@@ -295,6 +281,45 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
         }
         rombuild::publish_file(p, ed.as_bytes(), true)?;
     }
+    Ok(nb_proj)
+}
+
+/// Labelled SHA-256 digests of the two edited cartridges `maker-wave19-check`
+/// builds and verifies.
+pub(crate) fn rom_digests(_repo: &Path) -> Result<Vec<(String, String)>, String> {
+    let temp = Scratch::new("maker-wave19-digests")?;
+    let watch = build_project_rom(&scaffold_edited_watch(temp.path())?)?;
+    let notice = notice::image(&scaffold_edited_notice(temp.path())?, false)?;
+    Ok(vec![
+        ("edited signal-watch".to_string(), sfc::sha256_hex(&watch)),
+        ("edited notice-board".to_string(), sfc::sha256_hex(&notice)),
+    ])
+}
+
+pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
+    let core =
+        flag_path(args, "--core").ok_or("maker-wave19-check requires --core <libretro.so>")?;
+    let temp = Scratch::new("maker-wave19")?;
+
+    // 1. #20: Scaffold second genre `signal-watch`, edit one station fact, verify via game-maker!
+    let watch_proj = scaffold_edited_watch(temp.path())?;
+    let watch_out = temp.path().join("harbor-watch-receipt");
+    let _receipt_w = maker::run(&[
+        "game-maker".into(),
+        "verify".into(),
+        "--project".into(),
+        watch_proj.display().to_string(),
+        "--core".into(),
+        core.display().to_string(),
+        "--out".into(),
+        watch_out.display().to_string(),
+    ])?;
+    let watch_rom_bytes = fs::read(watch_out.join("signal-watch.sfc"))
+        .map_err(|e| format!("missing signal-watch.sfc in receipt: {e}"))?;
+    let (_, watch_summary) = verify_project(&watch_proj, &core, "PRESSURE FELL AT DAWN")?;
+
+    // 2. #3: Notice Board edit survival across regeneration + full evidence/ending verification!
+    let nb_proj = scaffold_edited_notice(temp.path())?;
     // Regenerate Notice Board ROM twice and verify byte-exact determinism + full evidence graph!
     let nb_rom1 = notice::image(&nb_proj, false)?;
     let nb_rom2 = notice::image(&nb_proj, false)?;

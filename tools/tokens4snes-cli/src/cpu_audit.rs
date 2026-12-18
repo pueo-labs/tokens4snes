@@ -155,8 +155,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     compare_engine("libretro core", &emu_run.wram, &want_v, want_crc)?;
 
     // Phase 2: VBlank auto-joypad timing bench (two consecutive distinct pad states)
-    let pad_rom = rombuild::diagnostic(repo, "bench_cpu_audit.s", &["PAD_TIMING_BENCH"], MARKER)?;
-    sfc::preflight(&pad_rom)?;
+    let pad_rom = build_pad_rom(repo)?;
     let pad_run = emu::drive_pad(&snap.path, &pad_rom, Some((W_DONE, 1)), 60, |f| {
         if (8..14).contains(&f) {
             LR_BTN_A
@@ -180,6 +179,21 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     Ok(format!(
         "cpu-audit-check {rom_hash} OK (Rust cpu::Cpu == core 32/32 bytes CRC ${want_crc:04x}, 0 disagreements across width/B/TCD/LDA[dp],Y/BIT#imm/PPU-mul/CPU-mul-div0/WRAM-mirror/scanner, planted divergence rejected, VBlank pad timing ${p0:04x}->${p1:04x} @ {nmis} NMIs)"
     ))
+}
+
+fn build_pad_rom(repo: &Path) -> Result<Vec<u8>, String> {
+    let pad_rom = rombuild::diagnostic(repo, "bench_cpu_audit.s", &["PAD_TIMING_BENCH"], MARKER)?;
+    sfc::preflight(&pad_rom)?;
+    Ok(pad_rom)
+}
+
+/// Labelled SHA-256 digests of the two cartridges `cpu-audit-check` replays.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    let (rom, _, _) = host_check(repo)?;
+    Ok(vec![
+        ("bench_cpu_audit".to_string(), sfc::sha256_hex(&rom)),
+        ("bench_cpu_audit PAD_TIMING_BENCH".to_string(), sfc::sha256_hex(&build_pad_rom(repo)?)),
+    ])
 }
 
 #[cfg(test)]

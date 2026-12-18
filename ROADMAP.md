@@ -6,7 +6,7 @@ The evidence and decision history for Waves 1 to 11 is in [docs/roadmap-history.
 
 ## What to work on next
 
-The [issue plan](docs/issue-plan.md) lists the next change and evidence for each of 97 open issues. See the [delivery queue](docs/delivery-plan.md#next-evidence-by-wave) for dependencies across waves. The [live tracker](https://github.com/pueo-labs/tokens4snes/issues) is authoritative for later changes. Waves 23 through 26 add dependency checks, correct assistant evaluation, improve trainer validation and exercise regional controller replays.
+The [issue plan](docs/issue-plan.md) lists the next change and evidence for each of 96 open issues. See the [delivery queue](docs/delivery-plan.md#next-evidence-by-wave) for dependencies across waves. The [live tracker](https://github.com/pueo-labs/tokens4snes/issues) is authoritative for later changes. Waves 23 through 26 add dependency checks, correct assistant evaluation, improve trainer validation and exercise regional controller replays.
 
 Start with the reproducible work in the queue, including the [LLVM compatibility follow-up](https://github.com/pueo-labs/tokens4snes/issues/259) due by 2027-01-07. Four kinds of evidence require more than automated tests.
 1. **Local RTX 4090 multi-100M training runs** (`#39`, `#122`, `#123`, `#125`, `#126`, `#128` to `#135`, `#142`, `#143`, `#76`, `#149`, `#150`, `#90`) and owner judge labels (`#137`).
@@ -200,7 +200,8 @@ The [context replay](docs/verification.md#context-policy-512-position-sram-lane-
 ### Waves 32 and 33
 
 - **Wave 32.** Chat transcripts are drawn in [mixed case](docs/models/chat-v1.md) with a lowercase font, and the three chat receipts are bound to that revision (`#262`).
-- **Wave 33.** An evidence audit withdrew results that were fixture constants or training-set fits reported as held-out scores. The [verification notes](docs/verification.md) now say what each check computes. `recipes-check` records no trained result. The Station router, Bell Below classifier and pitch critic report fit and structural checks only. The speech duration and Japanese timing tables are fitted to synthetic fixtures, not recordings. Package digests cover the real symbol sets and data. Waves 15 through 19 remain code and CI complete; their model quality claims are open until measured.
+- **Wave 33.** An evidence audit withdrew results that were fixture constants or training-set fits reported as held-out scores. The [verification notes](docs/verification.md) now say what each check computes. `recipes-check` records no trained result. The Station router, Bell Below classifier and pitch critic report fit and structural checks only. The speech duration and Japanese timing tables are fitted to synthetic fixtures, not recordings. Package digests cover the real symbol sets and data. Waves 15 through 19 remain code and CI complete; their model quality claims are open until measured. A second pass asserted or relabelled the remaining game, tool and trainer results, and the host stage now fails when a ROM digest quoted in the notes differs from the built cartridge (`rom-digests --check-docs`).
+- **Wave 34.** A [colour math measurement](docs/verification.md#colour-math-experiment-on-the-finished-scene-263) on the finished Scene Composer frame explains every pixel on both cores. Both glows lower text contrast on six of eight captions, so no variant is adopted (`#263`).
 
 ## How a wave lands
 

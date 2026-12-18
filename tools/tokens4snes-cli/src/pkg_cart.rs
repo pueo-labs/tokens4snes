@@ -1938,6 +1938,30 @@ fn read_i16_slice(wram: &[u8], base: usize, len: usize) -> Result<Vec<i16>, Stri
         .collect())
 }
 
+const BOARD_PLAN: [(ModelFamily, TargetBoard, bool); 7] = [
+    (ModelFamily::StockTransformer, TargetBoard::LoRom256, false),
+    (ModelFamily::RecurrentText, TargetBoard::HiRom4M, false),
+    (ModelFamily::PicturePlanner, TargetBoard::ExHiRom6M, true),
+    (ModelFamily::Critic, TargetBoard::HiRom4M, false),
+    (ModelFamily::SpeechFrontend, TargetBoard::LoRom256, false),
+    (ModelFamily::DecisionPolicy, TargetBoard::LoRom256, false),
+    (ModelFamily::SongWriter, TargetBoard::ExHiRom6M, true),
+];
+
+/// Labelled SHA-256 digests of the seven synthetic family cartridges
+/// `pkg-check` packs and replays.
+pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> {
+    let temp = Scratch::new("pkg-digests")?;
+    let mut out = Vec::with_capacity(BOARD_PLAN.len());
+    for (family, board, upper) in BOARD_PLAN {
+        let manifest_path = synthetic_package(&temp.path().join(family.as_str()), family)?;
+        let pkg = model_pkg::check_package(&manifest_path)?;
+        let packed = pack_verified(repo, &pkg, board, false, upper)?;
+        out.push((format!("family {}", family.as_str()), sfc::sha256_hex(&packed.rom)));
+    }
+    Ok(out)
+}
+
 pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let core = flag_path(args, "--core").ok_or("pkg-check requires --core <libretro.so>")?;
     let temp = Scratch::new("pkg-check")?;
@@ -1945,21 +1969,11 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     // Negative tamper tests first so model check and pack refuse invalid packages.
     run_negative_package_checks(repo, temp.path())?;
 
-    let board_plan: [(ModelFamily, TargetBoard, bool); 7] = [
-        (ModelFamily::StockTransformer, TargetBoard::LoRom256, false),
-        (ModelFamily::RecurrentText, TargetBoard::HiRom4M, false),
-        (ModelFamily::PicturePlanner, TargetBoard::ExHiRom6M, true),
-        (ModelFamily::Critic, TargetBoard::HiRom4M, false),
-        (ModelFamily::SpeechFrontend, TargetBoard::LoRom256, false),
-        (ModelFamily::DecisionPolicy, TargetBoard::LoRom256, false),
-        (ModelFamily::SongWriter, TargetBoard::ExHiRom6M, true),
-    ];
-
     let mut lines = vec![
         "Negative contract checks passed (tampered tensor SHA-256, bad T3 Gray byte, overflowing accum_bound, research-role pack refusal, missing sealed digest)".to_string(),
     ];
 
-    for (family, board, upper) in board_plan {
+    for (family, board, upper) in BOARD_PLAN {
         let pkg_dir = temp.path().join(family.as_str());
         let manifest_path = synthetic_package(&pkg_dir, family)?;
         let pkg = model_pkg::check_package(&manifest_path)?;
