@@ -22,6 +22,8 @@ use std::fs;
 use std::path::Path;
 
 // Libretro joypad bits
+#[path = "route_spec.rs"]
+mod spec;
 const BTN_B: u16 = 1 << 0;
 const BTN_DOWN: u16 = 1 << 5;
 const BTN_LEFT: u16 = 1 << 6;
@@ -62,9 +64,9 @@ impl LocalPlannerConfig {
                 "refusing malformed or userinfo/query planner endpoint {endpoint:?}"
             ));
         }
-        let rest = endpoint
-            .strip_prefix("http://")
-            .ok_or_else(|| format!("local planner requires http:// loopback URL, got {endpoint:?}"))?;
+        let rest = endpoint.strip_prefix("http://").ok_or_else(|| {
+            format!("local planner requires http:// loopback URL, got {endpoint:?}")
+        })?;
         let authority = rest.split('/').next().unwrap_or("");
         let (host, port_opt) = if let Some(after) = authority.strip_prefix("[::1]") {
             if after.is_empty() {
@@ -117,8 +119,8 @@ pub(crate) struct ProgressManifest {
     pub settle_frames: u32,
     pub max_depth: usize,
     pub max_nodes: usize,
-    pub goal: fn(&RgbImage) -> bool,
-    pub describe: fn(&RgbImage) -> String,
+    pub goal: Box<dyn Fn(&RgbImage) -> bool>,
+    pub describe: Box<dyn Fn(&RgbImage) -> String>,
 }
 
 #[derive(Clone, Debug)]
@@ -133,6 +135,7 @@ pub(crate) struct RouteResult {
     pub cold_verified: bool,
     pub goal_label: String,
     pub timeline: String,
+    pub movie: Vec<u16>,
 }
 
 /// Deterministic public-screen state signature over a row slice, quantized to
@@ -140,7 +143,10 @@ pub(crate) struct RouteResult {
 fn screen_sig(frame: &EmuFrame, row_range: (usize, usize)) -> Result<[u8; 16], String> {
     let img = emu::crop_black(frame);
     if img.width != 256 || img.height < 224 {
-        return Err(format!("unexpected active frame {}x{}", img.width, img.height));
+        return Err(format!(
+            "unexpected active frame {}x{}",
+            img.width, img.height
+        ));
     }
     let y0 = (row_range.0 * 8).min(img.height as usize);
     let y1 = (row_range.1 * 8).min(img.height as usize);
@@ -160,7 +166,9 @@ fn screen_sig(frame: &EmuFrame, row_range: (usize, usize)) -> Result<[u8; 16], S
 
 fn has_visible_pixels(frame: &EmuFrame) -> bool {
     let img = emu::crop_black(frame);
-    img.width == 256 && img.height >= 224 && img.rgb.iter().any(|p| p[0] > 8 || p[1] > 8 || p[2] > 8)
+    img.width == 256
+        && img.height >= 224
+        && img.rgb.iter().any(|p| p[0] > 8 || p[1] > 8 || p[2] > 8)
 }
 
 /// Wait from cold reset until the cartridge presents a visible 256x224 frame,
@@ -189,7 +197,7 @@ fn boot_to_visible(core: &mut SearchCore, boot_settle: u32) -> Result<u32, Strin
 }
 
 /// Check if an RGB image satisfies the manifest goal predicate.
-fn check_goal(frame: &EmuFrame, goal: fn(&RgbImage) -> bool) -> bool {
+fn check_goal(frame: &EmuFrame, goal: &dyn Fn(&RgbImage) -> bool) -> bool {
     let img = emu::crop_black(frame);
     img.width == 256 && img.height >= 224 && goal(&img)
 }
@@ -232,7 +240,7 @@ fn explore_and_search(
     let mut seen: HashMap<([u8; 16], [u8; 16]), usize> = HashMap::new();
     seen.insert(root_key, 0);
 
-    if check_goal(&root_frame, manifest.goal) {
+    if check_goal(&root_frame, manifest.goal.as_ref()) {
         let movie = vec![0u16; boot_frames as usize];
         return Ok((graph, boot_frames, Vec::new(), movie));
     }
@@ -258,7 +266,7 @@ fn explore_and_search(
             for _ in 0..manifest.pulse_frames {
                 sc.step(act.mask)?;
                 if let Ok(fr) = sc.frame()
-                    && check_goal(&fr, manifest.goal)
+                    && check_goal(&fr, manifest.goal.as_ref())
                 {
                     hit_goal = true;
                     break;
@@ -268,7 +276,7 @@ fn explore_and_search(
                 for _ in 0..manifest.settle_frames {
                     sc.step(0)?;
                     if let Ok(fr) = sc.frame()
-                        && check_goal(&fr, manifest.goal)
+                        && check_goal(&fr, manifest.goal.as_ref())
                     {
                         hit_goal = true;
                         break;
@@ -296,7 +304,7 @@ fn explore_and_search(
             });
             let mut next_path = path.clone();
             next_path.push(act);
-            if hit_goal || check_goal(&fr, manifest.goal) {
+            if hit_goal || check_goal(&fr, manifest.goal.as_ref()) {
                 let mut movie = vec![0u16; boot_frames as usize];
                 for step_act in &next_path {
                     movie.extend(std::iter::repeat_n(
@@ -346,7 +354,7 @@ fn eval_movie_from_reset(
     sc: &mut SearchCore,
     reset_state: &[u8],
     movie: &[u16],
-    goal: fn(&RgbImage) -> bool,
+    goal: &dyn Fn(&RgbImage) -> bool,
 ) -> Result<Option<u32>, String> {
     sc.load_state(reset_state)?;
     for (idx, &mask) in movie.iter().enumerate() {
@@ -385,8 +393,14 @@ fn optimize_movie(
     }
 
     let raw_movie = pulses_to_movie(&pulses, manifest.settle_frames as usize);
-    let raw_frames = eval_movie_from_reset(&mut sc, &reset_state, &raw_movie, manifest.goal)?
-        .ok_or_else(|| format!("{}: discovered raw movie failed replay check", manifest.name))?;
+    let raw_frames =
+        eval_movie_from_reset(&mut sc, &reset_state, &raw_movie, manifest.goal.as_ref())?
+            .ok_or_else(|| {
+                format!(
+                    "{}: discovered raw movie failed replay check",
+                    manifest.name
+                )
+            })?;
 
     // Pass 1: binary-search each pulse's idle gap earlier (shifting suffix together).
     let tail = manifest.settle_frames as usize;
@@ -412,7 +426,9 @@ fn optimize_movie(
                 p.start -= mid;
             }
             let cand = pulses_to_movie(&trial, tail);
-            if eval_movie_from_reset(&mut sc, &reset_state, &cand, manifest.goal)?.is_some() {
+            if eval_movie_from_reset(&mut sc, &reset_state, &cand, manifest.goal.as_ref())?
+                .is_some()
+            {
                 best_shift = mid;
                 lo = mid + 1;
             } else if mid == 0 {
@@ -442,7 +458,9 @@ fn optimize_movie(
                 p.start -= saved;
             }
             let cand = pulses_to_movie(&trial, tail);
-            if eval_movie_from_reset(&mut sc, &reset_state, &cand, manifest.goal)?.is_some() {
+            if eval_movie_from_reset(&mut sc, &reset_state, &cand, manifest.goal.as_ref())?
+                .is_some()
+            {
                 pulses = trial;
                 break;
             }
@@ -451,7 +469,7 @@ fn optimize_movie(
 
     // Pass 3: truncate trailing frames right at the exact goal frame.
     let cand = pulses_to_movie(&pulses, tail);
-    let tas_frames = eval_movie_from_reset(&mut sc, &reset_state, &cand, manifest.goal)?
+    let tas_frames = eval_movie_from_reset(&mut sc, &reset_state, &cand, manifest.goal.as_ref())?
         .ok_or_else(|| format!("{}: optimized movie lost goal", manifest.name))?;
     let final_movie = cand[..tas_frames as usize].to_vec();
     Ok((final_movie, pulses, raw_frames, tas_frames))
@@ -537,6 +555,7 @@ pub(crate) fn run_manifest(
         cold_verified: true,
         goal_label,
         timeline,
+        movie: tas_movie,
     })
 }
 
@@ -565,14 +584,14 @@ fn notice_manifest(name: &'static str) -> ProgressManifest {
         settle_frames: 8,
         max_depth: 7,
         max_nodes: 256,
-        goal: |img| scene_tiles::verify_caption(img, 23, "THE KETTLE IS HOME").is_ok(),
-        describe: |img| {
+        goal: Box::new(|img| scene_tiles::verify_caption(img, 23, "THE KETTLE IS HOME").is_ok()),
+        describe: Box::new(|img| {
             if scene_tiles::verify_caption(img, 23, "THE KETTLE IS HOME").is_ok() {
                 "THE KETTLE IS HOME".to_owned()
             } else {
                 "OPEN".to_owned()
             }
-        },
+        }),
     }
 }
 
@@ -581,17 +600,28 @@ fn ferry_manifest() -> ProgressManifest {
         name: "morning-ferry-east-pier",
         state_rows: (11, 21),
         actions: vec![
-            PadAction { name: "Down", mask: BTN_DOWN },
-            PadAction { name: "Right", mask: BTN_RIGHT },
-            PadAction { name: "A", mask: BTN_A },
+            PadAction {
+                name: "Down",
+                mask: BTN_DOWN,
+            },
+            PadAction {
+                name: "Right",
+                mask: BTN_RIGHT,
+            },
+            PadAction {
+                name: "A",
+                mask: BTN_A,
+            },
         ],
         boot_settle: 8,
         pulse_frames: 3,
         settle_frames: 5,
         max_depth: 5,
         max_nodes: 80,
-        goal: |img| crate::morning_ferry::check_ink(img, 16, "BETWEEN TWO OLD PLANKS").is_ok(),
-        describe: |img| {
+        goal: Box::new(|img| {
+            crate::morning_ferry::check_ink(img, 16, "BETWEEN TWO OLD PLANKS").is_ok()
+        }),
+        describe: Box::new(|img| {
             if crate::morning_ferry::check_ink(img, 16, "BETWEEN TWO OLD PLANKS").is_ok() {
                 "BOTANIST PIER LETTER".to_owned()
             } else if crate::morning_ferry::check_ink(img, 13, "CAN WE USE THE EAST PIER").is_ok() {
@@ -599,7 +629,7 @@ fn ferry_manifest() -> ProgressManifest {
             } else {
                 "MAIL".to_owned()
             }
-        },
+        }),
     }
 }
 
@@ -628,14 +658,14 @@ fn midnight_manifest() -> ProgressManifest {
         settle_frames: 12,
         max_depth: 6,
         max_nodes: 48,
-        goal: |img| scene_tiles::verify_caption(img, 17, "CORRECTION FILED").is_ok(),
-        describe: |img| {
+        goal: Box::new(|img| scene_tiles::verify_caption(img, 17, "CORRECTION FILED").is_ok()),
+        describe: Box::new(|img| {
             if scene_tiles::verify_caption(img, 17, "CORRECTION FILED").is_ok() {
                 "CORRECTION FILED".to_owned()
             } else {
                 "IN-PROGRESS".to_owned()
             }
-        },
+        }),
     }
 }
 
@@ -657,8 +687,7 @@ fn build_relocated_notice(repo: &Path) -> Result<Vec<u8>, String> {
         "test/notice/rumor-context.txt",
         "test/notice/captions.txt",
     ] {
-        fs::copy(repo.join(rel), proj.join(rel))
-            .map_err(|e| format!("copy {rel}: {e}"))?;
+        fs::copy(repo.join(rel), proj.join(rel)).map_err(|e| format!("copy {rel}: {e}"))?;
     }
     let orig = fs::read_to_string(repo.join("examples/notice_board/notice.s"))
         .map_err(|e| e.to_string())?;
@@ -668,7 +697,11 @@ fn build_relocated_notice(repo: &Path) -> Result<Vec<u8>, String> {
     if edited == orig {
         return Err("could not construct held-out relocated Notice Board edit".into());
     }
-    rombuild::publish_file(&proj.join("examples/notice_board/notice.s"), edited.as_bytes(), true)?;
+    rombuild::publish_file(
+        &proj.join("examples/notice_board/notice.s"),
+        edited.as_bytes(),
+        true,
+    )?;
     notice::image(&proj, false)
 }
 
@@ -680,25 +713,42 @@ pub(crate) fn run(args: &[String]) -> Result<String, String> {
         let _cfg = LocalPlannerConfig::parse_local(&url)?;
     }
     let target = crate::flag_value(args, "--target").unwrap_or_else(|| "notice".to_owned());
-    let (rom, manifest) = match target.as_str() {
-        "notice" => (notice::image(&repo, false)?, notice_manifest("notice-board")),
-        "morning-ferry" => (crate::morning_ferry::build_rom(&repo, false)?, ferry_manifest()),
-        "notice-edited" => (
-            build_relocated_notice(&repo)?,
-            notice_manifest("notice-board-heldout"),
-        ),
-        "midnight" => (
-            midnight::scene_image(&repo, None, midnight::Language::English, &[])?,
-            midnight_manifest(),
-        ),
-        other => {
-            return Err(format!(
-                "unknown --target {other:?}, expected notice, notice-edited, midnight or morning-ferry"
-            ));
+    let (rom, manifest) = if let Some(external) = spec::load(args)? {
+        external
+    } else {
+        match target.as_str() {
+            "notice" => (
+                notice::image(&repo, false)?,
+                notice_manifest("notice-board"),
+            ),
+            "morning-ferry" => (
+                crate::morning_ferry::build_rom(&repo, false)?,
+                ferry_manifest(),
+            ),
+            "notice-edited" => (
+                build_relocated_notice(&repo)?,
+                notice_manifest("notice-board-heldout"),
+            ),
+            "midnight" => (
+                midnight::scene_image(&repo, None, midnight::Language::English, &[])?,
+                midnight_manifest(),
+            ),
+            other => {
+                return Err(format!(
+                    "unknown --target {other:?}, expected notice, notice-edited, midnight or morning-ferry"
+                ));
+            }
         }
     };
     let snap = emu::CoreSnapshot::new(&core)?;
+    if let Some(file) = flag_path(args, "--replay") {
+        let data = sfc::read_capped(&file, 128 * 1024)?;
+        return spec::replay(&snap.path, &rom, &manifest, &data);
+    }
     let res = run_manifest(&snap.path, &rom, &manifest)?;
+    if let Some(file) = flag_path(args, "--movie-out") {
+        crate::rombuild::publish_file(&file, spec::encode(&rom, &res.movie).as_bytes(), false)?;
+    }
     Ok(format!(
         "route-finder [TOOL-ASSISTED] {} ({}) goal={} nodes={} edges={} actions={} raw={}f -> tas={}f cold={}\n{}",
         res.name,
@@ -731,7 +781,9 @@ pub(crate) fn check(repo: &Path, core: &Path) -> Result<String, String> {
     let rom_notice = notice::image(repo, false)?;
     let r_base = run_manifest(&snap.path, &rom_notice, &notice_manifest("notice-board"))?;
     if r_base.actions.len() < 4 || r_base.nodes_explored < 5 {
-        return Err(format!("baseline Notice Board route too trivial: {r_base:?}"));
+        return Err(format!(
+            "baseline Notice Board route too trivial: {r_base:?}"
+        ));
     }
 
     // 2. Held-out edited Notice Board (opening moved to Mira = posting 2)
@@ -743,7 +795,8 @@ pub(crate) fn check(repo: &Path, core: &Path) -> Result<String, String> {
     )?;
     if r_held.actions == r_base.actions {
         return Err(
-            "held-out relocated Notice Board reused baseline action path instead of adapting".into(),
+            "held-out relocated Notice Board reused baseline action path instead of adapting"
+                .into(),
         );
     }
 
@@ -758,9 +811,17 @@ pub(crate) fn check(repo: &Path, core: &Path) -> Result<String, String> {
     if mail.actions.len() != 4 || !mail.cold_verified {
         return Err(format!("unexpected Morning Ferry search result: {mail:?}"));
     }
+    let village = crate::low_water::image(repo, false)?;
+    let target = spec::parse(spec::VILLAGE, &village)?;
+    let year = run_manifest(&snap.path, &village, &target)?;
+    let movie = spec::encode(&village, &year.movie);
+    spec::replay(&snap.path, &village, &target, movie.as_bytes())?;
+    if year.actions.iter().map(|a| a.mask).collect::<Vec<_>>() != [BTN_B, 512, BTN_A, 512] {
+        return Err(format!("unexpected village ledger route: {year:?}"));
+    }
 
     Ok(format!(
-        "route-finder-check [TOOL-ASSISTED] OK (screen-only RGB555, zero WRAM oracle: notice {} {}->{}f [{} acts, {} nodes], heldout-edit {} {}->{}f [{} acts, distinct path], midnight-en {} {}->{}f [{} acts, {} nodes], morning-ferry {} {}->{}f [4 acts, {} nodes])",
+        "route-finder-check [TOOL-ASSISTED] OK (screen-only RGB555, zero WRAM oracle: notice {} {}->{}f [{} acts, {} nodes], heldout-edit {} {}->{}f [{} acts, distinct path], midnight-en {} {}->{}f [{} acts, {} nodes], morning-ferry {} {}->{}f [4 acts, {} nodes], low-water {} {}->{}f [4 acts, {} nodes])",
         r_base.rom_hash,
         r_base.raw_frames,
         r_base.tas_frames,
@@ -779,6 +840,10 @@ pub(crate) fn check(repo: &Path, core: &Path) -> Result<String, String> {
         mail.raw_frames,
         mail.tas_frames,
         mail.nodes_explored,
+        year.rom_hash,
+        year.raw_frames,
+        year.tas_frames,
+        year.nodes_explored,
     ))
 }
 

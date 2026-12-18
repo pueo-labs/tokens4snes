@@ -1,0 +1,7 @@
+route-v1
+rom f608bca2e009b38a8e3227d9f701135934c561e5a410d3d0e0a359065eb71061
+observe 1 26
+goal 3 4 97327cbe2c3d03d587bce2858ace047d14fdd4b5b1c7c2f80978fe76e9ea3a53
+buttons A B X Y
+timing 8 3 5
+limits 5 120

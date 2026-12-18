@@ -7,10 +7,12 @@ cargo build --release --manifest-path tools/tokens4snes-cli/Cargo.toml
 cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
 ```
 
-The flagship game has its own guide for [Super Midnight Signal](midnight-signal.md). `"$cli" playtest-kit` builds the 42-cartridge plain LoROM [hardware playtest lineup](playtest.md) (add `--extended` for all 61 cartridges including Waves 14-19 LoROM and 4 MiB HiROM builds). Chat builds separately.
+The flagship game has its own guide for [Super Midnight Signal](midnight-signal.md). `"$cli" playtest-kit` builds the 42-cartridge plain LoROM [hardware playtest lineup](playtest.md) (add `--extended` for all 62 cartridges including Low Water and 4 MiB HiROM builds). Chat builds separately.
 
 | Build command after setting `cli` above | What to try |
 | --- | --- |
+| `"$cli" build --target low-water` | [Choose the fate of the ferry](playtest.md#low-water), then walk the waterfront and hear two accounts of the same decision. |
+| `"$cli" build --target morning-ferry` | [Read six letters](playtest.md#morning-ferry) and test the separate checkpoint relay. |
 | `"$cli" build --target chat` | With a [local T4S Chat v1 checkpoint](models/chat-v1.md), press Y and Start for a greeting or type a question with the controller. B interrupts generation and restores the draft. Add `--cast` for the Rune and Mara contact desk. |
 | `"$cli" build --target chat --quick` | [Quick mode](models/chat-v1.md#quick-mode) adds a calculator and a reference deck. Try L, Y, X for MARS. Hold both shoulders to clear the draft. Start still runs the neural model. |
 | `"$cli" build --target picture --prompt "a little sailboat"` | Print a postcard, edit its caption with Start and save it with X. Add `--turntable` to rotate your print on its mount. To train from your own captioned drawings, add `--prints <training.txt>`. [Picture maker and example](model-lab.md#train-a-picture-cartridge-from-your-own-prints) |

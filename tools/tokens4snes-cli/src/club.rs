@@ -452,7 +452,7 @@ fn check_audio(av: &emu::AudioTrace, hit: bool) -> Result<(), String> {
     }
     Ok(())
 }
-fn battery(repo: &Path, core: &Path, rom: &[u8]) -> Result<(), String> {
+pub(crate) fn battery(repo: &Path, core: &Path, rom: &[u8]) -> Result<(), String> {
     let trace = image(repo, Some("TRACE_STORES=1"))?;
     let mut saved = vec![255; 2048];
     let mut history = [[0u8; 3]; 2];

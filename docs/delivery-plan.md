@@ -2,7 +2,7 @@
 
 The 2026-12-17 review found 94 open issues through #258. The release completes #258 and adds a dependency follow-up, #259. That leaves **94 open issues**. The dashboard counts closures in this plan. Earlier closures are outside its totals.
 
-Start with the [next evidence by wave](#next-evidence-by-wave). For the original requirements follow each issue link in the delivery history. See the [roadmap](../ROADMAP.md#waves) and the [two board profiles](models/model-program.md).
+Start with the [94 issue work plan](issue-plan.md) for individual experiments and tests. See the [next evidence by wave](#next-evidence-by-wave). For the original requirements follow each issue link in the delivery history. See the [roadmap](../ROADMAP.md#waves) and the [two board profiles](models/model-program.md).
 
 ## Wave dashboard
 
@@ -55,6 +55,8 @@ Each issue has one primary row in this queue. The numbers in the first column ar
 Wave 24 exercises the [assistant fixture](verification.md#turn-machine-wire-format-v2-tool-kernels-and-agent-studio-139-140-141-138-144-27-14). The template split, protected data check, subtraction order and transactional rollback are now tested. Wave 25 covers [benchmark and curve input validation](models/training-playbook.md#before-comparing-trainer-runs). Wave 26 adds [JP, US and EU emulator probes](verification.md#cape-orion-regional-replay). The original issues stay open for the larger comparisons listed above.
 
 Wave 27 replaces canned path results with a five-layer integer replay, a two-generation scene save and 60 window checks. The [verification notes](verification.md#context-policy-512-position-sram-lane-and-super-midnight-desk-18-24-25-26-1-6) separate these fixtures from the held-out model measurements.
+
+For Waves 27 through 31 see the [model measurements](context-study.md), [Ferry save trials](playtest.md#morning-ferry), [listening protocol](voice-and-portrait.md), [village replay](verification.md#low-water-village) and [movie format](route-finder.md). The [issue plan](issue-plan.md) separates these results from remaining decisions.
 
 ## Wave 22 closure notes
 
@@ -208,12 +210,12 @@ The [MDA framework](https://aaai.org/papers/ws04-04-001-mda-a-formal-approach-to
 | `18B` (`#240`) | [#6](https://github.com/pueo-labs/tokens4snes/issues/6) | Midnight Desk | **Landed (`midnight-desk-check`):** 256-pos original-character desk (`examples/midnight_desk/`) with contact isolation, explicit forgetting and SRAM cold reload; **remaining:** 4090 dialogue weights. |
 | `18C` (`#241`) | [#142](https://github.com/pueo-labs/tokens4snes/issues/142) | Assistant SFT | **Landed (`recipes-check` + trainer):** reply-only loss, format mix, known-fact filter, faithfulness data; **remaining:** local 4090 training runs. |
 | `18C` (`#241`) | [#143](https://github.com/pueo-labs/tokens4snes/issues/143) | Post-training | **Landed (`recipes-check`):** rejection sampling, KTO/ORPO, GRPO pipeline with grounding/calibration gates; **remaining:** local 4090 runs. |
-| `18C` (`#241`) | [#145](https://github.com/pueo-labs/tokens4snes/issues/145) | Recurrent runtime | **Landed (`morning-ferry-check`):** 65816 `T4SRST01` recurrent-state runtime with ROM anchors, 4-slot WRAM snapshot ring, two-copy SRAM journal and torn-Page-B recovery. |
+| `18C` (`#241`) | [#145](https://github.com/pueo-labs/tokens4snes/issues/145) | Recurrent runtime | The MF01 test recurrence has fixed anchors, four undo slots and two battery pages. Learned state, digest binding and measured recall remain open. |
 | `18C` (`#241`) | [#76](https://github.com/pueo-labs/tokens4snes/issues/76) | Harbor-2 chat | **Landed (`morning-ferry-check` + `recurrent-check`):** runtime and trainer plumbing verified; **remaining:** multi-100M local 4090 training run + sealed paired-fact eval. |
 | `18C` (`#241`) | [#149](https://github.com/pueo-labs/tokens4snes/issues/149) | Routed flagship | **Landed (`almanac-check` + `moe-bakeoff` + 4M/6M boards):** runtime and packing verified; **remaining:** 4090 X1/X2 + E5 + `#133`/`#171` shape freeze and training. |
 | `18C` (`#241`) | [#150](https://github.com/pueo-labs/tokens4snes/issues/150) | Dense writer | **Landed (`morning-ferry-check` 4M/6M):** deterministic resume runtime verified; **remaining:** local 4090 dense writer training + flagship comparison. |
 | `18C` (`#241`) | [#90](https://github.com/pueo-labs/tokens4snes/issues/90) | Elite comparator | **Landed (`recipes-check`):** comparator contract ready; **remaining:** local 4090 Elite vs flagship run. |
-| `18C` (`#241`, `#248`) | [#158](https://github.com/pueo-labs/tokens4snes/issues/158) | Morning Ferry | **Landed (`morning-ferry-check`):** 4M/6M 120-token pen-pal power-cut trial (8 cold reboots + torn Page B -> Page A exact, `L` undo, fact slips); **remaining:** 4090 weights + 7-night human/physical battery trial. |
+| `18C` (`#241`, `#248`) | [#158](https://github.com/pueo-labs/tokens4snes/issues/158) | Morning Ferry | [Six letters](playtest.md#morning-ferry), a separate 120-ID relay, eight boots and 334 simulated cut boundaries per mapping. Trained replies and the seven-night trial remain open. |
 | `18D` (`#242`) | [#163](https://github.com/pueo-labs/tokens4snes/issues/163) | Night School | **Landed (`school-check`):** 4M/6M 16-card Kana Leitner SRAM tutor with zero-leak hints and torn-Page-B recovery; **remaining:** human retention trial. |
 | `18D` (`#242`) | [#164](https://github.com/pueo-labs/tokens4snes/issues/164) | Fair Copy | **Landed (`faircopy-check`):** 4M/6M pad-only poetry desk with opt-in rhyme chips, `L` diff rewrite, SRAM export; **remaining:** human drafting trial. |
 | `18D` (`#242`, `#248`) | [#166](https://github.com/pueo-labs/tokens4snes/issues/166) | Night Line | **Landed (`nightline-check`):** 4M/6M telephone drama with `#77` lexicon (`87.1%`), Option A formant speech, `B` hang-up, `X` SRAM redial, `Select` mute; **remaining:** human audio trial. |
@@ -232,8 +234,8 @@ The [MDA framework](https://aaai.org/papers/ws04-04-001-mda-a-formal-approach-to
 | `19B` (`#244`) | [#2](https://github.com/pueo-labs/tokens4snes/issues/2) | Midnight Signal | **Landed (`catalog-wave19-check`):** bilingual EN/JA second-visit battery callbacks verified on both cores; **remaining:** longer live weights + human playtest. |
 | `19B` (`#244`) | [#4](https://github.com/pueo-labs/tokens4snes/issues/4) | Super Museum | **Landed (`catalog-wave19-check`):** Ferry Chest SRAM second-visit and turntable/live guard verified; **remaining:** additional cases + human playtest. |
 | `19B` (`#244`) | [#9](https://github.com/pueo-labs/tokens4snes/issues/9) | Intermission Club | **Landed (`catalog-wave19-check`):** two-room SRAM set-list second visit verified; **remaining:** blind club-tag listening study. |
-| `19B` (`#244`) | [#10](https://github.com/pueo-labs/tokens4snes/issues/10) | Super Low Water | **Landed (`catalog-wave19-check`):** seasonal pond SRAM second-visit continuity verified; **remaining:** expanded village + human playtest. |
-| `19B` (`#244`) | [#11](https://github.com/pueo-labs/tokens4snes/issues/11) | Super Nowhere AM | **Landed (`catalog-wave19-check` + `nightline-check`):** radio/audio bed second-visit check verified; **remaining:** full spoken radio weights + human listening. |
+| `19B` (`#244`) | [#10](https://github.com/pueo-labs/tokens4snes/issues/10) | Super Low Water | [Low Water](playtest.md#low-water) has a separate native village, 31 ledger states, 155 views and 310 simulated cut boundaries. Live rumors and human trials remain open. |
+| `19B` (`#244`) | [#11](https://github.com/pueo-labs/tokens4snes/issues/11) | Super Nowhere AM | Night Bus checks track controls and stop. Night Line covers phone calls. The spoken broadcast, reproducible counter, interrupted append and human radio trial remain open. |
 | `19B` (`#244`, `#248`, `#249`) | [#222](https://github.com/pueo-labs/tokens4snes/issues/222) | The Bell Below | **Landed (`bell-below-check`):** Mode 1 layered-town mystery (`examples/bell_below/`), screen-only agent, `bell-below-v1` (`8/8` vs `4/8`, T0 exact), cold-boot return skies + SPC700 bell motifs; **remaining:** human playtest. |
 | `19C` (`#245`, `#249`) | [#70](https://github.com/pueo-labs/tokens4snes/issues/70) | Route finder | **Landed (`route-finder-check`):** screen-only RGB555 save-state BFS + TAS optimizer + fresh cold-boot replay on baseline Notice Board, held-out edit, and Midnight Signal EN + SSRF-hardened local planner guard. |
 | `19C` (`#245`, `#249`) | [#69](https://github.com/pueo-labs/tokens4snes/issues/69) | Idea Machine | **Landed (`idea-machine-check`):** `ItemType::IdeaPitch` (`T4S Slot v1` type 4), `21x21` RGB `IP1` matrix == `.srm`, `game-maker new --from-idea` + `verify`; **remaining:** blind human pitch ranking. |

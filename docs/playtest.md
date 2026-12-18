@@ -407,11 +407,11 @@ Image 52 (32 KiB SlowROM LoROM + 8 KiB SRAM). Original-character 256-position co
 
 ## Morning Ferry
 
-Image 53 (4 MiB FastROM HiROM; `--exhirom` optional). Pen-pal letter writer demonstrating 120-token recurrent generation with a 16-token two-copy battery SRAM journal (`#145`, `#158`) built to survive mid-letter power cuts.
+Image 53. Choose one of three correspondents with Up and Down. Left and Right switch between Milo and the east pier. Press A to open one of six letters. Try asking two people about the pier. The botanist has noticed something between the planks.
 
-**Controls:** A steps or resumes the letter, L undoes via the 4-slot WRAM snapshot ring, Select toggles MODEL ON/OFF, Up/Down navigate fact slips, and Start begins a new crossing.
+Select enters the relay test. Start advances a checkpoint, A runs automatically, B pauses and L undoes up to four steps while the console stays on. The test writes 120 deterministic IDs in groups of 16 with a final group of eight. It does not compose the letters. Power off between groups and compare the resumed count.
 
-**Battery** 32 KiB two-copy SRAM. **Waits** none in deterministic replay.
+**Battery** 32 KiB two-copy SRAM. The kit includes the 4 MiB HiROM build. Build separately with `--exhirom` for 6 MiB.
 
 ## Night School
 
@@ -468,6 +468,15 @@ Image 60 (32 KiB SlowROM LoROM + 8 KiB `T4S Slot v1` SRAM). Generates, critiques
 **Controls:** A runs `PLAN -> CRITIQUE -> REVISE`, B cancels mid-round cleanly, Y browses pitches, and X saves/shows the hand-off matrix.
 
 **Battery** 8 KiB `T4S Slot v1` SRAM. **Waits** none.
+
+## Low Water
+
+Image 62. From the tide gate, use Left or Right to walk to the bakery, dock, seed beds and inn. Let the camera settle between steps. Hear both sides before deciding. At the gate A opens the lock for the ferry and B closes it for the garden. X confirms the proposal. Y cancels it without writing. After winter, Start proposes a new year. Confirm with X only if you want to replace the old log.
+
+Try saving the beds in spring and floating the ferry in summer. Reboot and walk east twice. The landlady remembers spring even though the ferryman is playing tonight. Look for the salt on the seed beds. The story and rumors are authored. The current build is silent.
+
+**Battery** 2 KiB. The current year is saved automatically after each confirmed choice. Use `build --target low-water` for a standalone 32 KiB LoROM.
+
 
 ## Bindery
 

@@ -86,6 +86,7 @@ mod context_policy;
 mod terminal512;
 mod midnight_desk;
 mod assistant_recipes;
+mod low_water;
 mod morning_ferry;
 mod night_school;
 mod fair_copy;
@@ -294,6 +295,7 @@ fn dispatch() -> Result<(), String> {
         "terminal512-check" => finish("terminal512-check", json, terminal512::check(&repo, &args)),
         "desk-check" => finish("desk-check", json, midnight_desk::check(&repo, &args)),
         "recipes-check" => finish("recipes-check", json, assistant_recipes::check()),
+        "low-water-check" => finish("low-water-check", json, low_water::check(&repo, &args)),
         "morning-ferry-check" => finish("morning-ferry-check", json, morning_ferry::check(&repo, &args)),
         "school-check" => finish("school-check", json, night_school::check(&repo, &args)),
         "faircopy-check" => finish("faircopy-check", json, fair_copy::check(&repo, &args)),
@@ -473,6 +475,9 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/midnight-desk.sfc"));
         return midnight_desk::build_target(repo, args, &out);
     }
+    if target == "low-water" {
+        return low_water::build(repo, args);
+    }
     if target == "morning-ferry" {
         let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/morning-ferry.sfc"));
         return morning_ferry::build_target(repo, args, &out);
@@ -528,7 +533,7 @@ pub(crate) fn build_target(repo: &Path, args: &[String]) -> Result<String, Strin
     if target == "chat" { return chat_v1::build(repo, args); }
     if target != "blank" {
         return Err(format!(
-            "unknown build target '{target}', expected blank, fragment-card, chat, terminal, midnight, action-desk, comet-dispatch, good-measure, intermission-club, afterimage-sessions, night-bus, pulse-deck, scene-composer, parlor-sketch, woodshed, singing-telegram, jackdaw, riposte, agent-studio, lantern-quiz, copy-desk, harbor-almanac, midnight-desk, morning-ferry, night-school, fair-copy, night-line, sealed-storybook, signal-watch, bell-below, idea-machine, bindery, museum, notice-board, turtle, picture, signal-voice, station-sound, voice-workshop or vanishing-act"
+            "unknown build target '{target}', expected blank, fragment-card, chat, terminal, midnight, action-desk, comet-dispatch, good-measure, intermission-club, afterimage-sessions, night-bus, pulse-deck, scene-composer, parlor-sketch, woodshed, singing-telegram, jackdaw, riposte, agent-studio, lantern-quiz, copy-desk, harbor-almanac, midnight-desk, low-water, morning-ferry, night-school, fair-copy, night-line, sealed-storybook, signal-watch, bell-below, idea-machine, bindery, museum, notice-board, turtle, picture, signal-voice, station-sound, voice-workshop or vanishing-act"
         ));
     }
     let out = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/blank.sfc"));
@@ -560,13 +565,14 @@ fn cmd_rom_check(args: &[String], json: bool) -> Result<(), String> {
                     return Err("choose one canonical table directory".into());
                 }
             }
-            "--midnight-live" | "--midnight-tape" | "--midnight-fast" | "--hirom-4m" | "--exhirom-6m" | "--picture-letters" | "--postcard-harbor" | "--vanishing-act" | "--stage-trial" | "--museum" | "--museum-hdma" | "--turtle" | "--intermission" => {
+            "--midnight-live" | "--midnight-tape" | "--midnight-fast" | "--hirom-4m" | "--exhirom-6m" | "--picture-letters" | "--postcard-harbor" | "--vanishing-act" | "--stage-trial" | "--museum" | "--museum-hdma" | "--turtle" | "--low-water" | "--intermission" => {
                 museum_hdma = arg == "--museum-hdma";
                 let profile = match arg.as_str() {
                     "--hirom-4m" => sfc::BoardProfile::HiRom4M,
                     "--exhirom-6m" => sfc::BoardProfile::ExHiRom6M,
                     "--museum" | "--museum-hdma" => sfc::BoardProfile::Museum,
                     "--intermission" => sfc::BoardProfile::Intermission,
+                    "--low-water" => sfc::BoardProfile::LowWater,
                     "--turtle" => sfc::BoardProfile::Turtle,
                     "--picture-letters" => sfc::BoardProfile::PictureLetters,
                     "--postcard-harbor" => sfc::BoardProfile::PostcardHarbor,
@@ -972,7 +978,7 @@ VERBS:
   build     --target blank [--out <file.sfc>] [--force] [--dry-run] [--json]
             Assemble the blank SlowROM LoROM and patch its checksum.
   build     --target turtle [--model-on | --fixture-model] [--out <file.sfc>]
-  rom-check <file.sfc> [--packed-tables <dir>] [--hirom-4m | --exhirom-6m | --midnight-live | --midnight-fast | --midnight-tape | --postcard-harbor | --picture-letters | --vanishing-act | --stage-trial | --museum | --museum-hdma | --turtle | --intermission] [--json]
+  rom-check <file.sfc> [--packed-tables <dir>] [--hirom-4m | --exhirom-6m | --midnight-live | --midnight-fast | --midnight-tape | --postcard-harbor | --picture-letters | --vanishing-act | --stage-trial | --museum | --museum-hdma | --turtle | --low-water | --intermission] [--json]
             Check LoROM, HiROM (up to 4 MiB), or ExHiROM (up to 6 MiB, D24) geometry, header, checksum, and the SEI/CLC/XCE reset.
             The fourth byte must be CLD.
             The stock map byte is $20 or $30. A low nibble of 0 is not enough.
@@ -1082,12 +1088,15 @@ VERBS:
   save-slots-check --core <libretro.so>
   song-listen-pack --out <new-dir> [--seed 0xace1]
   boards-check | paired-kv-check | recurrent-check | planner-cart-check | shape-dsl-check | composer-critic-check | speech-fe-check | parlor-check | woodshed-check | song-writer-check | telegram-check | jackdaw-check | riposte-check | studio-check | lantern-quiz-check | copy-desk-check | harbor-almanac-check | midnight-desk-check | morning-ferry-check | night-school-check | fair-copy-check | night-line-check | sealed-storybook-check | wait-companion-check | signal-watch-check | bell-below-check | route-finder-check | idea-machine-check | bindery-check --core <libretro.so>
+  build --target low-water [--out <file.sfc>] [--force]
+  low-water-check --core <libretro.so> [--capture <new.png>]
   morning-ferry-check --core <libretro.so> [--capture <new.png>]
-  route-finder --core <libretro.so> [--target notice|notice-edited|midnight|morning-ferry]
+  route-finder --core <libretro.so> [--target notice|notice-edited|midnight|morning-ferry | --rom <game.sfc> --manifest <route.txt>]
+               [--movie-out <new.tas> | --replay <movie.tas>]
   playtest-check [--out-dir <dir>] [--authored-only] [--extended] [--core <libretro.so>]
   playtest-kit [--out-dir <dir>] [--authored-only] [--extended] [--force]
             Build and check playable cartridges for a hardware playtest (42 LoROM
-            editions by default; add --extended for all 61 cartridges including
+            editions by default; add --extended for all 62 cartridges including
             Waves 14-19 LoROM and 4 MiB HiROM builds).
   terminal-decode-check --core <libretro.so> [--fastrom] [--dry] [--capture <editor.png>]
   context-ring-check --core <libretro.so>

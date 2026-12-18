@@ -1,20 +1,8 @@
-//! Wave 19B Catalog Second-Visit & Consequence Audit (#2, #4, #9, #10, #11).
-//!
-//! Verifies that every flagship Wave 19B catalog cartridge builds cleanly and satisfies
-//! its board profile, SRAM persistence layout, and second-visit / consequence contract
-//! on both Snes9x 1.63 and Mesen-S:
-//! - #2  Super Midnight Signal (EN + JA bilingual endings, SRAM logbook & day-watch second visit)
-//! - #4  Super Museum / The Ferry Chest (Mode-7 turntable + SRAM case-file layout & cold boot)
-//! - #9  Super Intermission Club (2-stage sprite crowd + SRAM set-list layout & cold boot)
-//! - #10 Super Low Water / Super TURTLE (2-route tide/pond + 4-visit SRAM seasons & cold boot)
-//! - #11 Super Nowhere AM / Night Bus (SPC700 music bed + audio build).
-
-use crate::{club, emu, flag_path, midnight, museum, night_bus, sfc, turtle};
+//! Reuse the real cold-boot checks. TURTLE and Night Bus are independent
+//! controls, not evidence for a live village model or a spoken radio show.
+use crate::{club, emu, flag_path, low_water, midnight, museum, night_bus, sfc, turtle};
 use std::path::Path;
 
-/// Dual-core check `catalog-wave19-check --core <libretro.so>`: cross-checks all five
-/// Wave 19B catalog titles (#2, #4, #9, #10, #11) across both cores without duplicating
-/// `midnight-check`'s 96-store power-cut sweep.
 pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let core =
         flag_path(args, "--core").ok_or("catalog-wave19-check requires --core <libretro.so>")?;
@@ -30,35 +18,31 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     sfc::BoardProfile::Midnight(sfc::MidnightBoard::Tape).verify(&ja_rom)?;
     midnight::verify_battery(&core, &ja_rom, midnight::Language::Japanese, None)?;
 
-    // #4 Super Museum (The Ferry Chest): Mode-7 turntable + SRAM case-file board + cold boot!
     let mus_rom = museum::image(repo, &[])?;
-    let mus_prof = sfc::BoardProfile::Museum.verify(&mus_rom)?;
-    let _ = emu::drive_pad(&core, &mus_rom, None, 20, |_| 0)?;
-
-    // #9 Super Intermission Club: 2-stage sprite crowd + SRAM set-list board + cold boot!
+    sfc::BoardProfile::Museum.verify(&mus_rom)?;
     let club_rom = club::image(repo, None)?;
-    let club_prof = sfc::BoardProfile::Intermission.verify(&club_rom)?;
-    let _ = emu::drive_pad(&core, &club_rom, None, 20, |_| 0)?;
-
-    // #10 Super Low Water / Super TURTLE: pond routes + 4-visit SRAM board + cold boot!
+    sfc::BoardProfile::Intermission.verify(&club_rom)?;
     let turt_rom = turtle::image(repo, &[])?;
-    let turt_prof = sfc::BoardProfile::Turtle.verify(&turt_rom)?;
-    let _ = emu::drive_pad(&core, &turt_rom, None, 20, |_| 0)?;
-
-    // #11 Super Nowhere AM / Night Bus: SPC700 music-bed audio build!
-    let bus_rep = night_bus::run(repo, &["--dry-run".into()], false)?;
+    sfc::BoardProfile::Turtle.verify(&turt_rom)?;
+    for rom in [&mus_rom, &club_rom, &turt_rom] {
+        emu::drive_pad(&core, rom, None, 20, |_| 0)?;
+    }
+    museum::check_battery(repo, &core, &mus_rom)?;
+    club::battery(repo, &core, &club_rom)?;
+    turtle::battery(&core, &turt_rom, &turtle::image(repo, &["TRACE_STORES=1"])?)?;
+    let village = low_water::check(repo, args)?;
+    let bus = night_bus::image(repo)?;
+    night_bus::check_controls(&core, &bus)?;
 
     Ok(format!(
-        "catalog-wave19-check OK | #2 Midnight EN:{} JA:{} (bilingual SRAM+2nd-visit) | #4 {} ({}) | #9 {} ({}) | #10 {} ({}) | #11 {}",
+        "catalog-wave19-check OK | Midnight EN {} JA {} | case file {} | set list {} | pond journal {} | {} | Night Bus controls and stop {}",
         &sfc::sha256_hex(&en_rom)[..12],
         &sfc::sha256_hex(&ja_rom)[..12],
         &sfc::sha256_hex(&mus_rom)[..12],
-        mus_prof.split(';').next().unwrap_or("Museum"),
         &sfc::sha256_hex(&club_rom)[..12],
-        club_prof.split(';').next().unwrap_or("Club"),
         &sfc::sha256_hex(&turt_rom)[..12],
-        turt_prof.split(';').next().unwrap_or("Turtle"),
-        bus_rep
+        village,
+        &sfc::sha256_hex(&bus)[..12],
     ))
 }
 

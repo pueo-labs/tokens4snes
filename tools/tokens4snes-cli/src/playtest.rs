@@ -126,6 +126,7 @@ const EXTENDED_CARTS: &[Cart] = &[
     build("59-bell-below.sfc", "The Bell Below", "32 KiB LoROM", &["bell-below"], false, None, "the-bell-below"),
     build("60-idea-machine.sfc", "Idea Machine", "32 KiB LoROM", &["idea-machine"], false, None, "idea-machine"),
     build("61-bindery.sfc", "Bindery", "4 MiB HiROM sound-novel maker", &["bindery"], false, HIROM4M, "bindery"),
+    build("62-low-water.sfc", "Low Water", "32 KiB LoROM with 2 KiB battery", &["low-water"], false, Some(BoardProfile::LowWater), "low-water"),
 ];
 
 fn selected_carts(extended: bool) -> Vec<Cart> {
@@ -370,10 +371,13 @@ mod tests {
             cart, sha256: "b".repeat(64), bytes: 32768, fastrom: true,
             sram: 0, title: "EXT".into(), board: None,
         }).collect();
-        assert_eq!(ext_built.len(), 44);
+        assert_eq!(ext_built.len(), 45);
+        assert_eq!(selected_carts(true).len(), 62);
         let ext_doc = manifest(&ext_built, &[], true);
         assert!(ext_doc.contains("## The Bell Below\n"));
         assert!(ext_doc.contains("## Bindery\n"));
+        assert_eq!(ext_doc.matches("## Low Water\n").count(), 1);
+        assert!(ext_doc.contains("[Controls](#low-water)"));
     }
 
     #[test]

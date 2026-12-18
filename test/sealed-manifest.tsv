@@ -34,6 +34,7 @@ test/painter/unseen.txt	regression	pictures	exposed-eval	26	5f373b326e284156de3b
 test/painter/wharf-eval.txt	regression	pictures	exposed-eval	39	6f58403fd1afccd6beea31316f6009f9ec7b5f52b586e9de79216af848a233ea	Apache-2.0	Exposed Picture Letters wharf regression
 test/painter/wharf.txt	regression	pictures	exposed-train	26	7b5099885bf27f9dd343dee37ffb64b212d323d2185590df9e52ff3839dba238	Apache-2.0	Exposed Picture Letters wharf fixture
 test/qwen2/once-logits.tsv	regression	research	exposed-fixture	5	2e0a5b86df07179c8850da9086bc1fc3e4220a2ae3d3b945343997650c491a16	Apache-2.0	Host-only Qwen2 single-step reference logits
+test/routes/low-water.txt	regression	route-finder	fixed-contract	1	ccfdb6cb62375fa72d5f418835f59a39fb40706906be8319c19a621a418271fa	Apache-2.0	Low Water two-season screen and controller contract
 test/sealed/decisions-eval-v1.tsv	sealed	decisions	family-split	84	3d632effabe9120137fe2ceaa636ff2be663949af1f8125d76935acf15746456	Apache-2.0	Sealed family-split station requests and counterfactual state probes (#78, #88)
 test/sealed/domain-text-v1.txt	sealed	harbor-2	family-split	36	ebe9ede18a45a1fa489988532a1414e155f233f4f37f7da989a5e4d1dc90aa62	Apache-2.0	Sealed 25,995-byte project-authored domain text (#76, #88)
 test/sealed/harbor-fact-families-v1.tsv	sealed	harbor-2	family-split	120	06a05ffcdb9ccedac3ff764fcc47892851163d799da562444429161316aac53c	Apache-2.0	Sealed 60 paired-fact families (120 twins) (#76, #88)

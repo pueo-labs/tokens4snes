@@ -6,6 +6,7 @@ use std::path::Path;
 mod art;
 #[path = "museum_file.rs"]
 mod file;
+pub(crate) use file::check as check_battery;
 #[path = "museum_turn.rs"]
 mod turn;
 const MARKER: &[u8] = b"TOKENS4SNES-MUSEUM\0";

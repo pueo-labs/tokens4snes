@@ -2,6 +2,17 @@
 
 For music, see [Pulse Deck Jam](#pulse-deck-jam) or [Afterimage Sessions](#afterimage-sessions). For the newer unified 8 KiB / 32 KiB `T4S Slot v1` save journal (`saves` / `save-slots`, `#82`) used by Scene Composer recipes, Idea Machine pitches, and opt-in Good Measure favorites (`#198`), see [docs/save-slots.md](save-slots.md).
 
+## Low Water
+
+Keep the 2,048-byte battery with its own cartridge. Records start at file offsets 0x100 and 0x110, corresponding to $70:0100 and $70:0110 in [LoROM SRAM](https://snes.nesdev.org/wiki/Memory_map). The descriptor at $00:FF90 uses layout kind 10. Each record contains `LW`, version 1, an eight-bit serial, the [year path](math.md#low-water-village-10), CRC-16/CCITT over the first five bytes (initial $FFFF, polynomial $1021, low byte first) and an $A5 marker.
+
+An odd serial goes in the first slot, an even serial in the second. Clear the target marker, write seven bytes and commit the marker last. The other slot stays intact. A valid path is 1 through 31. Choose the newer serial by signed eight-bit difference, including 255 to 0. With no valid slot the village opens in spring. Browsing and cancelling leave the battery alone. Starting a new year requires explicit confirmation.
+
+## Morning Ferry
+
+Use a separate 32 KiB battery. The two MF01 pages at 0x0000 and 0x1000 hold a deterministic relay, the selected sender and topic. Only committed checkpoints survive power loss. Undo is volatile. See the [record bounds and CRC](math.md#assistant-recipes-recurrent-state-two-copy-sram-runtime-and-morning-ferry-142-143-145-76-149-150-90-158).
+
+
 ## Pair a save with its game
 
 TURTLE, Postcard Harbor, Pulse Deck Jam and Afterimage Sessions all use 2,048-byte batteries. The same file size does not make them interchangeable. Keep a copy of the original before importing or moving a save.

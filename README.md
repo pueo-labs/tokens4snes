@@ -51,12 +51,14 @@ Open `build/midnight.sfc` or `build/good-measure.sfc` in a SNES emulator. For th
 
 For [Quick mode](docs/models/chat-v1.md#quick-mode), add `--quick` and open `build/chat-quick.sfc`. Start reuses six fixed prompt positions. Press R, Y, then X to calculate SIX TIMES NINE directly on the SNES. X also searches 64 reference cards. Both paths fit beside the same model in 512 KiB.
 
-`"$cli" playtest-kit` builds the 42-cartridge plain LoROM [playtest lineup](docs/playtest.md) into `build/playtest/`. Use `"$cli" playtest-check` to verify the copied kit. Add `--authored-only` for a kit without external checkpoints, and add `--extended` to include all 19 Wave 14-19 cartridges (61 total, including 4 MiB HiROM builds).
+`"$cli" playtest-kit` builds the 42-cartridge plain LoROM [playtest lineup](docs/playtest.md) into `build/playtest/`. Use `"$cli" playtest-check` to verify the copied kit. Add `--authored-only` for a kit without external checkpoints, and add `--extended` for 62 editions including Low Water and the 4 MiB HiROM builds. The extended authored-only kit contains 45 editions.
 
 ## Games
 
 | Game | What you do | Model | Guide |
 | --- | --- | --- | --- |
+| Low Water Village | Decide whether to save the ferry or protect the seed beds. Walk back to the inn and hear what people remember from spring. | Authored, four-season battery ledger | [Controls](docs/playtest.md#low-water) |
+| Morning Ferry | Ask three correspondents about Milo or the east pier and read six letters. Try the separate 120-step save recovery test. | Authored letters, deterministic relay | [Controls](docs/playtest.md#morning-ferry) |
 | Super Midnight Signal | Keep the night watch, investigate a transmission and file the logbook while the console writes the radio reply. English and Japanese. | `stories260K`, optional | [Guide](docs/midnight-signal.md) |
 | A Good Measure | Watch Matt write a full song page by page and play it in the backyard. Hand him a word or hum a lick if you like. | Rule writer + opt-in `#83`/`#198`/`#200` | [Guide](docs/good-measure.md) |
 | Postcard Harbor, Scene Composer, Parlor Sketch | Type a caption for a four-ink print, watch Wren compose a scene, or buzz in on MOSAIC reveals and Fix It clues (4M/6M). | Learned print/planner/critic models | [Catalog](docs/games.md#scene-composer) |
@@ -67,7 +69,7 @@ For [Quick mode](docs/models/chat-v1.md#quick-mode), add `--quick` and open `bui
 | Pulse Deck, Afterimage Sessions | A six-voice call and response game, a blind listening quiz and [shareable mixes](docs/save-format.md#afterimage-sessions) of [Glass Ferry](docs/audio/glass-ferry.wav). | None | [Pulse Deck](docs/pulse-deck.md) · [Afterimage](docs/afterimage-sessions.md) |
 | Voice Workshop, Signal Voice, Night Line, Night School | Speak typed phrases, dial late-night callers with Option A speech, or study kana with Leitner SRAM boxes. | Duration/LTS front end, Option A voice | [Voice](docs/voice-and-portrait.md) · [Catalog](docs/games.md) |
 | Lantern Quiz, Copy Desk, Fair Copy, The Sealed Storybook | Zero-stall ROM fact-card quiz and wire fact-checker, pad-only poetry desk, and wax-sealed memoized tales. | Shared `#146` fact cards, live proof view | [Catalog](docs/games.md) |
-| Harbor Almanac, Morning Ferry, Super Midnight Desk, Super Agent Studio | Three-thread assistant desk with Quill chips and tools, 120-token power-cut-safe pen pal, 256-pos character desk, and tool studio. | Closed tools, `#145` recurrent SRAM runtime | [Catalog](docs/games.md) |
+| Harbor Almanac, Super Midnight Desk, Super Agent Studio | Three-thread assistant desk with Quill chips and tools, 256-pos character desk, and tool studio. | Closed tools and stored state | [Catalog](docs/games.md) |
 | Idea Machine, Bindery | Generate and revise buildable game pitches (`IP1` hand-off matrix) or author a 5-scene branching sound novel into Game Maker. | `idea-critic-v1`, `#73` planner | [Idea Machine](docs/idea-machine.md) · [Catalog](docs/games.md) |
 | Rune's Desk, Action Desk | The model as an instrument: decoding controls, a cache inspector and legal-action scoring. | `stories260K` | [Verification](docs/verification.md#playable-terminal-decoding-settings) |
 | T4S Chat v1 | Type up to 30 letters and spaces, interrupt a turn or inspect its cache. | Local chat checkpoint | [Build and replay](docs/models/chat-v1.md) |
@@ -92,7 +94,7 @@ Public CI builds pinned Snes9x and Mesen-S cores and replays controller input, k
 
 ## Roadmap
 
-The [delivery queue](docs/delivery-plan.md#next-evidence-by-wave) groups open work through Wave 31. Waves 23 to 26 add a [dependency audit](docs/verification.md#dependency-checks), correct the assistant and trainer checks, and run [Cape Orion in both languages across three region profiles](docs/verification.md#cape-orion-regional-replay). Both emulators agree on the saved log. Physical hardware, live regional audio, large training runs and human studies remain open. [Roadmap](ROADMAP.md) · [Open issues](https://github.com/pueo-labs/tokens4snes/issues)
+The [issue plan](docs/issue-plan.md) gives each of the 94 open issues a next step and a test in Waves 23 through 31. Recent work includes the [two-model context study](docs/context-study.md), interrupted-save trials in [Morning Ferry](docs/playtest.md#morning-ferry), [speech ballots](docs/voice-and-portrait.md) and [screen-only movie replay](docs/route-finder.md) in Low Water. The [delivery history](docs/delivery-plan.md) links to earlier work. [Roadmap](ROADMAP.md) · [Open issues](https://github.com/pueo-labs/tokens4snes/issues)
 
 Harbor Almanac is the planned flagship assistant, targeting 4 MiB HiROM and 6 MiB ExHiROM. The model shape depends on native kernel measurements and routing experiments. [Model program](docs/models/model-program.md) · [Decision D25](docs/decisions.md#d25-a-general-assistant-cartridge-is-the-flagship-text-product) · [Model work index](https://github.com/pueo-labs/tokens4snes/issues/86)
 

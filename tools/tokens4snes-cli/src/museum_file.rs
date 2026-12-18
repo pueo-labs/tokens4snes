@@ -57,7 +57,7 @@ fn archive(run: &emu::EmuRun, expected: Option<(u8, u8, u8)>) -> Result<(), Stri
     Ok(())
 }
 
-pub(super) fn check(repo: &Path, core: &Path, rom: &[u8]) -> Result<(), String> {
+pub(crate) fn check(repo: &Path, core: &Path, rom: &[u8]) -> Result<(), String> {
     let mut battery = vec![0xff; 2048];
     let authored = [A, B, LEFT, A, X, Y];
     let first = drive(core, rom, &[LEFT, A, Y, SELECT], &mut battery)?;

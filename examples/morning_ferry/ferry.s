@@ -180,17 +180,9 @@ marker_str:
 
 ; CRC-16/CCITT for one byte starting from zero, high bit first.
 crc_table:
-.repeat 256, i
-    residue .set i << 8
-    .repeat 8
-        .if residue & $8000
-            residue .set ((residue << 1) & $ffff) ^ $1021
-        .else
-            residue .set (residue << 1) & $ffff
-        .endif
-    .endrepeat
-    .word residue
-.endrepeat
+    ; Host fills this slot with 256 little-endian CRC-16 residues.
+    .byte "MFCCITT0"
+    .res 504
 
 .proc crc16_wram
     .a8
@@ -925,11 +917,11 @@ STEP_BIAS:
 
 ; Text lives in fixed-size rows. The route chooses one of six letters.
 .macro line text
-    .assert .strlen(text) <= 30, error, "letter outside safe area"
+    .local start
+start:
     .byte text
-    .repeat 32-.strlen(text)
-        .byte $20
-    .endrepeat
+    .assert *-start <= 30, error, "letter outside safe area"
+    .res 32-(*-start), $20
 .endmacro
 
 .macro show_row label, row

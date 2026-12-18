@@ -29,9 +29,37 @@ cargo run --release --manifest-path tools/tokens4snes-cli/Cargo.toml -- \
   route-finder --core /path/to/snes9x_libretro.so --target notice
 ```
 
-Supported built-in targets: `notice`, `notice-edited` (held-out relocated opening posting), and `midnight` (Super Midnight Signal English archive).
+Choose `notice`, `notice-edited` (the relocated posting), `midnight` or `morning-ferry`. Add `--movie-out <new.tas>` to record a successful route. Use `--replay <movie.tas>` with the same cartridge and goal to verify it on another core.
 
-Run the full dual-core CI verification gate across all three targets:
+## Define a screen goal
+
+The [Low Water manifest](../test/routes/low-water.txt) matches the ledger line after saving the beds in spring and the boat in summer. The search reads the screen. It never receives the sequence of decisions. Run from the repository root with the release CLI and local core paths.
+
+```sh
+"$cli" build --target low-water
+"$cli" route-finder --core "$snes9x" --rom build/low-water.sfc \
+  --manifest test/routes/low-water.txt --movie-out build/year.tas
+"$cli" route-finder --core "$mesen" --rom build/low-water.sfc \
+  --manifest test/routes/low-water.txt --replay build/year.tas
+```
+
+Write seven lines in the order shown in the example. Use a preflight-compatible local cartridge and a stable 256 by 224 picture.
+
+| Line | Meaning |
+|---|---|
+| `route-v1` | Format identifier |
+| `rom` | Full lowercase SHA-256 of the image |
+| `observe` | First and exclusive end tile rows for the state signature, between 0 and 28 |
+| `goal` | Tile-row interval inside the observed region and its lowercase SHA-256. For each pixel left to right, top to bottom, write three bytes R, G, B each shifted right three bits. Hash those bytes without a header. |
+| `buttons` | Distinct single-button actions in search order, drawn from B Y Select Start Up Down Left Right A X L R |
+| `timing` | Boot settle fields (0 to 180), press fields (1 to 30), release fields (1 to 120) |
+| `limits` | Maximum action depth (1 to 32) and node threshold for adding new states to the queue (2 to 512) |
+
+A movie starts with `TOOL-ASSISTED v1`, the ROM digest and frame count, followed by one four-digit hexadecimal pad mask per field. It carries no ROM, SRAM or emulator state. Review the printed input timeline. Replaying a changed cartridge, truncated file, undeclared input or missed goal fails. Keep recordings local.
+
+For this two-decision route, the Snes9x search explored 20 nodes and 43 edges. The B, X, A, X route shortened from 37 to 10 fields. Mesen-S replayed the exported movie cold to the same RGB555 goal. This is tool-assisted emulator evidence.
+
+Run the five-target CI gate on each core.
 
 ```sh
 cargo run --release --manifest-path tools/tokens4snes-cli/Cargo.toml -- \

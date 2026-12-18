@@ -1497,6 +1497,13 @@ Integer packing bounds enforced by `quantize_ternary_row`, `quantize_act_for_pac
 3. **MF01.** Two 164-byte records begin at `$B0:6000` and `$B0:7000`. Byte offsets 0, 4, 6, 7, 8, 24 and 40 hold the magic, little-endian epoch, sender (0 to 2), count (positive multiples of 16 through 112, or 120), state, fixed slips (topic 0 or 1 at offset 32) and ID array. CRC-16/CCITT over 160 bytes starts at $FFFF, with byte update `(crc << 8) XOR table[(crc >> 8) XOR byte]` masked to 16 bits, polynomial $1021. The 512-byte table is in ROM. Invalidate both marker bytes before writing the body, CRC and final $CAFE. A has odd epochs, B even. With adjacent writes, the newer page has a positive signed 16-bit difference, including $FFFF to 0. Parity rejects equal and half-range ties. This uses the wrap principle of [RFC 1982](https://www.rfc-editor.org/rfc/rfc1982.html).
 4. **Display and tracing.** The 50 glyphs and 192 harbor tiles consume 3,872 bytes of 2bpp patterns. The tilemap is 2,048 bytes. A diagnostic build adds a 16-bit count at $04B0 and 166 offset/readback pairs at $0500 through $064B. [Recovery trials](verification.md#assistant-recipes-recurrent-state-sram-and-morning-ferry-142-143-145-76-149-150-90-158) reboot the ordinary image.
 
+## Low Water Village (#10)
+
+The ledger path starts at 1. Append one bit with `2 * path + open` only when path is below 16. After n choices the high bit is at n, so the valid range is 1 through 31. Bit zero selects the latest landscape. For a nonempty year bit n minus one recalls spring. The 32-entry text table uses three 32-byte lines per entry, 3,072 bytes including the unused index zero. No model writes the path. The [eight-byte save layout](save-format.md#low-water) carries an independent wrapping serial number.
+
+BG1 in Mode 1 uses up to 512 shared 4bpp tiles (16 KiB), with blank tile zero. Each 512 by 80 pixel panorama occupies 64 by 10 tile pairs, 1,280 bytes across two screens. Three maps occupy VRAM word bases $4800, $5000 and $5800. BG3 uses a 1,792-byte visible map at $3800 and 1,536 bytes of 2bpp ASCII patterns at $4000. Five positions at intervals of 64 pixels give a 0 to 256 pixel pan, stepping by four pixels per field. The diagnostic readbacks occupy $0300 through $0311.
+
+
 ## Night School, Fair Copy, Night Line, and The Sealed Storybook (#163, #164, #166, #167)
 
 `examples/night_school/school.s`, `examples/fair_copy/faircopy.s`, `examples/night_line/nightline.s`, `examples/sealed_storybook/storybook.s`, and their Rust build/check harnesses implement the four Wave 18D 4 MiB FastROM HiROM (`$31`) and 6 MiB FastROM ExHiROM (`$35`, D24) cartridges (all Mode-7 safe, zero writes to `$211B-$2120` or `$4202/$4203`):

@@ -356,6 +356,14 @@ fn build_image(repo: &Path, exhirom: bool, trace: bool) -> Result<Vec<u8>, Strin
         return Err(format!("Morning Ferry ROM len {} != {expected}", rom.len()));
     }
 
+    let crc_base = rom
+        .windows(8)
+        .position(|w| w == b"MFCCITT0")
+        .ok_or("missing Ferry CRC table slot")?;
+    let table = rom.get_mut(crc_base..crc_base + 512).ok_or("short Ferry CRC slot")?;
+    for (i, word) in table.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+        *word = crc16_ccitt(&[i as u8], 0).to_le_bytes();
+    }
     rom[0x01_0000..0x01_0000 + font.len()].copy_from_slice(&font);
     for (pi, a) in anchors.iter().enumerate() {
         let off = 0x02_0000 + pi * 16;
