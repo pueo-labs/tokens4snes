@@ -10,6 +10,21 @@ permissions:
   contents: read
 
 jobs:
+  audit:
+    name: RustSec audit of both lockfiles
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the CLI and trainer against the same advisory database
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          cargo +stable install cargo-audit --locked
+          cargo +stable audit --file tools/tokens4snes-cli/Cargo.lock
+          cargo +stable audit --no-fetch --file tools/tokens4snes-train/Cargo.lock
+
   verify:
     name: Rust host and 65816 blank LoROM
     runs-on: ubuntu-latest

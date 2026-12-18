@@ -29,7 +29,7 @@ use crate::corpus_mmap::{CorpusData, MmapSplit, ReplyBitset, manifest_mask_sha25
 use crate::model::{self, Flat, IS_MATRIX, Params, Rope};
 use crate::tok::EXPECTED_SHA256;
 use crate::{batch, device, flag};
-use burn::tensor::{Tensor, TensorData};
+use burn_tensor::{Tensor, TensorData};
 use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
@@ -198,7 +198,7 @@ pub(crate) fn evaluate_data_pub(
     vocab: &[Vec<u8>],
     rows: usize,
     seq: usize,
-    device: &burn::tensor::Device,
+    device: &burn_tensor::Device,
 ) -> Result<(Scored, Option<Scored>), String> {
     let (all, replies) = evaluate_data(flat, shape, dev_split, wins, mask, vocab, rows, seq, device);
     all.validate("all-token")?;
@@ -599,7 +599,7 @@ fn load_state_with_digest(path: &Path, config: &str, shape: &Shape) -> Result<(S
     Ok((State { step, params, m, v }, actual))
 }
 
-fn upload(v: &[Vec<f32>], dev: &burn::tensor::Device) -> Vec<Tensor<1>> {
+fn upload(v: &[Vec<f32>], dev: &burn_tensor::Device) -> Vec<Tensor<1>> {
     v.iter().map(|f| Tensor::from_data(TensorData::new(f.clone(), [f.len()]), dev)).collect()
 }
 
@@ -716,7 +716,7 @@ fn evaluate_data(
     vocab: &[Vec<u8>],
     rows: usize,
     seq: usize,
-    device: &burn::tensor::Device,
+    device: &burn_tensor::Device,
 ) -> (Scored, Option<Scored>) {
     // Score without building a graph: plain tensors on the base device.
     let inner: Vec<Flat> = flat.iter().map(|t| t.clone().inner()).collect();
@@ -783,7 +783,7 @@ fn evaluate(
     vocab: &[Vec<u8>],
     rows: usize,
     seq: usize,
-    device: &burn::tensor::Device,
+    device: &burn_tensor::Device,
 ) -> (Scored, Option<Scored>) {
     let data = CorpusData::Memory(Split {
         tokens: dev_split.tokens.clone(),
@@ -906,7 +906,7 @@ struct HostBatch {
 }
 
 impl HostBatch {
-    fn into_device(self, dev: &burn::tensor::Device) -> (crate::Batch, usize, usize, Vec<(usize, usize, usize)>) {
+    fn into_device(self, dev: &burn_tensor::Device) -> (crate::Batch, usize, usize, Vec<(usize, usize, usize)>) {
         let n = self.rows * self.seq;
         let seq = self.seq;
         let b = crate::Batch {
@@ -1100,7 +1100,7 @@ fn compute_step_loss(
     kd: &KdMode,
     window_spans: &[(usize, usize, usize)],
     seq_t: usize,
-    dev: &burn::tensor::Device,
+    dev: &burn_tensor::Device,
 ) -> Tensor<1> {
     match kd {
         KdMode::None => model::loss(logits, b.targets.clone(), b.weights.clone()),
@@ -1169,8 +1169,8 @@ impl OptState {
         use_flat: bool,
         state: &State,
         shape: &Shape,
-        dev: &burn::tensor::Device,
-        inner_dev: &burn::tensor::Device,
+        dev: &burn_tensor::Device,
+        inner_dev: &burn_tensor::Device,
     ) -> Self {
         if use_flat {
             let total = shape.trainable();

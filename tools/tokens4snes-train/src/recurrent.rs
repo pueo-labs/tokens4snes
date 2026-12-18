@@ -13,8 +13,8 @@ use crate::model_pkg::{
     SealedBinding, TensorFormat, TensorSpec, scale_accum,
 };
 use crate::{default_backend, device, flag};
-use burn::tensor::activation::{log_softmax, sigmoid, silu};
-use burn::tensor::{Device, Int, Tensor, TensorData};
+use burn_tensor::activation::{log_softmax, sigmoid, silu};
+use burn_tensor::{Device, Int, Tensor, TensorData};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
@@ -644,7 +644,7 @@ pub fn forward_sequence(
                         let vs = Tensor::cat(win_v.clone(), 0); // [W, d]
                         let scale = 1.0 / (d as f32).sqrt();
                         let scores = q.matmul(ks.transpose()) * scale; // [1, W]
-                        let attn = burn::tensor::activation::softmax(scores, 1);
+                        let attn = burn_tensor::activation::softmax(scores, 1);
                         let y_a = attn.matmul(vs);
                         x = x + y_a.matmul(p.mat(&format!("l{li}_wa_o"), d, d).transpose());
                     }

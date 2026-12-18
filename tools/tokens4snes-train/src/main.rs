@@ -40,7 +40,7 @@ mod tok;
 mod tok_v2;
 mod train;
 
-use burn::tensor::{Device, Int, Tensor, TensorData};
+use burn_tensor::{Device, Int, Tensor, TensorData};
 use ckpt::{Checkpoint, Shape};
 use model::{Flat, Params, Rope};
 use std::path::PathBuf;
@@ -53,9 +53,9 @@ pub(crate) fn device(name: &str) -> Result<Device, String> {
         #[cfg(feature = "rocm")]
         "rocm" => Device::rocm(0),
         #[cfg(feature = "vulkan")]
-        "vulkan" => Device::vulkan(burn::tensor::DeviceKind::DefaultDevice),
+        "vulkan" => Device::vulkan(burn_tensor::DeviceKind::DefaultDevice),
         #[cfg(feature = "metal")]
-        "metal" => Device::metal(burn::tensor::DeviceKind::DefaultDevice),
+        "metal" => Device::metal(burn_tensor::DeviceKind::DefaultDevice),
         #[cfg(feature = "flex")]
         "cpu" => Device::flex(),
         _ => return Err(format!("backend {name} is not compiled in")),

@@ -5,6 +5,26 @@ project's ca65 and ld65. The executable is under the CLI crate's target
 directory. The [lineage verification guide](https://github.com/pueo-labs/Tokens4NES/blob/main/docs/verification.md)
 is the starting point for the parity tiers.
 
+### Dependency checks
+
+Dependabot checks GitHub Actions and both Cargo directories weekly. The
+[Cargo entries](../.github/dependabot.yml) group the trainer's Burn crates
+so the tensor API and compute engines can move together. The trainer uses
+`burn-tensor` directly and enables standard library support on autodiff,
+Flex and CubeCL. This removes the unused LibTorch chain that resolved
+[zip 0.6](https://rustsec.org/advisories/RUSTSEC-2026-0369.html) and
+[zstd-safe 5](https://rustsec.org/advisories/RUSTSEC-2026-0403.html) into
+the lockfile. The previous build did not select that backend.
+
+CI runs the following against one RustSec database snapshot. Maintenance
+warnings remain visible. A vulnerability fails the job.
+
+```sh
+cargo +stable install cargo-audit --locked
+cargo +stable audit --file tools/tokens4snes-cli/Cargo.lock
+cargo +stable audit --no-fetch --file tools/tokens4snes-train/Cargo.lock
+```
+
 **Attention revision.** [#194](https://github.com/pueo-labs/tokens4snes/pull/194)
 corrects rounding of wide right shifts in the 65816 attention kernel.
 Earlier hashes and frame counts for ROMs containing that kernel describe

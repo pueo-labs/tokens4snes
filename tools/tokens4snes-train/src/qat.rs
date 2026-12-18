@@ -14,7 +14,7 @@
 
 use crate::ckpt::{Shape, sha256_hex};
 use crate::model::{self, Flat, Params, Rope};
-use burn::tensor::{Device, Int, Tensor, TensorData};
+use burn_tensor::{Device, Int, Tensor, TensorData};
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 

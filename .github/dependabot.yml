@@ -8,3 +8,11 @@ updates:
     directory: /tools/tokens4snes-cli
     schedule:
       interval: weekly
+  - package-ecosystem: cargo
+    directory: /tools/tokens4snes-train
+    schedule:
+      interval: weekly
+    groups:
+      burn:
+        patterns:
+          - "burn-*"
