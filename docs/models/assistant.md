@@ -225,3 +225,26 @@ A 260K model learns the turn format on some prompts and almost never the content
 Both runs saw well under one pass of the mix (3.535B training tokens), and both are float scores on the host. The mix includes Wikipedia-derived text under CC BY-SA 4.0 and GFDL, so these checkpoints are host experiments until the share-alike decision in #171.
 
 A separate pilot uses three pretraining shards filtered to CC BY 4.0, with 257,769,591 training tokens. The 1.1M scratch run reached 1.09518 float BPB after 922,946,748 tokens on its own development distribution. The corpus manifest SHA-256 is `2bbbabbeb3c9d7d40ccbd0ac45520a73322038965b89305150f67fe303ce4f22` and the checkpoint SHA-256 is `b6a3e62006af58cd5dd5f40eadd0634245debb964d4a3badc15669d5190735ae`. Score the two pretraining recipes on common data before comparing them. The larger assistant plan is in [model-program.md](model-program.md) section 6 and the commands are in [training-playbook.md](training-playbook.md).
+
+### Schedule comparison on the pilot corpus (#128)
+
+A scaled form of experiment E1 in [pretraining-and-distillation.md](pretraining-and-distillation.md) ran on the same CC BY 4.0 pilot corpus with the 1.1M shape, seed 1, batch 256, sequence 256 and peak learning rate 0.002. The cosine arm decays to 10% of peak. The warmup-stable-decay arm is one trunk with a linear decay to zero over the last 20% and `--decay-beta2 0.99`; the 6,000 and 12,000 step rows are cooldown branches forked from the trunk's stable phase at steps 4,800 and 9,600 with `--decay-from`. Every row is a float development score on the host over 2,000 development documents. None has an integer score or native parity.
+
+| Updates | Tokens seen | Cosine dev bits per byte | WSD dev bits per byte | Difference |
+| ---: | ---: | ---: | ---: | ---: |
+| 6,000 | 369,177,823 | 1.14261 | 1.13124 | 0.01137 |
+| 12,000 | 738,298,233 | 1.10512 | 1.09062 | 0.01450 |
+| 15,000 | 922,946,748 | 1.09518 | 1.08041 | 0.01477 |
+
+The warmup-stable-decay arm is lower at all three budgets by more than the 0.01 threshold in E1. This is one seed per arm, and E1 asks for two, so the result is a direction and not a pass. The extrapolation half of E1 was not run: two branch points cannot test a three-parameter fit. Two cooldown branches cost 3,600 updates on top of the trunk, against 18,000 for the two separate cosine runs they replace. Checkpoint SHA-256 digests: cosine `4c1b00ba4a09271a7bc3c1a7aafd38378659ba40e01ab70dc928d1b55764d18a`, `441c31d67af71428c523bbbbbb99144126eb5c195b00a99e87d609829dfb357f` and `b6a3e62006af58cd5dd5f40eadd0634245debb964d4a3badc15669d5190735ae`; warmup-stable-decay `34834123466857fe5608de6e24421b2e7687eaf6741c1a334fbed00b79f1cb23`, `c1c6f241e0971921e5e2cdf557390f9a67b5c7175b7e8a5c0c032c9d0339a0cb` and `accc2c100b6f0298f8ecd1b395c5a8d6a6f558879e229a321b1af84348c82e3e`.
+
+### Stock-shape student on the pilot corpus (#39)
+
+A stock-shape student (the `stories260K` shape with `tok512`) trained from scratch on the same corpus for 6,000 updates with the cosine schedule and seed 1. Its checkpoint SHA-256 is `6a084d16f936c4c540d3a2fef9ddf69e147c8b460a1eab0208c739e1d0da6df9`. The trainer logged 1.46455 float development bits per byte over 2,000 documents. `eval-int` then scored the first 256 development documents (1,892,964 targets) through the host int8 reference, with `stories260K` on the same documents as the baseline. Intervals are a provisional paired 95% document bootstrap.
+
+| Checkpoint | Float bits per byte | Integer bits per byte | Integer minus float | Top-1 agreement |
+| --- | ---: | ---: | ---: | ---: |
+| Pilot student | 1.6765 [1.6300, 1.7207] | 1.6868 [1.6404, 1.7310] | 0.0103 [0.0099, 0.0107] | 0.9383 |
+| `stories260K` | 4.8818 [4.6831, 5.0823] | 4.9439 [4.7438, 5.1454] | 0.0621 [0.0604, 0.0639] | 0.8913 |
+
+The baseline was trained on children's stories, so its score on this corpus shows the domain gap and is not a quality comparison. No 24-bit row overflow was observed for either checkpoint. Parity tier T2, passed: `console-bench --suite inference --emu` converted the student, built SlowROM and FastROM, and matched the four generated IDs, all 1,360 cache bytes, the final 512 logits and the running CRC against the integer reference on Snes9x and Mesen-S. That replay covers one BOS prompt and four tokens. It is not a quality result, and the checkpoint is a host experiment that is not committed or released.
