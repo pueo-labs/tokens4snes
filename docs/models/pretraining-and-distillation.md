@@ -261,6 +261,7 @@ All experiments use the existing hash dev split, score in float dev bits per byt
 - Metric: final dev bits per byte, and prediction error of `L(2B)` from a fit on the three branch points.
 - Pass: B is at least 0.01 bpb better than A, and the extrapolation error is at most 0.01 bpb.
 - Falsified if B is worse than A by more than 0.005, or the extrapolation error exceeds 0.03.
+- Scaled local run: one seed, 0.92B tokens on the CC BY 4.0 pilot corpus. B was lower by 0.011 to 0.015 bits per byte at three budgets. The extrapolation half was not run. See [assistant.md](assistant.md#schedule-comparison-on-the-pilot-corpus-128). E1 stays open until a second seed and a third branch point exist.
 
 **E2. Repetition tolerance at tiny scale.**
 - Setup: 1.1M, 2B tokens seen in every arm. Unique pools of 2B (1 epoch), 0.5B (4 epochs) and 0.125B (16 epochs), drawn from the same mix.
