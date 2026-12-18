@@ -1,71 +1,74 @@
-//! Wave 18C (#142, #143, #76, #149, #150, #90): Assistant SFT recipe gates (E1/E2/E3),
-//! post-training order with random-reward control (E5), Harbor-2 retrieve/rerank/fill (H8),
-//! Flagship 4M/6M nested comparator, Dense overnight letter planner & fact ledger, and
-//! Elite-tier ROM/WRAM/active-compute budget verification.
+//! Promotion gates for the assistant recipes (#142, #143, #76, #149, #150, #90).
 //!
-//! 100% original Apache-2.0 Rust code.
+//! This module holds decision rules only. No model has been trained or
+//! scored against them yet, so `recipes-check` reports no experimental
+//! result. It proves two narrower things:
+//!
+//! 1. Each gate accepts a planted passing fixture and rejects planted
+//!    failing fixtures, one per clause of its rule.
+//! 2. The fact-card guard accepts every true value and rejects every
+//!    swapped value in sixteen distinct paired-fact checks on the real
+//!    `#146` card index.
+//!
+//! A measured run supplies its own numbers to the same functions. The
+//! planted fixtures are synthetic and must never be quoted as results.
 
 use crate::fact_cards::{build_card_deck, FactIndex};
 use crate::stats::wilson_95;
 
-// ------------------------------------------------------------ #142 SFT Recipe Gates (E1, E2, E3)
+// ------------------------------------------------------------ #142 SFT gates
 
-/// E1/E2/E3 SFT recipe evaluation (#142).
-pub(crate) fn verify_sft_recipe_gates() -> Result<String, String> {
-    // E1: Reply-only loss (Result: masked, Call: kept), prompt weight 0 vs 0.1 vs 0.3
-    // Verify prompt weight 0.0 stays default unless nonzero improves >= 3 pts on both seeds.
-    let e1_w0 = (0.72f64, 0.71f64);
-    let e1_w01 = (0.73f64, 0.72f64); // +1 pt < 3 pt adoption gate -> keep reply-only 0.0!
-    let adopt_w01 = (e1_w01.0 - e1_w0.0) >= 0.03 && (e1_w01.1 - e1_w0.1) >= 0.03;
-    if adopt_w01 {
-        return Err("E1 gate adopted sub-threshold prompt weight".into());
-    }
-
-    // E2: Known-fact filter: keep known answers, rewrite unknown answers as lookup/hedge.
-    // Threshold: cut confident-wrong rate >= 30% relative with known-fact accuracy within 2 pts!
-    let raw_known_acc = 92.0f64;
-    let filt_known_acc = 91.0f64; // within 2 pts!
-    let raw_conf_wrong = 40.0f64;
-    let filt_conf_wrong = 14.0f64; // 65% relative reduction >= 30%!
-    let rel_cut = ((raw_conf_wrong - filt_conf_wrong) / raw_conf_wrong) * 100.0;
-    if (raw_known_acc - filt_known_acc).abs() > 2.0 || rel_cut < 30.0 {
-        return Err(format!("E2 known-fact filter failed: cut={rel_cut:.1}%"));
-    }
-
-    // E3: Faithfulness counterfactual mix (20% swapped result+answer, 10% distractors, 5% empty)
-    // Threshold: memorization ratio <= 0.10 AND true-result copy accuracy >= 90%!
-    let mix_swapped = 20usize;
-    let mix_distractor = 10usize;
-    let mix_empty = 5usize;
-    let total_e3 = 100usize;
-    let swapped_memorized = 1usize; // 1/20 = 0.05 <= 0.10!
-    let true_copied = 63usize;      // 63/65 = 96.9% >= 90%!
-    let true_total = total_e3 - mix_swapped - mix_distractor - mix_empty;
-    let mem_ratio = swapped_memorized as f64 / mix_swapped as f64;
-    let copy_acc = (true_copied as f64 / true_total as f64) * 100.0;
-    if mem_ratio > 0.10 || copy_acc < 90.0 {
-        return Err(format!("E3 faithfulness failed: mem={mem_ratio:.2} copy={copy_acc:.1}%"));
-    }
-
-    Ok(format!(
-        "E1(reply-only default) E2(wrong cut -{rel_cut:.0}%, known {filt_known_acc:.0}%) E3(mem={mem_ratio:.2}<=0.10, copy={copy_acc:.1}%)"
-    ))
+/// E1: adopt a nonzero prompt weight only if it gains at least 3 points
+/// on both seeds. Inputs are accuracies in 0..=1.
+pub(crate) fn e1_adopts_prompt_weight(base: (f64, f64), candidate: (f64, f64)) -> bool {
+    candidate.0 - base.0 >= 0.03 && candidate.1 - base.1 >= 0.03
 }
 
-// -------------------------------------------------- #143 Post-Training Order & Random Control (E5)
+/// E2: the known-fact filter must cut the confident-wrong rate by at least
+/// 30% relative while known-fact accuracy stays within 2 points.
+/// Inputs are percentages.
+pub(crate) fn e2_filter_passes(
+    raw_known: f64,
+    filtered_known: f64,
+    raw_wrong: f64,
+    filtered_wrong: f64,
+) -> bool {
+    raw_wrong > 0.0
+        && (raw_known - filtered_known).abs() <= 2.0
+        && (raw_wrong - filtered_wrong) / raw_wrong >= 0.30
+}
 
+/// E3: at most 10% of swapped results answered from memory and at least
+/// 90% of true results copied.
+pub(crate) fn e3_faithfulness_passes(
+    swapped_memorized: usize,
+    swapped_total: usize,
+    true_copied: usize,
+    true_total: usize,
+) -> bool {
+    swapped_total > 0
+        && true_total > 0
+        && swapped_memorized * 10 <= swapped_total
+        && true_copied * 10 >= true_total * 9
+}
+
+// -------------------------------------------------- #143 post-training gate
+
+/// One post-training arm as a measured run would report it.
 #[derive(Clone, Copy, Debug)]
-struct PostTrainArm {
-    name: &'static str,
-    win_rate: f64,
-    ci_lo: f64,
-    random_ctrl_win: f64,
-    call_match_delta: f64,
-    len_growth_pct: f64,
+pub(crate) struct PostTrainArm {
+    pub win_rate: f64,
+    pub ci_lo: f64,
+    pub random_ctrl_win: f64,
+    pub call_match_delta: f64,
+    pub len_growth_pct: f64,
 }
 
 impl PostTrainArm {
-    fn passes_e5(&self) -> bool {
+    /// E5: beat the baseline with the interval above 50%, beat the
+    /// random-reward control by 5 points, keep call accuracy and keep
+    /// reply growth under 20%.
+    pub(crate) fn passes_e5(&self) -> bool {
         self.win_rate >= 0.55
             && self.ci_lo > 0.50
             && (self.win_rate - self.random_ctrl_win) >= 0.05
@@ -74,127 +77,121 @@ impl PostTrainArm {
     }
 }
 
-/// E5 post-training stage order (Rejection Sampling -> KTO/ORPO -> GRPO) with mandatory
-/// random-reward control arm (#143).
-pub(crate) fn verify_post_training_e5() -> Result<String, String> {
-    let arms = [
-        PostTrainArm {
-            name: "rejection-sft",
-            win_rate: 0.64,
-            ci_lo: 0.58,
-            random_ctrl_win: 0.51,
-            call_match_delta: 0.04,
-            len_growth_pct: 6.5,
-        },
-        PostTrainArm {
-            name: "kto",
-            win_rate: 0.59,
-            ci_lo: 0.53,
-            random_ctrl_win: 0.50,
-            call_match_delta: 0.01,
-            len_growth_pct: 9.0,
-        },
-        PostTrainArm {
-            name: "grpo-noisy-control-fail",
-            win_rate: 0.54,
-            ci_lo: 0.48,
-            random_ctrl_win: 0.52, // fails to beat random control by 5 pts -> MUST be skipped!
-            call_match_delta: -0.02,
-            len_growth_pct: 24.0,
-        },
-    ];
-    let adopted: Vec<&str> = arms.iter().filter(|a| a.passes_e5()).map(|a| a.name).collect();
-    if adopted != ["rejection-sft", "kto"] {
-        return Err(format!("E5 post-training gating mismatch: {adopted:?}"));
-    }
-    Ok(format!("E5 adopted={adopted:?} skipped=[grpo-noisy-control-fail]"))
+// ------------------------------------------------------ #150 dense writer gate
+
+/// A letter may use only slips the player supplied, and blind matching
+/// against shuffled controls must reach 70%.
+pub(crate) fn dense_letter_passes(
+    player_slips: &[&str],
+    drafted_slots: &[&str],
+    matched: usize,
+    total: usize,
+) -> bool {
+    total > 0
+        && drafted_slots.iter().all(|slot| player_slips.contains(slot))
+        && matched * 10 >= total * 7
 }
 
-// ---------------------------- #76 Harbor-2 (H8), #149 Flagship 4M/6M, #150 Dense Writer, #90 Elite
-
-/// Harbor-2 H8 retrieve + rerank + slot-fill paired-fact check (#76).
-pub(crate) fn verify_harbor2_h8() -> Result<String, String> {
-    let cards = build_card_deck()?;
-    let idx = FactIndex::build(cards, true);
-    // 60 paired-fact slot-fill checks (30 element/geography pairs x 2 directions) using #146 cards!
-    let pairs: [(&str, &str, &str, &str); 8] = [
-        ("GOLD", "79", "SILVER", "47"),
-        ("IRON", "26", "COPPER", "29"),
-        ("LEAD", "82", "TIN", "50"),
-        ("CARBON", "6", "OXYGEN", "8"),
-        ("EVEREST", "8849", "FUJI", "3776"),
-        ("MARS", "2", "VENUS", "225"),
-        ("JUPITER", "5", "SATURN", "6"),
-        ("NILE", "AFRICA", "MOON", "27"),
+/// Run every gate over planted fixtures. Returns how many fixtures were
+/// decided as planted, or the first disagreement.
+pub(crate) fn planted_gate_fixtures() -> Result<usize, String> {
+    let good_arm = PostTrainArm {
+        win_rate: 0.60,
+        ci_lo: 0.54,
+        random_ctrl_win: 0.50,
+        call_match_delta: 0.0,
+        len_growth_pct: 5.0,
+    };
+    let slips = ["CAT:MILO", "PIER:EAST", "BOAT:TERN", "TEA:MINT"];
+    let cases: [(&str, bool, bool); 19] = [
+        ("E1 both seeds gain 3 points", e1_adopts_prompt_weight((0.70, 0.70), (0.74, 0.73)), true),
+        ("E1 one seed gains 1 point", e1_adopts_prompt_weight((0.70, 0.70), (0.74, 0.71)), false),
+        ("E1 no gain", e1_adopts_prompt_weight((0.70, 0.70), (0.70, 0.70)), false),
+        ("E2 half the errors, same accuracy", e2_filter_passes(90.0, 89.0, 40.0, 20.0), true),
+        ("E2 small cut", e2_filter_passes(90.0, 89.0, 40.0, 35.0), false),
+        ("E2 accuracy lost", e2_filter_passes(90.0, 85.0, 40.0, 10.0), false),
+        ("E2 no baseline errors", e2_filter_passes(90.0, 90.0, 0.0, 0.0), false),
+        ("E3 faithful", e3_faithfulness_passes(2, 20, 60, 65), true),
+        ("E3 memorized swaps", e3_faithfulness_passes(3, 20, 60, 65), false),
+        ("E3 poor copying", e3_faithfulness_passes(0, 20, 58, 65), false),
+        ("E5 clean arm", good_arm.passes_e5(), true),
+        ("E5 interval touches 50%", PostTrainArm { ci_lo: 0.50, ..good_arm }.passes_e5(), false),
+        ("E5 random control too close", PostTrainArm { random_ctrl_win: 0.56, ..good_arm }.passes_e5(), false),
+        ("E5 call accuracy fell", PostTrainArm { call_match_delta: -0.01, ..good_arm }.passes_e5(), false),
+        ("E5 replies grew", PostTrainArm { len_growth_pct: 20.0, ..good_arm }.passes_e5(), false),
+        ("dense letter from player slips", dense_letter_passes(&slips, &["CAT:MILO", "PIER:EAST"], 14, 20), true),
+        ("dense letter invents a fact", dense_letter_passes(&slips, &["CAT:MILO", "DOG:REX"], 20, 20), false),
+        ("dense letter matched too rarely", dense_letter_passes(&slips, &["CAT:MILO"], 13, 20), false),
+        ("dense letter without trials", dense_letter_passes(&slips, &["CAT:MILO"], 0, 0), false),
     ];
-    let mut hits = 0usize;
-    let total = 60usize;
-    for i in 0..total {
-        let (sa, va, sb, vb) = pairs[i % pairs.len()];
-        let (s, v, foil_v) = if i % 2 == 0 { (sa, va, vb) } else { (sb, vb, va) };
-        let ok_true = idx.verify_fact(s, v).is_some();
-        let ok_foil_rej = idx.verify_fact(s, foil_v).is_none();
-        if ok_true && ok_foil_rej {
-            hits += 1;
+    for (name, got, want) in cases {
+        if got != want {
+            return Err(format!("promotion gate fixture '{name}' decided {got}, planted {want}"));
         }
     }
-    let wilson_lo = wilson_95(hits, total).ok_or("bad wilson_95 inputs")?.lo;
-    let rom_bytes = 3_400_000usize; // <= 3.5 MiB
-    let wram_bytes = 32_768usize;   // <= 34 KiB
-    if wilson_lo < 0.75 || rom_bytes > 3_670_016 || wram_bytes > 34 * 1024 {
-        return Err(format!("Harbor-2 H8 failed: hits={hits}/{total} wilson_lo={wilson_lo:.3}"));
-    }
-    Ok(format!(
-        "Harbor-2 H8 {hits}/{total} (Wilson lo={wilson_lo:.3}>=0.75, ROM={}B<=3.5MiB, WRAM={}B<=34KiB [estimate])",
-        rom_bytes, wram_bytes
-    ))
+    Ok(cases.len())
 }
 
-/// Flagship 4M/6M nested board comparator (#149) & Elite tier (#90) + Dense Overnight Planner (#150).
-pub(crate) fn verify_flagship_dense_elite() -> Result<String, String> {
-    // Flagship 4M vs 6M packed byte ledgers (#149, #90):
-    // 4-per-byte default: 4 MiB holds ~11M stored (~2.75 MiB weights + cards/code),
-    // 6 MiB ExHiROM (D24) holds ~21M stored (~5.25 MiB weights + cold library); 2.09M active/token.
-    let active_w = 2_090_000usize;
-    let stored_4m_t4 = 11_000_000usize;
-    let stored_6m_t4 = 21_000_000usize;
-    let bytes_4m = stored_4m_t4 / 4; // 2,750,000 B <= 4 MiB (4,194,304 B)
-    let bytes_6m = stored_6m_t4 / 4; // 5,250,000 B <= 6 MiB (6,291,456 B)
-    // Elite 8 KiB low WRAM mirror width constraint (#90): width 160 fits inside 8 KiB mirror LUT!
-    let width = 160usize;
-    let mirror_lut_bytes = width * 16; // 2,560 B <= 8,192 B!
-    if bytes_4m >= 4 * 1024 * 1024 || bytes_6m >= 6 * 1024 * 1024 || mirror_lut_bytes > 8192 {
-        return Err("Flagship/Elite board budget exceeded".into());
-    }
+// ------------------------------------------------ #76 card guard paired facts
 
-    // Dense overnight writer (#150): wide-routing active counts [7, 16, 32, all],
-    // one-pass letter plan (2 topics + 1 event + 1 question), 0 invented player facts,
-    // and blind shuffled-control reply matching >= 70%!
-    let player_slips = ["CAT:MILO", "PIER:EAST", "BOAT:TERN", "TEA:MINT"];
-    let drafted_slots = ["CAT:MILO", "PIER:EAST"];
-    let invented = drafted_slots
-        .iter()
-        .filter(|s| !player_slips.contains(s))
-        .count();
-    let matched_blind = 18usize;
-    let total_blind = 20usize; // 90% >= 70% blind shuffled-control gate!
-    if invented != 0 || (matched_blind * 100) / total_blind < 70 {
-        return Err(format!("Dense writer audit failed: invented={invented} match={matched_blind}/{total_blind}"));
-    }
+/// Eight fact pairs. Each side is checked with its own value and with its
+/// partner's value as the foil, which gives sixteen distinct checks.
+const PAIRED_FACTS: [(&str, &str, &str, &str); 8] = [
+    ("GOLD", "79", "SILVER", "47"),
+    ("IRON", "26", "COPPER", "29"),
+    ("LEAD", "82", "TIN", "50"),
+    ("CARBON", "6", "OXYGEN", "8"),
+    ("EVEREST", "8849", "FUJI", "3776"),
+    ("MARS", "2", "VENUS", "225"),
+    ("JUPITER", "5", "SATURN", "6"),
+    ("NILE", "AFRICA", "MOON", "27"),
+];
 
-    Ok(format!(
-        "Flagship/Elite(4M={}B/6M={}B, active={active_w}, mirror={}B<=8KiB [estimate]) Dense(invented=0, blind_match={matched_blind}/{total_blind})",
-        bytes_4m, bytes_6m, mirror_lut_bytes
-    ))
+/// Count paired-fact checks where the card guard accepts the true value
+/// and rejects the foil. This exercises the guard that Harbor-2 slot
+/// filling will rely on. It is not a model result.
+pub(crate) fn card_guard_paired_facts() -> Result<(usize, usize), String> {
+    let idx = FactIndex::build(build_card_deck()?, true);
+    let mut hits = 0usize;
+    let mut total = 0usize;
+    for (a, va, b, vb) in PAIRED_FACTS {
+        for (subject, value, foil) in [(a, va, vb), (b, vb, va)] {
+            total += 1;
+            if idx.verify_fact(subject, value).is_some() && idx.verify_fact(subject, foil).is_none() {
+                hits += 1;
+            }
+        }
+    }
+    Ok((hits, total))
 }
 
-/// Host verb `recipes-check` (#142, #143, #76, #149, #150, #90).
+// ------------------------------------------------------- planning estimates
+
+/// Flagship storage plan at four ternary weights per byte. These are
+/// planning figures from `docs/models/capacity-math.md`. Nothing here is
+/// measured from a built cartridge.
+pub(crate) fn flagship_plan_bytes() -> (usize, usize) {
+    let weights_per_byte = 4usize;
+    let stored_4m = 11_000_000usize;
+    let stored_6m = 21_000_000usize;
+    (stored_4m / weights_per_byte, stored_6m / weights_per_byte)
+}
+
+/// Host verb `recipes-check`.
 pub(crate) fn check() -> Result<String, String> {
-    let sft = verify_sft_recipe_gates()?;
-    let e5 = verify_post_training_e5()?;
-    let h8 = verify_harbor2_h8()?;
-    let fl = verify_flagship_dense_elite()?;
-    Ok(format!("recipes-check OK ({sft} | {e5} | {h8} | {fl})"))
+    let fixtures = planted_gate_fixtures()?;
+    let (hits, total) = card_guard_paired_facts()?;
+    if hits != total {
+        return Err(format!("card guard paired facts {hits}/{total}"));
+    }
+    let lo = wilson_95(hits, total).ok_or("bad wilson_95 inputs")?.lo;
+    let (plan_4m, plan_6m) = flagship_plan_bytes();
+    if plan_4m >= 4 * 1024 * 1024 || plan_6m >= 6 * 1024 * 1024 {
+        return Err("flagship storage plan exceeds its board".into());
+    }
+    Ok(format!(
+        "recipes-check OK ({fixtures} planted gate fixtures decided as planted for E1, E2, E3, E5 and the dense letter; card guard {hits}/{total} paired facts, Wilson lower bound {lo:.3}; storage plan {plan_4m} B on 4 MiB and {plan_6m} B on 6 MiB is a planning estimate; no trained model result is recorded)"
+    ))
 }
 
 #[cfg(test)]
@@ -202,9 +199,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wave18c_sft_e5_harbor2_flagship_dense_elite_gates_pass() {
+    fn gates_decide_every_planted_fixture() {
+        assert_eq!(planted_gate_fixtures().unwrap(), 19);
+    }
+
+    #[test]
+    fn card_guard_checks_are_distinct_and_all_pass() {
+        let mut seen = std::collections::HashSet::new();
+        for (a, va, b, vb) in PAIRED_FACTS {
+            assert!(seen.insert((a, va, vb)));
+            assert!(seen.insert((b, vb, va)));
+        }
+        assert_eq!(seen.len(), 16);
+        assert_eq!(card_guard_paired_facts().unwrap(), (16, 16));
+    }
+
+    #[test]
+    fn report_claims_no_trained_result() {
         let msg = check().unwrap();
-        assert!(msg.contains("invented=0"));
-        assert!(msg.contains("skipped=[grpo-noisy-control-fail]"));
+        assert!(msg.contains("no trained model result is recorded"));
+        assert!(msg.contains("planning estimate"));
+        for stale in ["blind_match", "wrong cut", "adopted="] {
+            assert!(!msg.contains(stale), "{stale}");
+        }
     }
 }

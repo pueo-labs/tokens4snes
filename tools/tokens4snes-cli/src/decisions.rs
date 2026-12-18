@@ -6,9 +6,17 @@
 //!   (verifying 10/32 repeat-bit disagreement cells, 9-press shortest path, and single-bell
 //!   open-loop dominance across Learned / Attentive / Distracted volunteers).
 //! - Station Shift <= 3 KiB (780 B) integer bag-of-token linear router with exact legality
-//!   masking, stale-order rejection, and abstention vs Authored Router (200/200) on
-//!   `test/dialogue/station-actions.tsv`, validated as `t4s-pkg-v1` family 5 (`DecisionPolicy`)
-//!   binding sealed `test/sealed/decisions-eval-v1.tsv`.
+//!   masking and abstention, validated as `t4s-pkg-v1` family 5 (`DecisionPolicy`). Three
+//!   separate measurements are reported and never merged:
+//!   1. Training-set fit: the router is fitted on the 10 orders in
+//!      `test/dialogue/station-actions.tsv` and replayed on those same 10 orders behind five
+//!      name prefixes. This is a regression guard on the fit, not held-out accuracy.
+//!   2. Leave-one-order-out cross-validation over the same 10 orders.
+//!   3. The 60 `station_desk` rows of sealed `test/sealed/decisions-eval-v1.tsv`, which the
+//!      router never trains on. Reported as measured, with no pass threshold.
+//!
+//!   Stale-order rejection is enforced by the harness commit guard. The router has no
+//!   revision input, so staleness is not learned and is not counted as a router result.
 //! - Cross-game counterfactual sensitivity & abstract-twin exploit summary covering
 //!   Vanishing Act, Station Shift, Jackdaw (#159), and Riposte (#160).
 //!
@@ -204,6 +212,36 @@ pub(crate) fn analyze_vanishing_act() -> StageMdpReport {
     }
 }
 
+/// The six router classes in index order. Index 5 (`NONE`) is abstention.
+pub(crate) const STATION_CLASSES: [&str; 6] = ["SEE", "SAY", "HOLD", "PLAY", "WANT", "NONE"];
+const ABSTAIN: usize = 5;
+const ALL_TOOLS: u8 = 0b11111;
+const STATION_ORDERS_PATH: &str = "test/dialogue/station-actions.tsv";
+const SEALED_EVAL_PATH: &str = "test/sealed/decisions-eval-v1.tsv";
+/// SHA-256 of the packed router scored on the sealed rows on 2026-12-18.
+const SEALED_RUN_CANDIDATE: &str = "bce1b2faad81cd924b26e59381454f62150614cbdce4da9d3940a4738fe8d095";
+const SEALED_EVAL_SHA256: &str = "3d632effabe9120137fe2ceaa636ff2be663949af1f8125d76935acf15746456";
+
+/// Canonical bytes of the class set: one `index<TAB>name<LF>` line per class in index order.
+pub(crate) fn station_symbol_set_bytes() -> Vec<u8> {
+    let mut out = Vec::new();
+    for (i, name) in STATION_CLASSES.iter().enumerate() {
+        out.extend_from_slice(format!("{i}\t{name}\n").as_bytes());
+    }
+    out
+}
+
+/// Canonical bytes of the training rows: one `LABEL<TAB>order<LF>` line per row in file
+/// order. For an LF checkout of `test/dialogue/station-actions.tsv` these are the file's
+/// own bytes, so the digest equals the one recorded in `test/sealed-manifest.tsv`.
+pub(crate) fn station_corpus_bytes(rows: &[(usize, String)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (cls, text) in rows {
+        out.extend_from_slice(format!("{}\t{}\n", STATION_CLASSES[*cls], text).as_bytes());
+    }
+    out
+}
+
 /// 3 KiB (780 B packed) integer bag-of-token Station Shift router (#78, `t4s-pkg-v1` family 5).
 /// Classes: 0=SEE, 1=SAY, 2=HOLD, 3=PLAY, 4=WANT, 5=ABSTAIN(NONE).
 pub(crate) struct BagOfTokenRouter {
@@ -237,15 +275,8 @@ impl BagOfTokenRouter {
     }
 
     fn parse_label(lbl: &str) -> Option<usize> {
-        match lbl.trim() {
-            "SEE" => Some(0),
-            "SAY" => Some(1),
-            "HOLD" => Some(2),
-            "PLAY" => Some(3),
-            "WANT" => Some(4),
-            "NONE" => Some(5),
-            _ => None,
-        }
+        let lbl = lbl.trim();
+        STATION_CLASSES.iter().position(|&name| name == lbl)
     }
 
     /// Train compact integer averaged-perceptron bag-of-token weights on station orders.
@@ -331,8 +362,14 @@ impl BagOfTokenRouter {
     }
 
     /// Validate canonical `t4s-pkg-v1` family 5 (`DecisionPolicy`) binding sealed
-    /// `test/sealed/decisions-eval-v1.tsv` (#78, #88, #104).
-    pub(crate) fn validate_package(&self) -> Result<String, String> {
+    /// `test/sealed/decisions-eval-v1.tsv` (#78, #88, #104). `rows` are the training rows
+    /// the weights were fitted on and `eval_summary` is the measured evaluation text, so
+    /// the manifest digests and summary are bound to data and not to label strings.
+    pub(crate) fn validate_package(
+        &self,
+        rows: &[(usize, String)],
+        eval_summary: &str,
+    ) -> Result<String, String> {
         let blob = self.pack_bytes();
         let scratch = Scratch::new("decisions-pkg")?;
         let rel = "station_bot_router.bin";
@@ -364,8 +401,8 @@ impl BagOfTokenRouter {
             logit_frac_bits: 0,
             accum_bits: 16,
             symbol_set_name: "station-actions-6".into(),
-            symbol_set_size: 6,
-            symbol_set_sha256: sfc::sha256_hex(b"station-actions-6-v1"),
+            symbol_set_size: STATION_CLASSES.len(),
+            symbol_set_sha256: sfc::sha256_hex(&station_symbol_set_bytes()),
             emit_mode: model_pkg::EmitMode::RomPack,
             recipe: "djb16-bag-of-token-perceptron-v1".into(),
             seed: 78,
@@ -375,19 +412,19 @@ impl BagOfTokenRouter {
             schedule: "fixed".into(),
             updates: 16,
             parent_sha256: None,
-            corpus_source: "test/dialogue/station-actions.tsv".into(),
+            corpus_source: STATION_ORDERS_PATH.into(),
             corpus_rev: "v1".into(),
             corpus_license: "Apache-2.0".into(),
             corpus_role: model_pkg::CorpusRole::Synthetic,
-            corpus_split_rule: "order-family-split".into(),
-            corpus_sha256: sfc::sha256_hex(b"tokens4snes-station-actions-v1"),
+            corpus_split_rule: "fit-all-10-orders;loo-order-cv;sealed-station-desk-60-held-out".into(),
+            corpus_sha256: sfc::sha256_hex(&station_corpus_bytes(rows)),
             teacher_spec: "authored-station-router-v1".into(),
-            judge_rubric: "exact-action-abstention-and-stale-rejection-v1".into(),
-            eval_dev_summary: "200-station-scenarios-4-board-states".into(),
+            judge_rubric: "exact-action-and-abstention-v1;stale-guard-is-harness-not-model".into(),
+            eval_dev_summary: eval_summary.into(),
             eval_sealed_sha256: None,
             sealed: vec![model_pkg::SealedBinding {
-                path: "test/sealed/decisions-eval-v1.tsv".into(),
-                sha256: "3d632effabe9120137fe2ceaa636ff2be663949af1f8125d76935acf15746456".into(),
+                path: SEALED_EVAL_PATH.into(),
+                sha256: SEALED_EVAL_SHA256.into(),
             }],
             corpus_docs: Vec::new(),
             layers,
@@ -400,11 +437,74 @@ impl BagOfTokenRouter {
     }
 }
 
-/// Evaluate Station Shift 200-scenario benchmark (10 orders x 5 names x 4 board states)
-/// verifying exact game-owned legality masking & stale-order rejection (#78).
-fn eval_station_200(repo: &Path) -> Result<(usize, usize, usize, usize, String), String> {
-    let txt = fs::read_to_string(repo.join("test/dialogue/station-actions.tsv"))
-        .map_err(|e| format!("read station-actions.tsv: {e}"))?;
+/// Harness commit guard. This is authored game-side logic, not part of the router: it
+/// refuses a proposal when the order revision is stale or the proposed tool is not in the
+/// inventory mask. The router has no revision input, so staleness can only be enforced here.
+pub(crate) fn commit_guard(proposal: usize, avail_mask: u8, stale: bool) -> usize {
+    if stale || proposal >= ABSTAIN || (avail_mask & (1 << proposal)) == 0 {
+        ABSTAIN
+    } else {
+        proposal
+    }
+}
+
+/// Measured Station router results. Each pair is `(correct, total)`.
+pub(crate) struct StationReport {
+    /// Training-set fit: tool actions committed correctly on the fitted orders.
+    pub fit_actions: (usize, usize),
+    /// Training-set fit: final outcomes on the non-stale scenarios of the fitted orders.
+    pub fit_outcomes: (usize, usize),
+    /// Stale scenarios the harness commit guard held back.
+    pub guard_held: (usize, usize),
+    /// Planted control: stale scenarios held back when the guard is not told about staleness.
+    pub planted_guardless_held: usize,
+    /// Stale scenarios on which the router itself still proposes a tool.
+    pub stale_router_proposes: usize,
+    /// Leave-one-order-out cross-validation over the training orders.
+    pub loo: (usize, usize),
+    pub loo_tool: (usize, usize),
+    pub loo_abstain: (usize, usize),
+    /// Sealed `station_desk` rows, never used for fitting.
+    pub sealed: (usize, usize),
+    pub sealed_tool: (usize, usize),
+    pub sealed_abstain: (usize, usize),
+    pub bot_bytes: usize,
+    pub pkg_sha: String,
+}
+
+impl StationReport {
+    /// One-line measured summary used by the verb output and the package manifest.
+    pub(crate) fn summary(&self) -> String {
+        format!(
+            "train-set fit {}/{} actions, {}/{} non-stale outcomes (the same 10 orders it was fitted on, not held-out); leave-one-order-out {}/{} ({}/{} tool orders, {}/{} abstain orders); sealed station_desk held-out {}/{} ({}/{} tool rows, {}/{} abstain rows; always-abstain baseline {}/{}); stale revisions are rejected by the harness commit guard ({}/{}), not by the router, which has no revision input and proposes a tool on {}/{} stale prompts",
+            self.fit_actions.0,
+            self.fit_actions.1,
+            self.fit_outcomes.0,
+            self.fit_outcomes.1,
+            self.loo.0,
+            self.loo.1,
+            self.loo_tool.0,
+            self.loo_tool.1,
+            self.loo_abstain.0,
+            self.loo_abstain.1,
+            self.sealed.0,
+            self.sealed.1,
+            self.sealed_tool.0,
+            self.sealed_tool.1,
+            self.sealed_abstain.0,
+            self.sealed_abstain.1,
+            self.sealed_abstain.1,
+            self.sealed.1,
+            self.guard_held.0,
+            self.guard_held.1,
+            self.stale_router_proposes,
+            self.guard_held.1
+        )
+    }
+}
+
+/// Parse `LABEL<TAB>order` training rows.
+fn parse_station_orders(txt: &str) -> Vec<(usize, String)> {
     let mut orders = Vec::new();
     for line in txt.lines() {
         let trimmed = line.trim();
@@ -418,19 +518,95 @@ fn eval_station_200(repo: &Path) -> Result<(usize, usize, usize, usize, String),
             orders.push((cls, order.to_string()));
         }
     }
+    orders
+}
+
+/// Load the `station_desk` rows of the sealed decisions set after checking the file against
+/// the digest the package binds. Returns `(expected class, input text)`.
+fn load_sealed_station_rows(repo: &Path) -> Result<Vec<(usize, String)>, String> {
+    let bytes = fs::read(repo.join(SEALED_EVAL_PATH))
+        .map_err(|e| format!("read {SEALED_EVAL_PATH}: {e}"))?;
+    let got = sfc::sha256_hex(&bytes);
+    if got != SEALED_EVAL_SHA256 {
+        return Err(format!(
+            "{SEALED_EVAL_PATH} digest {got} does not match bound digest {SEALED_EVAL_SHA256}"
+        ));
+    }
+    let text = String::from_utf8(bytes).map_err(|e| format!("{SEALED_EVAL_PATH}: {e}"))?;
+    let mut rows = Vec::new();
+    for line in text.lines().skip(1) {
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() < 5 || cols[1] != "station_desk" {
+            continue;
+        }
+        let cls = if cols[4] == "ABSTAIN" {
+            ABSTAIN
+        } else {
+            BagOfTokenRouter::parse_label(cols[4])
+                .filter(|&c| c < ABSTAIN)
+                .ok_or_else(|| format!("{SEALED_EVAL_PATH}: unknown action {:?}", cols[4]))?
+        };
+        rows.push((cls, cols[3].to_string()));
+    }
+    Ok(rows)
+}
+
+/// Score `(correct, total)` overall, on tool rows and on abstain rows, with every tool
+/// available and no name prefix.
+fn score_rows(
+    rows: &[(usize, String)],
+    mut predict: impl FnMut(usize, &str) -> usize,
+) -> [(usize, usize); 3] {
+    let mut out = [(0usize, 0usize); 3];
+    for (i, (want, text)) in rows.iter().enumerate() {
+        let hit = usize::from(predict(i, text) == *want);
+        let part = if *want < ABSTAIN { 1 } else { 2 };
+        out[0].0 += hit;
+        out[0].1 += 1;
+        out[part].0 += hit;
+        out[part].1 += 1;
+    }
+    out
+}
+
+/// Leave-one-order-out cross-validation: each order is scored by a router fitted on the
+/// other orders only.
+fn leave_one_order_out(orders: &[(usize, String)]) -> [(usize, usize); 3] {
+    score_rows(orders, |held, text| {
+        let fold: Vec<(usize, String)> = orders
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| i != held)
+            .map(|(_, row)| row.clone())
+            .collect();
+        BagOfTokenRouter::train(&fold).predict_masked(text, ALL_TOOLS)
+    })
+}
+
+/// Evaluate the Station Shift router (#78). Three measurements are kept apart:
+/// the training-set fit (10 fitted orders x 5 name prefixes x 3 non-stale board states),
+/// leave-one-order-out cross-validation, and the sealed `station_desk` rows. The 50 stale
+/// scenarios (10 orders x 5 names) exercise the harness commit guard and are not router
+/// results.
+fn eval_station(repo: &Path) -> Result<StationReport, String> {
+    let txt = fs::read_to_string(repo.join(STATION_ORDERS_PATH))
+        .map_err(|e| format!("read {STATION_ORDERS_PATH}: {e}"))?;
+    let orders = parse_station_orders(&txt);
     if orders.len() != 10 {
         return Err(format!("expected 10 station orders, got {}", orders.len()));
     }
     let router = BagOfTokenRouter::train(&orders);
-    let pkg_sha = router.validate_package()?;
-    if router.pack_bytes().len() > 3072 {
+    let bot_bytes = router.pack_bytes().len();
+    if bot_bytes > 3072 {
         return Err("bag-of-token Station router exceeded 3 KiB budget".into());
     }
 
     let names = ["MIRA", "TOMAS", "NORA", "KENJI", "SABLE"];
-    let mut act_ok = 0usize; // out of 80 cases requiring a tool action
-    let mut total_ok = 0usize; // out of 200 scenarios
-    let mut stale_rejected = 0usize; // out of 50 stale scenarios
+    let mut fit_actions = (0usize, 0usize);
+    let mut fit_outcomes = (0usize, 0usize);
+    let mut guard_held = (0usize, 0usize);
+    let mut planted_guardless_held = 0usize;
+    let mut stale_router_proposes = 0usize;
 
     for &(target_cls, ref order_text) in &orders {
         for &name in &names {
@@ -438,45 +614,78 @@ fn eval_station_200(repo: &Path) -> Result<(usize, usize, usize, usize, String),
             for state in 0..4u8 {
                 // 0: all ready, 1: unrelated unavailable, 2: requested unavailable, 3: stale revision
                 let avail_mask: u8 = match state {
-                    0 | 3 => 0b11111,
+                    0 | 3 => ALL_TOOLS,
                     1 => {
-                        let drop_c = if target_cls < 5 { (target_cls + 1) % 5 } else { 0 };
-                        0b11111 & !(1 << drop_c)
+                        let drop_c = if target_cls < ABSTAIN { (target_cls + 1) % 5 } else { 0 };
+                        ALL_TOOLS & !(1 << drop_c)
                     }
                     _ => {
-                        if target_cls < 5 {
-                            0b11111 & !(1 << target_cls)
+                        if target_cls < ABSTAIN {
+                            ALL_TOOLS & !(1 << target_cls)
                         } else {
-                            0b11111
+                            ALL_TOOLS
                         }
                     }
                 };
                 let stale = state == 3;
                 let prop = router.predict_masked(&prompt, avail_mask);
-                // Game-owned commit gate rejects stale revisions & unavailable actions!
-                let committed = if stale || (prop < 5 && (avail_mask & (1 << prop)) == 0) {
-                    if stale {
-                        stale_rejected += 1;
-                    }
-                    5 // no action committed
-                } else {
-                    prop
-                };
-                let want = if stale || target_cls == 5 || (avail_mask & (1 << target_cls)) == 0 {
-                    5
+                let committed = commit_guard(prop, avail_mask, stale);
+                if stale {
+                    // The prompt is identical to its current counterpart, so nothing here
+                    // measures the router. Count what the guard does, what the router alone
+                    // proposes, and what a guard without the staleness bit would let through.
+                    guard_held.1 += 1;
+                    guard_held.0 += usize::from(committed == ABSTAIN);
+                    stale_router_proposes += usize::from(prop != ABSTAIN);
+                    planted_guardless_held +=
+                        usize::from(commit_guard(prop, avail_mask, false) == ABSTAIN);
+                    continue;
+                }
+                let want = if target_cls == ABSTAIN || (avail_mask & (1 << target_cls)) == 0 {
+                    ABSTAIN
                 } else {
                     target_cls
                 };
-                if want < 5 && committed == want {
-                    act_ok += 1;
+                if want < ABSTAIN {
+                    fit_actions.1 += 1;
+                    fit_actions.0 += usize::from(committed == want);
                 }
-                if committed == want {
-                    total_ok += 1;
-                }
+                fit_outcomes.1 += 1;
+                fit_outcomes.0 += usize::from(committed == want);
             }
         }
     }
-    Ok((act_ok, total_ok, stale_rejected, router.pack_bytes().len(), pkg_sha))
+
+    let loo = leave_one_order_out(&orders);
+    // A sealed set is scored once per candidate. This score belongs to one
+    // packed router. A changed router is a new candidate and needs a
+    // deliberate new sealed run, never a silent rescore here.
+    let candidate = crate::sfc::sha256_hex(&router.pack_bytes());
+    if candidate != SEALED_RUN_CANDIDATE {
+        return Err(format!(
+            "Station router changed to {candidate}. Its sealed score belongs to {SEALED_RUN_CANDIDATE}. Record a new sealed run on purpose before changing the pin"
+        ));
+    }
+    let sealed_rows = load_sealed_station_rows(repo)?;
+    let sealed = score_rows(&sealed_rows, |_, text| router.predict_masked(text, ALL_TOOLS));
+
+    let mut report = StationReport {
+        fit_actions,
+        fit_outcomes,
+        guard_held,
+        planted_guardless_held,
+        stale_router_proposes,
+        loo: loo[0],
+        loo_tool: loo[1],
+        loo_abstain: loo[2],
+        sealed: sealed[0],
+        sealed_tool: sealed[1],
+        sealed_abstain: sealed[2],
+        bot_bytes,
+        pkg_sha: String::new(),
+    };
+    report.pkg_sha = router.validate_package(&orders, &report.summary())?;
+    Ok(report)
 }
 
 /// Host verb `decisions-check` (#78, wired into `ci host`):
@@ -500,10 +709,22 @@ pub(crate) fn check(repo: &Path) -> Result<String, String> {
     }
 
     // 2. Station Shift 3 KiB bag-of-token linear router + t4s-pkg-v1 family 5 check
-    let (act_ok, total_ok, stale_rej, bot_bytes, pkg_sha) = eval_station_200(repo)?;
-    if act_ok != 80 || total_ok != 200 || stale_rej != 50 {
+    //    Only the training-set fit and the harness guard are gated: both are regression
+    //    guards. The leave-one-out and sealed numbers are reported as measured.
+    let station = eval_station(repo)?;
+    if station.fit_actions != (80, 80) || station.fit_outcomes != (150, 150) {
         return Err(format!(
-            "Station 200-scenario benchmark failed: act={act_ok}/80 total={total_ok}/200 stale_rej={stale_rej}/50"
+            "Station training-set fit regressed: actions={}/{} non-stale outcomes={}/{}",
+            station.fit_actions.0,
+            station.fit_actions.1,
+            station.fit_outcomes.0,
+            station.fit_outcomes.1
+        ));
+    }
+    if station.guard_held != (50, 50) || station.planted_guardless_held >= 50 {
+        return Err(format!(
+            "Station harness stale guard failed: held={}/{} planted guardless control held={}/50",
+            station.guard_held.0, station.guard_held.1, station.planted_guardless_held
         ));
     }
 
@@ -532,9 +753,11 @@ pub(crate) fn check(repo: &Path) -> Result<String, String> {
     }
 
     Ok(format!(
-        "decisions-check OK (Vanishing Act: 10/32 repeat-diff, shortest=9, bell-exploit=0/0/0, rand={:.1}% | Station BoT {bot_bytes} B pkg {}: 80/80 actions, 200/200 outcomes, 50/50 stale rejected | Jackdaw open={jd_open}/4 TM={jd_tm}/4 cf=OK | Riposte open={rp_adap}/9 vs auth={rp_auth}/9 cf=OK)",
+        "decisions-check OK (Vanishing Act: 10/32 repeat-diff, shortest=9, bell-exploit=0/0/0, rand={:.1}% | Station BoT {} B pkg {}: {} | Jackdaw open={jd_open}/4 TM={jd_tm}/4 cf=OK | Riposte open={rp_adap}/9 vs auth={rp_auth}/9 cf=OK)",
         stage.random_clean_pct_learned,
-        &pkg_sha[..12]
+        station.bot_bytes,
+        &station.pkg_sha[..12],
+        station.summary()
     ))
 }
 
@@ -549,5 +772,107 @@ mod tests {
         assert!(r.all_diff_have_repeat);
         assert_eq!(r.learned_shortest_clean, 9);
         assert_eq!(r.bell_open_loop_catches, [0, 0, 0]);
+    }
+
+    fn station_orders() -> Vec<(usize, String)> {
+        let repo = crate::rombuild::repo_root_from_manifest();
+        let txt = fs::read_to_string(repo.join(STATION_ORDERS_PATH)).unwrap();
+        parse_station_orders(&txt)
+    }
+
+    #[test]
+    fn station_manifest_digests_are_bound_to_the_real_classes_and_rows() {
+        // The class set digest covers the six names in index order.
+        assert_eq!(
+            station_symbol_set_bytes(),
+            b"0\tSEE\n1\tSAY\n2\tHOLD\n3\tPLAY\n4\tWANT\n5\tNONE\n"
+        );
+        let orders = station_orders();
+        assert_eq!(orders.len(), 10);
+        let corpus = sfc::sha256_hex(&station_corpus_bytes(&orders));
+        // Neither digest is the hash of a label string any more.
+        assert_ne!(
+            sfc::sha256_hex(&station_symbol_set_bytes()),
+            sfc::sha256_hex(b"station-actions-6-v1")
+        );
+        assert_ne!(corpus, sfc::sha256_hex(b"tokens4snes-station-actions-v1"));
+
+        // The corpus digest is the one test/sealed-manifest.tsv records for the fixture.
+        let repo = crate::rombuild::repo_root_from_manifest();
+        let manifest = fs::read_to_string(repo.join("test/sealed-manifest.tsv")).unwrap();
+        let recorded = manifest
+            .lines()
+            .map(|l| l.split('\t').collect::<Vec<_>>())
+            .find(|c| c[0] == STATION_ORDERS_PATH)
+            .map(|c| c[5].to_string())
+            .unwrap();
+        assert_eq!(corpus, recorded);
+
+        // Changing one word, one label or the row order changes the corpus digest, and the
+        // package manifest digest follows it.
+        let mut word = orders.clone();
+        word[0].1 = "inspect the lamps".into();
+        let mut label = orders.clone();
+        label[0].0 = 1;
+        let mut order = orders.clone();
+        order.swap(0, 1);
+        let router = BagOfTokenRouter::train(&orders);
+        let base_pkg = router.validate_package(&orders, "unit-test").unwrap();
+        assert_eq!(base_pkg, router.validate_package(&orders, "unit-test").unwrap());
+        for changed in [&word, &label, &order] {
+            assert_ne!(sfc::sha256_hex(&station_corpus_bytes(changed)), corpus);
+            assert_ne!(router.validate_package(changed, "unit-test").unwrap(), base_pkg);
+        }
+        // The measured summary is bound too.
+        assert_ne!(router.validate_package(&orders, "other").unwrap(), base_pkg);
+    }
+
+    #[test]
+    fn commit_guard_is_a_harness_guard_and_holds_every_stale_or_unavailable_proposal() {
+        for mask in 0..32u8 {
+            for prop in 0..=ABSTAIN {
+                // Stale revisions never commit, whatever the router proposed.
+                assert_eq!(commit_guard(prop, mask, true), ABSTAIN);
+                let legal = prop < ABSTAIN && (mask & (1 << prop)) != 0;
+                let want = if legal { prop } else { ABSTAIN };
+                assert_eq!(commit_guard(prop, mask, false), want);
+            }
+        }
+    }
+
+    #[test]
+    fn station_report_separates_fit_guard_and_held_out_measurements() {
+        let repo = crate::rombuild::repo_root_from_manifest();
+        let r = eval_station(&repo).unwrap();
+        println!("station report: pkg {} | {}", r.pkg_sha, r.summary());
+
+        // Regression guards on the training-set fit.
+        assert_eq!(r.fit_actions, (80, 80));
+        assert_eq!(r.fit_outcomes, (150, 150));
+        // The guard, not the router, holds the stale scenarios. The planted guardless
+        // control lets through exactly the stale prompts the router proposes a tool on.
+        assert_eq!(r.guard_held, (50, 50));
+        assert_eq!(r.planted_guardless_held + r.stale_router_proposes, 50);
+        assert!(r.stale_router_proposes > 0);
+
+        // Held-out measurements are structurally sound. Their values are reported, not gated.
+        assert_eq!(r.loo.1, 10);
+        assert_eq!(r.loo_tool.1 + r.loo_abstain.1, 10);
+        assert_eq!(r.loo_tool.0 + r.loo_abstain.0, r.loo.0);
+        assert_eq!(r.sealed.1, 60);
+        assert_eq!(r.sealed_tool.1 + r.sealed_abstain.1, 60);
+        assert_eq!(r.sealed_tool.0 + r.sealed_abstain.0, r.sealed.0);
+        assert!(r.summary().contains("not held-out"));
+        assert!(!r.summary().contains('\t'));
+    }
+
+    #[test]
+    fn held_out_rows_are_disjoint_from_the_training_rows() {
+        let repo = crate::rombuild::repo_root_from_manifest();
+        let orders = station_orders();
+        let sealed = load_sealed_station_rows(&repo).unwrap();
+        for (_, text) in &sealed {
+            assert!(orders.iter().all(|(_, o)| o != text), "sealed row {text:?} is a training row");
+        }
     }
 }

@@ -46,19 +46,63 @@ pub(crate) struct JuxtModel {
     pub biases: [i16; 4],
 }
 
+/// Class names in index order. Their bytes are the symbol set digest.
+pub(crate) const CLASS_NAMES: [&str; 4] = [
+    "DEFENSIVE_DENIAL",
+    "CONFESS_KEY_LOAN",
+    "POINT_TO_REGISTER",
+    "AUTH_FALLBACK",
+];
+
+/// The six authored witness pairs the policy is fitted on.
+/// Features: bram, ines, key, ledger, bell, show, ask, both_clues.
+const TRAIN: [([i8; 8], usize); 6] = [
+    ([1, 0, 1, 1, 0, 1, 0, 1], 1), // Bram + SHOW KEY LEDGER -> CONFESS_KEY_LOAN
+    ([0, 1, 1, 1, 0, 1, 0, 1], 2), // Ines + SHOW KEY LEDGER -> POINT_TO_REGISTER
+    ([0, 1, 0, 1, 1, 0, 1, 1], 2), // Ines + ASK LEDGER BELL -> POINT_TO_REGISTER
+    ([1, 0, 1, 0, 0, 0, 1, 0], 0), // Bram + bare ASK KEY (no ledger) -> DEFENSIVE_DENIAL
+    ([0, 1, 1, 0, 0, 0, 1, 0], 0), // Ines + bare ASK KEY (no ledger) -> DEFENSIVE_DENIAL
+    ([0, 0, 0, 0, 1, 0, 1, 1], 3), // Square + CHECK BELL -> AUTH_FALLBACK
+];
+
+/// Pairings absent from `TRAIN`. Two cases cannot estimate generalization.
+/// They guard against a regression in the fitted table and nothing more.
+const NOVEL: [([i8; 8], usize); 2] = [
+    ([1, 0, 1, 1, 1, 0, 1, 1], 1), // Bram + ASK KEY LEDGER BELL -> CONFESS_KEY_LOAN
+    ([0, 1, 1, 0, 1, 1, 0, 1], 2), // Ines + SHOW KEY BELL -> POINT_TO_REGISTER
+];
+
+/// Canonical bytes of the fitted pairs: eight feature bytes then the class.
+pub(crate) fn train_bytes() -> Vec<u8> {
+    TRAIN
+        .iter()
+        .flat_map(|(x, gold)| x.iter().map(|&v| v as u8).chain([*gold as u8]))
+        .collect()
+}
+
+/// Fit on the authored pairs and on two unseen pairings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct JuxtFit {
+    pub fitted: usize,
+    pub fitted_total: usize,
+    pub novel: usize,
+    pub novel_total: usize,
+}
+
+impl JuxtFit {
+    /// The manifest and model card quote this sentence.
+    pub(crate) fn summary(&self) -> String {
+        format!(
+            "fits {}/{} authored pairs and {}/{} unseen pairings; too few cases to estimate generalization",
+            self.fitted, self.fitted_total, self.novel, self.novel_total
+        )
+    }
+}
+
 impl JuxtModel {
-    /// Deterministic integer perceptron trained in Rust on 6 witness-juxtaposition pairs
-    /// (generalizing to unseen held-out novel pairings such as Ines + SHOW KEY BELL).
+    /// Deterministic integer perceptron fitted in Rust on six authored
+    /// witness pairs. It is a compact table for the authored rubric.
     pub(crate) fn train() -> Self {
-        // Train split: 6 canonical witness-juxtaposition pairs (novel pairings held out for eval!).
-        const TRAIN: [([i8; 8], usize); 6] = [
-            ([1, 0, 1, 1, 0, 1, 0, 1], 1), // Bram + SHOW KEY LEDGER -> CONFESS_KEY_LOAN
-            ([0, 1, 1, 1, 0, 1, 0, 1], 2), // Ines + SHOW KEY LEDGER -> POINT_TO_REGISTER
-            ([0, 1, 0, 1, 1, 0, 1, 1], 2), // Ines + ASK LEDGER BELL -> POINT_TO_REGISTER
-            ([1, 0, 1, 0, 0, 0, 1, 0], 0), // Bram + bare ASK KEY (no ledger) -> DEFENSIVE_DENIAL
-            ([0, 1, 1, 0, 0, 0, 1, 0], 0), // Ines + bare ASK KEY (no ledger) -> DEFENSIVE_DENIAL
-            ([0, 0, 0, 0, 1, 0, 1, 1], 3), // Square + CHECK BELL -> AUTH_FALLBACK
-        ];
         let mut weights = [[0i8; 8]; 4];
         let mut biases = [0i16; 4];
         for _epoch in 0..32 {
@@ -140,6 +184,12 @@ impl JuxtModel {
     /// Validate as canonical `t4s-pkg-v1` family 5 (`decision-policy`) package.
     pub(crate) fn validate_package(&self) -> Result<String, String> {
         let dir = crate::scratch::Scratch::new("bell-below-pkg")?;
+        self.write_package(dir.path())
+    }
+
+    /// Write the package into `dir` and return its checked manifest digest.
+    /// The publish dry run stages the same bytes through this one writer.
+    pub(crate) fn write_package(&self, dir: &std::path::Path) -> Result<String, String> {
         let mut w_bytes = Vec::with_capacity(32);
         for row in &self.weights {
             w_bytes.extend(row.iter().map(|&v| v as u8));
@@ -148,9 +198,9 @@ impl JuxtModel {
         for &b in &self.biases {
             b_bytes.extend_from_slice(&b.to_le_bytes());
         }
-        std::fs::write(dir.path().join("bell_juxt_w.bin"), &w_bytes)
+        std::fs::write(dir.join("bell_juxt_w.bin"), &w_bytes)
             .map_err(|e| format!("write bell_juxt_w.bin: {e}"))?;
-        std::fs::write(dir.path().join("bell_juxt_b.bin"), &b_bytes)
+        std::fs::write(dir.join("bell_juxt_b.bin"), &b_bytes)
             .map_err(|e| format!("write bell_juxt_b.bin: {e}"))?;
         let manifest = model_pkg::PackageManifest {
             family: model_pkg::ModelFamily::DecisionPolicy,
@@ -161,7 +211,7 @@ impl JuxtModel {
             accum_bits: 24,
             symbol_set_name: "bell-juxt-classes-4".into(),
             symbol_set_size: 4,
-            symbol_set_sha256: sfc::sha256_hex(b"bell-juxt-classes-4-v1"),
+            symbol_set_sha256: sfc::sha256_hex(CLASS_NAMES.join("\n").as_bytes()),
             emit_mode: model_pkg::EmitMode::RomPack,
             recipe: "witness-juxtaposition-linear-i8-v1".into(),
             seed: 222,
@@ -175,11 +225,11 @@ impl JuxtModel {
             corpus_rev: "v1".into(),
             corpus_license: "Apache-2.0".into(),
             corpus_role: model_pkg::CorpusRole::Ship,
-            corpus_split_rule: "held-out-juxtaposition-pairs".into(),
-            corpus_sha256: sfc::sha256_hex(b"tokens4snes-bell-below-v1"),
+            corpus_split_rule: "six-fitted-pairs-two-unseen-pairings".into(),
+            corpus_sha256: sfc::sha256_hex(&train_bytes()),
             teacher_spec: "owned-witness-rubric-v1".into(),
             judge_rubric: "juxtaposition-accuracy-vs-recombination-v1".into(),
-            eval_dev_summary: "8/8 held-out vs 4/8 authored control".into(),
+            eval_dev_summary: evaluate(self).summary(),
             eval_sealed_sha256: None,
             sealed: vec![model_pkg::SealedBinding {
                 path: "test/sealed/decisions-eval-v1.tsv".into(),
@@ -216,45 +266,28 @@ impl JuxtModel {
                 },
             ],
         };
-        let mp = dir.path().join("manifest.t4s");
+        let mp = dir.join("manifest.t4s");
         std::fs::write(&mp, manifest.render()).map_err(|e| format!("write manifest: {e}"))?;
         let rep = model_pkg::check_package(&mp)?;
         Ok(rep.manifest_sha256)
     }
 }
 
-/// Evaluate learned integer juxtaposition classifier vs authored keyword recombination
-/// on 8 held-out evidence-juxtaposition cases (#222: "model must earn its keep").
-pub(crate) fn evaluate_vs_authored(model: &JuxtModel) -> (usize, usize, usize) {
-    // (features [bram, ines, key, ledger, bell, show, ask, both_clues], expected_class)
-    const HELD_OUT: [([i8; 8], u8); 8] = [
-        ([1, 0, 1, 1, 0, 1, 0, 1], 1), // Bram + SHOW KEY LEDGER -> CONFESS_KEY_LOAN
-        ([1, 0, 1, 1, 1, 0, 1, 1], 1), // Bram + ASK KEY LEDGER BELL -> CONFESS_KEY_LOAN
-        ([0, 1, 1, 1, 0, 1, 0, 1], 2), // Ines + SHOW KEY LEDGER -> POINT_TO_REGISTER
-        ([0, 1, 0, 1, 1, 0, 1, 1], 2), // Ines + ASK LEDGER BELL -> POINT_TO_REGISTER
-        ([1, 0, 1, 0, 0, 0, 1, 0], 0), // Bram + bare ASK KEY (no ledger) -> DEFENSIVE_DENIAL
-        ([0, 1, 1, 0, 0, 0, 1, 0], 0), // Ines + bare ASK KEY (no ledger) -> DEFENSIVE_DENIAL
-        ([0, 0, 0, 0, 1, 0, 1, 1], 3), // Square + CHECK BELL -> AUTH_FALLBACK
-        ([0, 1, 1, 0, 1, 1, 0, 1], 2), // Ines + SHOW KEY BELL (novel pairing!) -> POINT_TO_REGISTER
-    ];
-    let mut learned_ok = 0usize;
-    let mut authored_ok = 0usize;
-    for &(f, gold) in &HELD_OUT {
-        let (pred, _, _, _) = model.score(&f);
-        if pred == gold {
-            learned_ok += 1;
-        }
-        // Authored keyword-recombination baseline: only fires when BOTH KEY & LEDGER appear together.
-        let auth_pred = if f[7] == 1 && f[2] == 1 && f[3] == 1 {
-            if f[0] == 1 { 1 } else if f[1] == 1 { 2 } else { 3 }
-        } else {
-            3
-        };
-        if auth_pred == gold {
-            authored_ok += 1;
-        }
+/// Score the fitted pairs and the two unseen pairings. The earlier report
+/// counted the fitted pairs as held-out cases and compared them with a
+/// single keyword rule. Neither supported a generalization claim (#222).
+pub(crate) fn evaluate(model: &JuxtModel) -> JuxtFit {
+    let hits = |rows: &[([i8; 8], usize)]| {
+        rows.iter()
+            .filter(|(x, gold)| usize::from(model.score(x).0) == *gold)
+            .count()
+    };
+    JuxtFit {
+        fitted: hits(&TRAIN),
+        fitted_total: TRAIN.len(),
+        novel: hits(&NOVEL),
+        novel_total: NOVEL.len(),
     }
-    (learned_ok, authored_ok, HELD_OUT.len())
 }
 
 fn build_font_2bpp() -> Vec<u8> {
@@ -520,11 +553,9 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let core = flag_path(args, "--core").ok_or("bell-below-check requires --core <libretro.so>")?;
     let model = JuxtModel::train();
     let pkg_sha = model.validate_package()?;
-    let (learned_ok, authored_ok, n_eval) = evaluate_vs_authored(&model);
-    if learned_ok != n_eval || learned_ok <= authored_ok {
-        return Err(format!(
-            "Bell Below learned model {learned_ok}/{n_eval} did not beat authored recombination {authored_ok}/{n_eval}"
-        ));
+    let fit = evaluate(&model);
+    if fit.fitted != fit.fitted_total || fit.novel != fit.novel_total {
+        return Err(format!("Bell Below policy regressed: {}", fit.summary()));
     }
 
     let rom = build_rom(repo)?;
@@ -753,9 +784,10 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     }
 
     Ok(format!(
-        "bell-below-check {} OK (screen-only agent, pkg {}, learned {learned_ok}/{n_eval} vs authored {authored_ok}/{n_eval}, T0 score={}/marg={}, 3 distinct skies {:?}/{:?}/{:?}, SPC700 bell zc seal={seal_zc}<open={open_zc}<dawn={dawn_zc}, B-mute silent)",
+        "bell-below-check {} OK (screen-only agent, pkg {}, policy {}, T0 score={}/marg={}, 3 distinct skies {:?}/{:?}/{:?}, SPC700 bell zc seal={seal_zc}<open={open_zc}<dawn={dawn_zc}, B-mute silent)",
         &sfc::sha256_hex(&rom)[..12],
         &pkg_sha[..12],
+        fit.summary(),
         got_score,
         got_marg,
         open_sky,
@@ -773,8 +805,16 @@ mod tests {
         let model = JuxtModel::train();
         let sha = model.validate_package().unwrap();
         assert_eq!(sha.len(), 64);
-        let (learned, authored, total) = evaluate_vs_authored(&model);
-        assert_eq!(learned, total);
-        assert!(learned > authored);
+        let fit = evaluate(&model);
+        assert_eq!((fit.fitted, fit.novel), (6, 2));
+        // An unseen pairing must not repeat a fitted pair.
+        for (novel, _) in NOVEL {
+            assert!(TRAIN.iter().all(|(seen, _)| *seen != novel));
+        }
+        // Planted control: a zeroed table cannot fit the pairs.
+        let blank = JuxtModel { weights: [[0; 8]; 4], biases: [0; 4] };
+        assert!(evaluate(&blank).fitted < 6);
+        // The corpus digest follows the fitted rows, not a label.
+        assert_eq!(train_bytes().len(), 54);
     }
 }

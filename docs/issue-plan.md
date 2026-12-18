@@ -1,6 +1,6 @@
 # Open issue work plan
 
-Snapshot of all **94 open issues** on 2026-12-17. Each issue appears once below in its next working wave. The linked issue retains its full acceptance criteria. The [delivery history](delivery-plan.md) tracks earlier implementations. Check the [live tracker](https://github.com/pueo-labs/tokens4snes/issues) before starting a new batch.
+Snapshot of all **96 open issues** on 2026-12-18. Each issue appears once below in its next working wave. The linked issue retains its full acceptance criteria. The [delivery history](delivery-plan.md) tracks earlier implementations. Check the [live tracker](https://github.com/pueo-labs/tokens4snes/issues) before starting a new batch.
 
 ## Order of work
 
@@ -81,6 +81,7 @@ Snapshot of all **94 open issues** on 2026-12-17. Each issue appears once below 
 | Issue | Next change or experiment | Evidence to collect |
 |---|---|---|
 | [#68](https://github.com/pueo-labs/tokens4snes/issues/68) | Replay DMA, speech, busy input and overscan at both timings, then repeat on identified regional consoles. | Per-region video, language and save results with board, console and capture setup. |
+| [#263](https://github.com/pueo-labs/tokens4snes/issues/263) | Enable stock color math on one scene with no inference running: a fixed-color glow, then a subscreen sheen. Keep text out of the blend. | Before and after captures on both cores, the dark-floor guard result and unchanged timing outside the scene. |
 | [#82](https://github.com/pueo-labs/tokens4snes/issues/82) | Move a picture, song, text and pitch between supported slots and across language builds. | Per-store cut recovery, stale version rejection, no cross-slot writes and physical SRAM receipts. |
 
 ## Wave 27
@@ -181,6 +182,7 @@ Snapshot of all **94 open issues** on 2026-12-17. Each issue appears once below 
 | Issue | Next change or experiment | Evidence to collect |
 |---|---|---|
 | [#2](https://github.com/pueo-labs/tokens4snes/issues/2) | Extend the bilingual night watch beyond the short relay. Interrupt a live line and return at dawn. | Match both endings, filed IDs and second-visit callbacks with the authored run. Test clue recall. |
+| [#264](https://github.com/pueo-labs/tokens4snes/issues/264) | Bake eight views of the bell loft into a shared tile set and compare the turn with a static view on the same clue. | CHR, VRAM and DMA bytes per turn, worst frame, input-to-reveal latency and a controller replay on both cores. |
 | [#4](https://github.com/pueo-labs/tokens4snes/issues/4) | Give a new case to a player who inspected exhibits in a different order. Turn the object between steps. | Check unique solutions, archived clues and guard behavior after a reboot and during live generation. |
 | [#9](https://github.com/pueo-labs/tokens4snes/issues/9) | Alternate rooms, save competing sets, then play the same introductions with longer live tags. | Prove room isolation and timing. Blind-rank club tags against the authored takes. |
 | [#10](https://github.com/pueo-labs/tokens4snes/issues/10) | Add a cancellable live rumor to the [31-history village](playtest.md#low-water). Contradict spring on purpose. | Keep all 155 authored views and 310 cut checks green. Reject the lie and blind-test speaker and season recall. |

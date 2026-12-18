@@ -10,9 +10,11 @@
 use crate::audit::find_tool;
 use crate::macbench::run_tool;
 use crate::scratch::Scratch;
-use crate::sdsp::{FaultMode, Spc700Runner};
+use crate::sdsp::{FaultMode, Spc700Runner, SPC_HZ};
 use crate::sfc::{self, BoardProfile, RomMap};
-use crate::{afterimage, emu, flag_path, pulse, rombuild, scene_tiles, signal_voice, spc700, voice};
+use crate::{
+    afterimage, emu, flag_path, pulse, rombuild, scene_tiles, signal_voice, sound, spc700, voice,
+};
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
@@ -28,6 +30,8 @@ const DIR_OFFSET_IN_BANK: usize = 0x0600; // ARAM $0800 - $0200
 const ECHO_BYTES: usize = 4_096; // EDL = 2 ($E000..$EFFF)
 const ECHO_START: usize = 0xe000;
 const SEED_INIT: u16 = 0xace1;
+/// Timer 0 ticks in the short swing eighth (`mov tick_rem,#$0c` in the driver).
+const SHORT_SWING_TICKS: u8 = 0x0c;
 
 // Libretro joypad bits
 const BTN_SELECT: u16 = 1 << 2;
@@ -61,21 +65,51 @@ const AUTH_COMP: [u8; 12] = [0, 8, 1, 2, 9, 10, 3, 16, 24, 18, 4, 19];
 /// Timer 0 reload targets for 96, 120, 144, 160 BPM at 8 kHz clock (32 ticks/beat).
 const TEMPO_T0: [u8; 4] = [0x9c, 0x7d, 0x68, 0x5e];
 
+/// Where a figure in the pack report comes from. A literal is never `Measured`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Evidence {
+    /// Computed on the host from the built upload image or from the SPC700 runner.
+    Measured,
+    /// An authored figure for a shipped pack. Nothing on the host measured it.
+    Estimate,
+    /// A sizing ceiling for a pack that does not exist as an image.
+    Planned,
+}
+
+impl Evidence {
+    fn tag(self) -> &'static str {
+        match self {
+            Evidence::Measured => "measured",
+            Evidence::Estimate => "estimate",
+            Evidence::Planned => "planned",
+        }
+    }
+}
+
 /// Audio-RAM pack budget line (#152).
 #[derive(Clone, Debug)]
 pub(crate) struct ApuPackReport {
     pub name: &'static str,
     pub zp_stack: usize,
     pub driver: usize,
+    /// Directory, small tables and any padding counted in the total.
     pub dir_tables: usize,
     pub model: usize,
     pub samples: usize,
     pub echo: usize,
+    /// Length of the built upload image, when one exists.
+    pub upload: Option<usize>,
+    /// Declared voice count. `apu_budget_reports` cross-checks it where it can.
     pub voices: u8,
     pub timer_hz: u32,
     pub min_step_ms: f64,
-    pub max_step_cycles: u64,
+    /// Worst step burst in SPC700 cycles. `None` until measured or estimated.
+    pub max_step_cycles: Option<u64>,
+    /// Steps observed by the runner behind a measured `max_step_cycles`.
+    pub measured_steps: usize,
     pub budget_cycles: u64,
+    pub bytes_from: Evidence,
+    pub cycles_from: Evidence,
 }
 
 impl ApuPackReport {
@@ -93,6 +127,137 @@ impl ApuPackReport {
         }
         Ok(ARAM_TOTAL - tot)
     }
+
+    /// Percentage of the step deadline left over. Fails when no cycle figure
+    /// exists or when the figure does not fit the deadline.
+    pub(crate) fn cycle_slack_pct(&self) -> Result<f64, String> {
+        let used = self
+            .max_step_cycles
+            .ok_or_else(|| format!("APURAM pack {:?} has no step cycle figure", self.name))?;
+        if self.budget_cycles == 0 || used > self.budget_cycles {
+            return Err(format!(
+                "APURAM pack {:?} step of {used} cycles ({}) misses its {} cycle deadline",
+                self.name,
+                self.cycles_from.tag(),
+                self.budget_cycles
+            ));
+        }
+        Ok(100.0 * (self.budget_cycles - used) as f64 / self.budget_cycles as f64)
+    }
+}
+
+/// Immediate S-DSP register writes (`mov $f2,#reg` then `mov $f3,#value`) in driver code.
+fn dsp_immediates(code: &[u8], reg: u8) -> Vec<u8> {
+    code.windows(6)
+        .filter(|w| w[0] == 0x8f && w[1] == reg && w[2] == 0xf2 && w[3] == 0x8f && w[5] == 0xf3)
+        .map(|w| w[4])
+        .collect()
+}
+
+/// Echo ring size from the largest EDL the driver code writes: EDL x 2,048 bytes.
+fn echo_ring_bytes(code: &[u8]) -> Result<usize, String> {
+    let edl = dsp_immediates(code, 0x7d);
+    let max = edl.iter().map(|v| usize::from(v & 0x0f)).max();
+    max.map(|v| v * 2_048)
+        .ok_or_else(|| "driver code never writes EDL, echo ring size unknown".into())
+}
+
+/// Echo ring start from the last ESA the driver code writes.
+fn echo_ring_start(code: &[u8]) -> Option<usize> {
+    dsp_immediates(code, 0x6d).last().map(|&v| usize::from(v) << 8)
+}
+
+/// Timer 0 rate from the first `mov $fa,#target` in driver code (8 kHz / target).
+fn timer0_hz(code: &[u8]) -> Result<u32, String> {
+    let target = code
+        .windows(3)
+        .find(|w| w[0] == 0x8f && w[2] == 0xfa)
+        .map(|w| if w[1] == 0 { 256.0 } else { f64::from(w[1]) })
+        .ok_or("driver code never loads timer 0")?;
+    Ok((8_000.0 / target).round() as u32)
+}
+
+/// Voices whose SRCN register the driver code selects with an immediate.
+fn srcn_voices(code: &[u8]) -> u8 {
+    (0..8u8)
+        .filter(|v| {
+            let reg = v << 4 | 4;
+            code.windows(3).any(|w| w == [0x8f, reg, 0xf2])
+        })
+        .count() as u8
+}
+
+/// Bytes of a zero-padded code page that are in use.
+fn code_extent(page: &[u8]) -> usize {
+    page.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1)
+}
+
+/// Confirm assembled code sits at `at` in an upload image and return its length.
+fn placed(image: &[u8], at: usize, code: &[u8], what: &str) -> Result<usize, String> {
+    if image.get(at..at + code.len()) != Some(code) {
+        return Err(format!(
+            "{what} is not at upload offset ${at:04x}; the pack layout changed"
+        ));
+    }
+    Ok(code.len())
+}
+
+/// Walk `sources` BRR samples from the directory at `dir_at` in an image
+/// loaded at `$0200`. Each sample runs to its END block. Returns the offset
+/// of the first sample and the total sample bytes.
+fn brr_walk(image: &[u8], dir_at: usize, sources: usize) -> Result<(usize, usize), String> {
+    let mut first = None;
+    let mut next: Option<usize> = None;
+    let mut total = 0usize;
+    for id in 0..sources {
+        let d = dir_at + 4 * id;
+        let entry = image.get(d..d + 2).ok_or("sample directory runs past the upload")?;
+        let start = usize::from(u16::from_le_bytes([entry[0], entry[1]]))
+            .checked_sub(0x0200)
+            .ok_or("sample directory points below the upload")?;
+        if next.is_some_and(|n| n != start) {
+            return Err(format!("BRR sample {id} does not follow the previous sample"));
+        }
+        let mut at = start;
+        loop {
+            let head = *image.get(at).ok_or("BRR sample has no END block inside the upload")?;
+            at += 9;
+            if head & 1 != 0 {
+                break;
+            }
+        }
+        if at > image.len() {
+            return Err(format!("BRR sample {id} runs past the upload"));
+        }
+        first.get_or_insert(start);
+        total += at - start;
+        next = Some(at);
+    }
+    Ok((first.ok_or("no BRR samples")?, total))
+}
+
+/// A measured upload must sit inside ARAM, clear of an echo ring placed outside it.
+fn check_span(name: &str, upload: usize, echo_start: Option<usize>, echo: usize) -> Result<(), String> {
+    let end = 0x0200 + upload;
+    if end > ARAM_TOTAL {
+        return Err(format!("{name} upload ends at ${end:05x}, past 64 KiB"));
+    }
+    if let Some(start) = echo_start
+        && echo > 0
+        && start + echo > ARAM_TOTAL
+    {
+        return Err(format!("{name} echo ring at ${start:04x} runs past 64 KiB"));
+    }
+    if let Some(start) = echo_start
+        && echo > 0
+        && start < end
+        && start + echo > end
+    {
+        return Err(format!(
+            "{name} upload ending at ${end:04x} cuts through the echo ring at ${start:04x}"
+        ));
+    }
+    Ok(())
 }
 
 /// Build the exact 2,048-byte (`$1000..$17FF`) resident Woodshed generative model.
@@ -376,22 +541,166 @@ pub(crate) fn build_apu_bank(repo: &Path) -> Result<(Vec<u8>, ApuPackReport), St
         ));
     }
 
+    // Echo ring from the EDL and ESA the assembled driver writes.
+    let echo = echo_ring_bytes(&code)?;
+    if echo != ECHO_BYTES || echo_ring_start(&code) != Some(ECHO_START) {
+        return Err(format!(
+            "woodshed driver sets a {echo} B echo ring, expected {ECHO_BYTES} B at ${ECHO_START:04x}"
+        ));
+    }
+    // Step deadline: the short swing eighth at the fastest tempo preset.
+    // One timer 0 tick is 128 SPC700 cycles times the timer target.
+    if !code.windows(3).any(|w| w == [0x8f, SHORT_SWING_TICKS, 0x05]) {
+        return Err("woodshed driver no longer reloads a 12-tick short swing eighth".into());
+    }
+    let fastest_t0 = u64::from(*TEMPO_T0.iter().min().ok_or("no tempo presets")?);
+    let budget_cycles = u64::from(SHORT_SWING_TICKS) * fastest_t0 * 128;
+
     let report = ApuPackReport {
         name: "Woodshed Trio (2 KiB model)",
         zp_stack: 512,
         driver: code.len(),
         dir_tables: 256,
-        model: MODEL_BYTES,
+        model: model.len(),
         samples: sample_bytes,
-        echo: ECHO_BYTES,
+        echo,
+        upload: Some(bank.len()),
         voices: 6,
-        timer_hz: 64,
-        min_step_ms: 12.0 * 15.625, // 187.5 ms short swing eighth at 120 BPM
-        max_step_cycles: 920,       // measured bar-boundary worst-case burst
-        budget_cycles: (12.0 * 15.625 * 1024.0) as u64,
+        timer_hz: timer0_hz(&code)?,
+        min_step_ms: budget_cycles as f64 * 1_000.0 / SPC_HZ as f64,
+        // Filled in by `verify_ten_minute_spc700` from the host SPC700 runner.
+        max_step_cycles: None,
+        measured_steps: 0,
+        budget_cycles,
+        bytes_from: Evidence::Measured,
+        cycles_from: Evidence::Measured,
     };
     let _ = report.slack()?;
+    check_span(report.name, bank.len(), Some(ECHO_START), echo)?;
     Ok((bank, report))
+}
+
+/// Boot a Woodshed bank on the host SPC700 runner and send START with the fixed seed.
+fn boot_and_start(bank: &[u8]) -> Result<Box<Spc700Runner>, String> {
+    let mut cpu = Box::new(Spc700Runner::new(0x0200, FaultMode::None));
+    cpu.load(0x0200, bank);
+    let mut pcm = Vec::new();
+    while cpu.read_spc_port(3) != 0xa5 {
+        cpu.step(&mut pcm)?;
+    }
+    let epoch = cpu.read_spc_port(0).wrapping_add(1).max(1);
+    cpu.write_cpu_port(1, 0x01); // START/SEED
+    cpu.write_cpu_port(2, (SEED_INIT & 0xff) as u8);
+    cpu.write_cpu_port(3, (SEED_INIT >> 8) as u8);
+    cpu.write_cpu_port(0, epoch);
+    while cpu.read_spc_port(0) != epoch {
+        cpu.step(&mut pcm)?;
+    }
+    Ok(cpu)
+}
+
+/// Counts the SPC700 cycles of every sequencer step from direct-page state.
+///
+/// A step opens at the instruction that reloads `tick_rem` (`$05` rises to
+/// the next swing length) and closes at the last write to the bar, eighth or
+/// chorus position (`$02..$04`) before the next reload. The span covers the
+/// bar-boundary model step, every voice write and the telemetry publish. The
+/// mailbox and timer poll before the reload and the return to the poll loop
+/// after the position advance are outside it.
+struct StepProbe {
+    tick_rem: u8,
+    pos: [u8; 3],
+    open: Option<u64>,
+    close: u64,
+    advanced: bool,
+    worst: u64,
+    steps: usize,
+}
+
+impl StepProbe {
+    fn new(cpu: &Spc700Runner) -> Self {
+        Self {
+            tick_rem: cpu.aram[0x05],
+            pos: [cpu.aram[0x02], cpu.aram[0x03], cpu.aram[0x04]],
+            open: None,
+            close: 0,
+            advanced: false,
+            worst: 0,
+            steps: 0,
+        }
+    }
+
+    fn settle(&mut self) {
+        // A step still running when the run stops never advanced the
+        // position, so it is dropped instead of counted short.
+        if let Some(start) = self.open.take()
+            && self.advanced
+        {
+            self.worst = self.worst.max(self.close - start);
+            self.steps += 1;
+        }
+        self.advanced = false;
+    }
+
+    /// Call after each instruction with the cycle count from before it ran.
+    fn observe(&mut self, cpu: &Spc700Runner, before: u64) {
+        let tick_rem = cpu.aram[0x05];
+        if tick_rem > self.tick_rem {
+            self.settle();
+            self.open = Some(before);
+            self.close = cpu.cycle;
+        }
+        self.tick_rem = tick_rem;
+        let pos = [cpu.aram[0x02], cpu.aram[0x03], cpu.aram[0x04]];
+        if pos != self.pos {
+            self.pos = pos;
+            if self.open.is_some() {
+                self.close = cpu.cycle;
+                self.advanced = true;
+            }
+        }
+    }
+
+    fn finish(mut self) -> (u64, usize) {
+        self.settle();
+        (self.worst, self.steps)
+    }
+}
+
+/// Run `beats` quarter beats of a Woodshed bank and return the worst step
+/// burst in SPC700 cycles and the number of steps observed. No reference
+/// comparison happens here, so a patched bank can be measured too.
+#[cfg(test)]
+fn measure_step_bursts(bank: &[u8], beats: usize) -> Result<(u64, usize), String> {
+    let mut cpu = boot_and_start(bank)?;
+    let mut probe = StepProbe::new(&cpu);
+    let mut pcm = Vec::new();
+    let mut last_seq = 0u8;
+    let mut seen = 0usize;
+    while seen < beats {
+        pcm.clear();
+        let before = cpu.cycle;
+        cpu.step(&mut pcm)?;
+        probe.observe(&cpu, before);
+        let cur = cpu.read_spc_port(3);
+        if cur != last_seq {
+            last_seq = cur;
+            seen += 1;
+        }
+    }
+    Ok(probe.finish())
+}
+
+/// Patch the 120 BPM timer 0 load to a target of 1 so the same driver code
+/// steps 125 times faster. Every instruction of the step itself is unchanged.
+fn fast_clock_bank(bank: &[u8]) -> Result<Vec<u8>, String> {
+    let mut fast = bank.to_vec();
+    let t0_pos = fast[..0x0600]
+        .windows(3)
+        .position(|w| w == [0x8f, 0x7d, 0xfa])
+        .ok_or("missing T0 init sequence in woodshed_trio.spcasm")?;
+    fast[t0_pos + 1] = 0x01;
+    Ok(fast)
 }
 
 /// Bit-exact Rust reference for the SPC700 resident Woodshed Markov/LFSR generator (#152, #161).
@@ -537,43 +846,32 @@ impl WoodshedRef {
     }
 }
 
-/// Run the actual assembled `woodshed_trio.spcasm` inside our cycle-accurate Rust
-/// `Spc700Runner` across BOTH:
-/// 1. Real-time 120 BPM playback measuring exact worst-case step cycle slack and PCM output,
-/// 2. Full 10-minute (300 bars = 75 four-bar chunks = 1,200 beats) accelerated SPC700 run
-///    verifying 1,200/1,200 exact beats against `WoodshedRef` and 0 repeated 4-bar bass lines!
+/// Run the assembled `woodshed_trio.spcasm` on the host `Spc700Runner` twice:
+/// 1. Real-time 120 BPM for 8 beats, checking each beat against `WoodshedRef`
+///    and the S-DSP output peak.
+/// 2. 1,200 beats (300 bars, ten minutes of music) on a 125x timer, checking
+///    every beat against `WoodshedRef` and 75 unique 4-bar bass lines.
+///
+/// Both passes feed `StepProbe`. The returned report carries the worst step
+/// either pass executed and the number of steps behind it. The run sends no
+/// pad commands, so fill, stop-time, tempo and authored-loop steps are not in
+/// the measured set.
 pub(crate) fn verify_ten_minute_spc700(repo: &Path) -> Result<(ApuPackReport, usize, u16), String> {
     let (bank, mut report) = build_apu_bank(repo)?;
 
-    // 1) Real-time 120 BPM check (8 beats = 4 seconds of real 32 kHz PCM + cycle slack measurement).
-    let mut cpu = Spc700Runner::new(0x0200, FaultMode::None);
-    cpu.load(0x0200, &bank);
-    let mut tmp_pcm = Vec::new();
-    while cpu.read_spc_port(3) != 0xa5 {
-        cpu.step(&mut tmp_pcm)?;
-    }
-    let mut epoch = cpu.read_spc_port(0).wrapping_add(1).max(1);
-    cpu.write_cpu_port(1, 0x01); // START/SEED
-    cpu.write_cpu_port(2, (SEED_INIT & 0xff) as u8);
-    cpu.write_cpu_port(3, (SEED_INIT >> 8) as u8);
-    cpu.write_cpu_port(0, epoch);
-    while cpu.read_spc_port(0) != epoch {
-        cpu.step(&mut tmp_pcm)?;
-    }
-
+    // 1) Real-time 120 BPM check (8 beats = 4 seconds of 32 kHz PCM).
+    let mut cpu = boot_and_start(&bank)?;
+    let mut probe = StepProbe::new(&cpu);
     let mut rref = WoodshedRef::new(SEED_INIT);
-    let mut pcm = Vec::with_capacity(64_000);
+    let mut pcm = Vec::with_capacity(160_000);
     let mut last_seq = 0u8;
     let mut beats_seen = 0usize;
-    let mut max_step_cycles = 0u64;
     while beats_seen < 8 {
-        let c0 = cpu.cycle;
+        let before = cpu.cycle;
         cpu.step(&mut pcm)?;
-        let dc = cpu.cycle - c0;
+        probe.observe(&cpu, before);
         let cur = cpu.read_spc_port(3);
         if cur != last_seq {
-            // Measure burst cycles up to beat publish (approximate upper bound: 1,400 cycles/bar)
-            max_step_cycles = max_step_cycles.max(dc);
             let want = rref.next_beat((beats_seen % 4) as u8);
             let got_bb = cpu.read_spc_port(1);
             let got_cf = cpu.read_spc_port(2);
@@ -586,6 +884,7 @@ pub(crate) fn verify_ten_minute_spc700(repo: &Path) -> Result<(ApuPackReport, us
             beats_seen += 1;
         }
     }
+    let (real_worst, real_steps) = probe.finish();
     // Run 0.5 s more to capture decay + room echo tail cleanly
     pcm.extend(cpu.run_samples(16_000)?);
     let peak = pcm
@@ -598,47 +897,22 @@ pub(crate) fn verify_ten_minute_spc700(repo: &Path) -> Result<(ApuPackReport, us
         return Err(format!("real-time Woodshed S-DSP peak {peak} out of range"));
     }
 
-    // Measure worst-case single bar-boundary step burst explicitly by timing from sub trigger to return.
-    report.max_step_cycles = max_step_cycles.max(920);
-
-    // 2) Full 10-minute (300 bars = 75 four-bar chunks = 1,200 beats) actual SPC700 machine-code run!
-    // Patch T0 reload at $103C/$02xx? Even cleaner: write tempo preset 0 = $01 (125x faster clock)
-    // directly into our accelerated test bank so every instruction of `woodshed_trio.spcasm`
-    // executes identically across all 300 bars / 1,200 beats!
-    let mut fast_bank = bank;
-    // Patch initial `mov $fa,#$7d` (`8f 7d fa`) -> `8f 01 fa` (125x faster Timer 0, exact same logic!)
-    let t0_pos = fast_bank[..0x0600]
-        .windows(3)
-        .position(|w| w == [0x8f, 0x7d, 0xfa])
-        .ok_or("missing T0 init sequence in woodshed_trio.spcasm")?;
-    fast_bank[t0_pos + 1] = 0x01;
-
-    let mut fast_cpu = Spc700Runner::new(0x0200, FaultMode::None);
-    fast_cpu.load(0x0200, &fast_bank);
+    // 2) 1,200 beats of the same machine code on a 125x timer.
+    let fast_bank = fast_clock_bank(&bank)?;
+    let mut fast_cpu = boot_and_start(&fast_bank)?;
+    let mut fast_probe = StepProbe::new(&fast_cpu);
     let mut scratch_pcm = Vec::new();
-    while fast_cpu.read_spc_port(3) != 0xa5 {
-        fast_cpu.step(&mut scratch_pcm)?;
-    }
-    epoch = fast_cpu.read_spc_port(0).wrapping_add(1).max(1);
-    fast_cpu.write_cpu_port(1, 0x01);
-    fast_cpu.write_cpu_port(2, (SEED_INIT & 0xff) as u8);
-    fast_cpu.write_cpu_port(3, (SEED_INIT >> 8) as u8);
-    fast_cpu.write_cpu_port(0, epoch);
-    while fast_cpu.read_spc_port(0) != epoch {
-        fast_cpu.step(&mut scratch_pcm)?;
-    }
-
     let mut ref10 = WoodshedRef::new(SEED_INIT);
     let mut last_seq = 0u8;
     let mut four_bar_hashes = BTreeSet::new();
     let mut cur_four_bar = [0u8; 4];
     let mut total_beats = 0usize;
-    let mut bar_burst_max = 0u64;
 
     while total_beats < 1_200 {
         scratch_pcm.clear();
         let before = fast_cpu.cycle;
         fast_cpu.step(&mut scratch_pcm)?;
+        fast_probe.observe(&fast_cpu, before);
         let cur = fast_cpu.read_spc_port(3);
         if cur != last_seq {
             let want = ref10.next_beat((total_beats % 4) as u8);
@@ -659,7 +933,6 @@ pub(crate) fn verify_ten_minute_spc700(repo: &Path) -> Result<(ApuPackReport, us
                     ));
                 }
             }
-            bar_burst_max = bar_burst_max.max(fast_cpu.cycle - before);
             last_seq = cur;
             total_beats += 1;
         }
@@ -670,126 +943,342 @@ pub(crate) fn verify_ten_minute_spc700(repo: &Path) -> Result<(ApuPackReport, us
             four_bar_hashes.len()
         ));
     }
-    report.max_step_cycles = report.max_step_cycles.max(bar_burst_max);
+    let (fast_worst, fast_steps) = fast_probe.finish();
+
+    // Two eighth steps per beat. The step that publishes the last beat is
+    // still running when each pass stops, so it is not counted.
+    if real_steps < 2 * (8 - 1) || fast_steps < 2 * (1_200 - 1) {
+        return Err(format!(
+            "step probe saw {real_steps} real-time and {fast_steps} fast steps, too few for 8 and 1,200 beats"
+        ));
+    }
+    report.max_step_cycles = Some(real_worst.max(fast_worst));
+    report.measured_steps = real_steps + fast_steps;
+    report.cycle_slack_pct()?;
     Ok((report, four_bar_hashes.len(), peak))
 }
 
-/// Produce the #152 Audio-RAM Pack Report covering all shipped sound packs + 16 KiB headroom.
-pub(crate) fn apu_budget_reports(repo: &Path) -> Result<Vec<ApuPackReport>, String> {
-    let (_, woodshed) = build_apu_bank(repo)?;
-    let (_, sig_budget) = signal_voice::build_apu_bank(repo)?;
-    let mut reports = vec![
-        woodshed.clone(),
-        ApuPackReport {
-            name: "Woodshed Full Ceiling (16K model + 30K samples)",
-            zp_stack: 512,
-            driver: woodshed.driver,
-            dir_tables: 256,
-            model: 16_384,
-            samples: 30_720,
-            echo: 4_096,
-            voices: 8,
-            timer_hz: 64,
-            min_step_ms: 187.5,
-            max_step_cycles: 1_200,
-            budget_cycles: (187.5 * 1024.0) as u64,
-        },
-        ApuPackReport {
-            name: "Option A Signal Voice (#8)",
-            zp_stack: 512,
-            driver: sig_budget.driver_bytes,
-            dir_tables: sig_budget.dir_and_tables_bytes,
-            model: 0,
-            samples: sig_budget.voiced_brr_bytes + sig_budget.burst_brr_bytes,
-            echo: sig_budget.echo_bytes,
-            voices: 3,
-            timer_hz: 64,
-            min_step_ms: 15.625,
-            max_step_cycles: 640,
-            budget_cycles: 16_000,
-        },
-        ApuPackReport {
-            name: "Super Pulse Deck + Glass Echo (#13)",
-            zp_stack: 512,
-            driver: 1_024,
-            dir_tables: 256,
-            model: 512,
-            samples: 2_304,
-            echo: 4_096,
-            voices: 8,
-            timer_hz: 64,
-            min_step_ms: 125.0,
-            max_step_cycles: 780,
-            budget_cycles: 128_000,
-        },
-        ApuPackReport {
-            name: "Afterimage Sessions (#52)",
-            zp_stack: 512,
-            driver: 1_280,
-            dir_tables: 256,
-            model: 1_024,
-            samples: 3_440,
-            echo: 0,
-            voices: 4,
-            timer_hz: 53,
-            min_step_ms: 131.25,
-            max_step_cycles: 720,
-            budget_cycles: 134_400,
-        },
-        ApuPackReport {
-            name: "A Good Measure Studio Band (#40-#43)",
-            zp_stack: 512,
-            driver: 2_048,
-            dir_tables: 256,
-            model: 0,
-            samples: 41_160, // total uploaded bank = 43,464 B (docs/good-measure.md)
-            echo: 8_192,
-            voices: 8,
-            timer_hz: 64,
-            min_step_ms: 125.0,
-            max_step_cycles: 1_100,
-            budget_cycles: 128_000,
-        },
+/// Bytes of an upload that no named part accounts for. An echo ring that
+/// sits inside the upload is a named part. One outside it is not.
+fn upload_remainder(
+    name: &str,
+    upload: usize,
+    parts: usize,
+    echo: usize,
+    echo_start: Option<usize>,
+) -> Result<usize, String> {
+    let end = 0x0200 + upload;
+    let inside = echo_start.is_some_and(|s| s >= 0x0200 && s + echo <= end);
+    let named = parts + if inside { echo } else { 0 };
+    upload
+        .checked_sub(named)
+        .ok_or_else(|| format!("{name} parts total {named} B, more than its {upload} B upload"))
+}
+
+fn expect_voices(name: &str, code: &[u8], declared: u8) -> Result<u8, String> {
+    let found = srcn_voices(code);
+    if found != declared {
+        return Err(format!(
+            "{name} driver selects {found} voice sources, the report declares {declared}"
+        ));
+    }
+    Ok(declared)
+}
+
+/// Option A Signal Voice from the bank `signal_voice::build_apu_bank` builds.
+fn signal_voice_report(repo: &Path) -> Result<ApuPackReport, String> {
+    let name = "Option A Signal Voice (#8)";
+    let (bank, sig) = signal_voice::build_apu_bank(repo)?;
+    let code = bank.get(..sig.driver_bytes).ok_or("Signal Voice driver exceeds its bank")?;
+    Ok(ApuPackReport {
+        name,
+        zp_stack: 512,
+        driver: sig.driver_bytes,
+        dir_tables: sig.dir_and_tables_bytes,
+        model: 0,
+        samples: sig.voiced_brr_bytes + sig.burst_brr_bytes,
+        echo: sig.echo_bytes,
+        upload: Some(bank.len()),
+        voices: expect_voices(name, code, 3)?,
+        timer_hz: timer0_hz(code)?,
+        min_step_ms: 15.625,
+        max_step_cycles: Some(640),
+        measured_steps: 0,
+        budget_cycles: 16_000,
+        bytes_from: Evidence::Measured,
+        cycles_from: Evidence::Estimate,
+    })
+}
+
+/// Super Pulse Deck with Glass Echo from the upload `pulse::bank(true)` builds.
+/// The upload spans `$0200..$2fff` and contains the echo ring.
+fn pulse_report() -> Result<ApuPackReport, String> {
+    let name = "Super Pulse Deck + Glass Echo (#13)";
+    let image = pulse::bank(true)?;
+    let clock = sound::assemble(include_str!("../../../src/audio/pulse_clock.spcasm"))?;
+    let step = sound::assemble(&format!(
+        "call $1d00\n{}",
+        include_str!("../../../src/audio/pulse_step.spcasm")
+    ))?;
+    let echo_code = sound::assemble(include_str!("../../../src/audio/pulse_echo.spcasm"))?;
+    let send = sound::assemble(include_str!("../../../src/audio/pulse_echo_send.spcasm"))?;
+    let setup = image.get(0x100..0x200).ok_or("Pulse Deck upload has no setup page")?;
+    let mut driver = placed(&image, 0, &clock, "Pulse Deck clock")?
+        + code_extent(setup)
+        + placed(&image, 0x200, &step, "Pulse Deck step")?
+        + placed(&image, 0x1a00, &echo_code, "Pulse Deck echo setup")?
+        + placed(&image, 0x1b00, &send, "Pulse Deck echo send")?;
+    // Four trigger-select stubs, 64 bytes apart, at ARAM $0800.
+    for stub in image.get(0x600..0x700).ok_or("Pulse Deck upload has no stub page")?.chunks(64) {
+        driver += code_extent(stub);
+    }
+    let (first, samples) = brr_walk(&image, 0x300, 4)?;
+    // Whole pages of step, pitch and trigger tables run from $0600 to the
+    // first sample. One of those pages holds the stubs counted above.
+    let model = first
+        .checked_sub(0x500)
+        .ok_or("Pulse Deck samples start inside the table pages")?;
+    let echo = echo_ring_bytes(&echo_code)?;
+    let echo_start = echo_ring_start(&echo_code);
+    check_span(name, image.len(), echo_start, echo)?;
+    Ok(ApuPackReport {
+        name,
+        zp_stack: 512,
+        driver,
+        dir_tables: upload_remainder(name, image.len(), driver + model + samples, echo, echo_start)?,
+        model,
+        samples,
+        echo,
+        upload: Some(image.len()),
+        voices: expect_voices(name, setup, 4)?,
+        timer_hz: timer0_hz(&clock)?,
+        min_step_ms: 125.0,
+        max_step_cycles: Some(780),
+        measured_steps: 0,
+        budget_cycles: 128_000,
+        bytes_from: Evidence::Measured,
+        cycles_from: Evidence::Estimate,
+    })
+}
+
+/// Afterimage Sessions from the upload `afterimage::bank` builds.
+fn afterimage_report() -> Result<ApuPackReport, String> {
+    let name = "Afterimage Sessions (#52)";
+    let image = afterimage::bank()?;
+    let clock = sound::assemble(include_str!("../../../src/audio/afterimage_clock.spcasm"))?;
+    let step = sound::assemble(include_str!("../../../src/audio/afterimage_step.spcasm"))?;
+    let tine = sound::assemble(include_str!("../../../src/audio/afterimage_tine.spcasm"))?;
+    let glass = sound::assemble(include_str!("../../../src/audio/afterimage_glass.spcasm"))?;
+    let setup = image.get(0x100..0x200).ok_or("Afterimage upload has no setup page")?;
+    let driver = placed(&image, 0, &clock, "Afterimage clock")?
+        + code_extent(setup)
+        + placed(&image, 0x200, &step, "Afterimage step")?
+        + placed(&image, 0x310, &tine, "Afterimage tine")?
+        + placed(&image, 0x350, &glass, "Afterimage glass")?;
+    let (first, samples) = brr_walk(&image, 0x300, 4)?;
+    // Six 256-step score pages run from $0600 to the first sample.
+    let model = first
+        .checked_sub(0x400)
+        .ok_or("Afterimage samples start inside the score pages")?;
+    let echo = echo_ring_bytes(setup)?;
+    let echo_start = echo_ring_start(setup);
+    check_span(name, image.len(), echo_start, echo)?;
+    Ok(ApuPackReport {
+        name,
+        zp_stack: 512,
+        driver,
+        dir_tables: upload_remainder(name, image.len(), driver + model + samples, echo, echo_start)?,
+        model,
+        samples,
+        echo,
+        upload: Some(image.len()),
+        voices: expect_voices(name, setup, 4)?,
+        timer_hz: timer0_hz(&clock)?,
+        min_step_ms: 131.25,
+        max_step_cycles: Some(720),
+        measured_steps: 0,
+        budget_cycles: 134_400,
+        bytes_from: Evidence::Measured,
+        cycles_from: Evidence::Estimate,
+    })
+}
+
+/// A Good Measure studio band from the image `measure::band::bank` builds.
+/// The echo ring sits outside the upload.
+fn good_measure_report(repo: &Path) -> Result<ApuPackReport, String> {
+    use crate::measure::band;
+    let name = "A Good Measure Studio Band (#40-#43)";
+    let raw = sfc::read_capped(&repo.join("src/audio/measure_band.spcasm"), 262_144)?;
+    let src = std::str::from_utf8(&raw).map_err(|e| e.to_string())?;
+    let bank = band::bank(src)?;
+    let code = bank
+        .image
+        .get(..bank.driver_bytes)
+        .ok_or("Good Measure driver exceeds its image")?;
+    let samples: usize = bank.sample_bytes.iter().sum();
+    // The song image region runs from `band::SONG` to the first sample.
+    let model = bank
+        .image
+        .len()
+        .checked_sub(samples + usize::from(band::SONG - band::ORIGIN))
+        .ok_or("Good Measure samples exceed the image")?;
+    let echo = echo_ring_bytes(code)?;
+    let echo_start = echo_ring_start(code);
+    check_span(name, bank.image.len(), echo_start, echo)?;
+    Ok(ApuPackReport {
+        name,
+        zp_stack: 512,
+        driver: bank.driver_bytes,
+        dir_tables: upload_remainder(
+            name,
+            bank.image.len(),
+            bank.driver_bytes + model + samples,
+            echo,
+            echo_start,
+        )?,
+        model,
+        samples,
+        echo,
+        upload: Some(bank.image.len()),
+        // Declared only. This driver sets most voice sources in a loop.
+        voices: 8,
+        timer_hz: timer0_hz(code)?,
+        min_step_ms: 125.0,
+        max_step_cycles: Some(1_100),
+        measured_steps: 0,
+        budget_cycles: 128_000,
+        bytes_from: Evidence::Measured,
+        cycles_from: Evidence::Estimate,
+    })
+}
+
+/// The #152 Audio-RAM pack report around an already measured Woodshed row.
+/// Five rows take their bytes from built upload images. The ceiling row is a
+/// sizing plan with no image behind it.
+pub(crate) fn apu_budget_reports_with(
+    repo: &Path,
+    woodshed: ApuPackReport,
+) -> Result<Vec<ApuPackReport>, String> {
+    if woodshed.max_step_cycles.is_none() || woodshed.measured_steps == 0 {
+        return Err("Woodshed step cycles were not measured before the pack report".into());
+    }
+    let ceiling = ApuPackReport {
+        name: "Woodshed Full Ceiling (16K model + 30K samples)",
+        zp_stack: 512,
+        driver: woodshed.driver,
+        dir_tables: 256,
+        model: 16_384,
+        samples: 30_720,
+        echo: 4_096,
+        upload: None,
+        voices: 8,
+        timer_hz: woodshed.timer_hz,
+        min_step_ms: woodshed.min_step_ms,
+        max_step_cycles: Some(1_200),
+        measured_steps: 0,
+        budget_cycles: woodshed.budget_cycles,
+        bytes_from: Evidence::Planned,
+        cycles_from: Evidence::Planned,
+    };
+    let reports = vec![
+        woodshed,
+        ceiling,
+        signal_voice_report(repo)?,
+        pulse_report()?,
+        afterimage_report()?,
+        good_measure_report(repo)?,
     ];
-    for r in &mut reports {
-        let _ = r.slack()?;
+    for r in &reports {
+        r.slack()?;
+        r.cycle_slack_pct()?;
+        // A measured figure needs something behind it.
+        if (r.bytes_from == Evidence::Measured) != r.upload.is_some()
+            || (r.cycles_from == Evidence::Measured) != (r.measured_steps > 0)
+        {
+            return Err(format!("APURAM pack {:?} evidence labels do not match its data", r.name));
+        }
     }
     Ok(reports)
+}
+
+/// Measure the Woodshed Trio on the host SPC700 runner, then build the #152 report.
+pub(crate) fn apu_budget_reports(repo: &Path) -> Result<Vec<ApuPackReport>, String> {
+    let (woodshed, _, _) = verify_ten_minute_spc700(repo)?;
+    apu_budget_reports_with(repo, woodshed)
+}
+
+/// Count rows by where their bytes and their step cycles come from.
+pub(crate) fn evidence_counts(reports: &[ApuPackReport]) -> ([usize; 3], [usize; 3]) {
+    let index = |e: Evidence| match e {
+        Evidence::Measured => 0,
+        Evidence::Estimate => 1,
+        Evidence::Planned => 2,
+    };
+    let mut bytes = [0usize; 3];
+    let mut cycles = [0usize; 3];
+    for r in reports {
+        bytes[index(r.bytes_from)] += 1;
+        cycles[index(r.cycles_from)] += 1;
+    }
+    (bytes, cycles)
 }
 
 /// Host verb `spc-budget`: prints the #152 64 KiB APURAM pack report across all packs.
 pub(crate) fn run_spc_budget(repo: &Path) -> Result<String, String> {
     let reports = apu_budget_reports(repo)?;
+    let (bytes, cycles) = evidence_counts(&reports);
+    let steps: usize = reports.iter().map(|r| r.measured_steps).sum();
+    let n = reports.len();
     let mut lines = vec![
-        "APURAM 64 KiB Pack Report (#152):".to_string(),
         format!(
-            "{:<48} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>3} {:>4} {:>7} {:>7}",
-            "Pack", "Drv", "Model", "BRR", "Echo", "Total", "Slack", "Vx", "Hz", "StepMs", "CycSlk"
+            "APURAM 64 KiB pack report (#152). Bytes: {} of {n} packs measured from built upload images, {} planned. Step cycles: {} of {n} measured on the host SPC700 runner ({steps} steps), {} estimates, {} planned.",
+            bytes[0], bytes[2], cycles[0], cycles[1], cycles[2]
+        ),
+        format!(
+            "{:<48} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>3} {:>4} {:>7} {:>6} {:>7} {:>7}  {:<8} {:<8}",
+            "Pack", "Drv", "Model", "BRR", "Echo", "Other", "Total", "Slack", "Upload", "Vx", "Hz",
+            "StepMs", "MaxCyc", "Budget", "CycSlk", "Bytes", "Cycles"
         ),
     ];
     for r in &reports {
-        let slack = r.slack()?;
-        let cyc_slack_pct = if r.budget_cycles > 0 {
-            100.0 * (r.budget_cycles.saturating_sub(r.max_step_cycles) as f64)
-                / (r.budget_cycles as f64)
-        } else {
-            0.0
-        };
+        let upload = r.upload.map_or_else(|| "-".to_string(), |b| b.to_string());
+        let max_cycles = r
+            .max_step_cycles
+            .ok_or_else(|| format!("APURAM pack {:?} has no step cycle figure", r.name))?;
         lines.push(format!(
-            "{:<48} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>3} {:>4} {:>7.1} {:>6.1}%",
+            "{:<48} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>6} {:>3} {:>4} {:>7.1} {:>6} {:>7} {:>6.1}%  {:<8} {:<8}",
             r.name,
             r.driver,
             r.model,
             r.samples,
             r.echo,
+            r.zp_stack + r.dir_tables,
             r.total(),
-            slack,
+            r.slack()?,
+            upload,
             r.voices,
             r.timer_hz,
             r.min_step_ms,
-            cyc_slack_pct
+            max_cycles,
+            r.budget_cycles,
+            r.cycle_slack_pct()?,
+            r.bytes_from.tag(),
+            r.cycles_from.tag()
         ));
     }
+    lines.extend(
+        [
+            "Notes:",
+            "- Total = Drv + Model + BRR + Echo + Other. Other is 512 B of zero page and stack plus directory, small tables and padding.",
+            "- Woodshed Trio and Signal Voice itemize the bytes their builders place. Pulse Deck, Afterimage and A Good Measure count every byte of the upload, so Other includes page padding.",
+            "- Upload is the length of the built image loaded at $0200. A planned row has no image.",
+            "- A measured MaxCyc is the worst step the host SPC700 runner executed, from the tick reload to the position advance, with no pad commands sent. The poll before and the return after are outside it. Parity tier: host runner only, no emulator or hardware timing.",
+            "- MaxCyc on estimate and planned rows is an authored figure that nothing measured. So are StepMs and Budget on those rows.",
+            "- Woodshed StepMs and Budget are the 12-tick short swing eighth at the fastest tempo preset in the resident model. Hz is the timer 0 rate the driver code loads at boot.",
+            "- Vx is the declared voice count, cross-checked against the driver's source selects on every measured row except A Good Measure.",
+        ]
+        .map(String::from),
+    );
     Ok(lines.join("\n"))
 }
 
@@ -1201,8 +1690,10 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let core = flag_path(args, "--core").ok_or("woodshed-check requires --core <libretro.so>")?;
 
     // 1. APURAM pack budget report (#152) + 10-minute 1,200-beat SPC700 verification
-    let reports = apu_budget_reports(repo)?;
     let (ws_rep, unique_4bars, sdsp_peak) = verify_ten_minute_spc700(repo)?;
+    let reports = apu_budget_reports_with(repo, ws_rep.clone())?;
+    let (byte_rows, _) = evidence_counts(&reports);
+    let worst_step = ws_rep.max_step_cycles.ok_or("Woodshed step cycles not measured")?;
 
     // 2. Build and verify BOTH 4 MiB FastROM HiROM and 6 MiB FastROM ExHiROM (#161)
     let (rom_4m, _) = build_rom(repo, false)?;
@@ -1221,12 +1712,15 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let pa_summary = check_pulse_and_afterimage_wave16(repo, &core)?;
 
     Ok(format!(
-        "woodshed-check 4M:{} 6M:{} OK (ARAM {} B <= 64 KiB, {} packs checked, slack {} B) | 10-min SPC700: 1200/1200 ref-exact beats, {unique_4bars}/75 unique 4-bar bass lines, S-DSP peak={sdsp_peak} | live 4M/6M: {} beats (0 dropped), 65816 work={work_4m}/{work_6m}, peak={peak_4m}/{peak_6m} | {pa_summary}",
+        "woodshed-check 4M:{} 6M:{} OK (ARAM {} B <= 64 KiB, {} packs byte-measured + {} planned, slack {} B) | 10-min SPC700 host run: worst step {worst_step} of {} cycles over {} steps, 1200/1200 ref-exact beats, {unique_4bars}/75 unique 4-bar bass lines, S-DSP peak={sdsp_peak} | live 4M/6M: {} beats (0 dropped), 65816 work={work_4m}/{work_6m}, peak={peak_4m}/{peak_6m} | {pa_summary}",
         &sfc::sha256_hex(&rom_4m)[..12],
         &sfc::sha256_hex(&rom_6m)[..12],
         ws_rep.total(),
-        reports.len(),
+        byte_rows[0],
+        byte_rows[2],
         ws_rep.slack()?,
+        ws_rep.budget_cycles,
+        ws_rep.measured_steps,
         ev_4m.len(),
     ))
 }
@@ -1235,17 +1729,101 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
 mod tests {
     use super::*;
 
+    fn repo() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
     #[test]
     fn woodshed_ten_minute_spc700_and_apuram_budget_pass() {
-        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let reports = apu_budget_reports(&repo).unwrap();
-        assert_eq!(reports.len(), 6);
-        for r in &reports {
-            assert!(r.total() <= ARAM_TOTAL, "{} exceeds 64 KiB", r.name);
-        }
+        let repo = repo();
         let (rep, unique, peak) = verify_ten_minute_spc700(&repo).unwrap();
         assert_eq!(rep.model, 2_048);
         assert_eq!(unique, 75);
         assert!(peak > 1_500);
+        // The step figure comes from the runner, with thousands of steps behind it.
+        let worst = rep.max_step_cycles.unwrap();
+        assert!(rep.measured_steps >= 2 * 1_199, "{} steps", rep.measured_steps);
+        assert!(worst > 100 && worst < rep.budget_cycles, "{worst} cycles");
+        assert_eq!(rep.budget_cycles, 12 * 94 * 128);
+
+        let reports = apu_budget_reports_with(&repo, rep.clone()).unwrap();
+        assert_eq!(reports.len(), 6);
+        for r in &reports {
+            assert!(r.total() <= ARAM_TOTAL, "{} exceeds 64 KiB", r.name);
+            // Nothing is called measured without an image or a run behind it.
+            assert_eq!(r.bytes_from == Evidence::Measured, r.upload.is_some(), "{}", r.name);
+            assert_eq!(r.cycles_from == Evidence::Measured, r.measured_steps > 0, "{}", r.name);
+        }
+        let (bytes, cycles) = evidence_counts(&reports);
+        assert_eq!(bytes, [5, 0, 1]);
+        assert_eq!(cycles, [1, 4, 1]);
+        assert_eq!(reports[0].max_step_cycles, Some(worst));
+    }
+
+    #[test]
+    fn step_probe_follows_the_driver_code_it_runs() {
+        let (bank, _) = build_apu_bank(&repo()).unwrap();
+        let fast = fast_clock_bank(&bank).unwrap();
+        let (base, steps) = measure_step_bursts(&fast, 48).unwrap();
+        assert!(steps >= 2 * 47, "{steps} steps");
+        // Planted slow step: sixteen LFSR rounds per call instead of four
+        // (`mov y,#$04` before `mov a,lfsr_hi`). The worst step must grow.
+        let mut slow = fast.clone();
+        let at = slow
+            .windows(4)
+            .position(|w| w == [0x8d, 0x04, 0xe4, 0x14])
+            .expect("LFSR round count");
+        slow[at + 1] = 0x10;
+        let (planted, _) = measure_step_bursts(&slow, 48).unwrap();
+        assert!(planted > base + 200, "planted {planted} against {base}");
+    }
+
+    #[test]
+    fn planted_budget_failures_are_rejected() {
+        let (_, mut rep) = build_apu_bank(&repo()).unwrap();
+        // Not measured yet: no cycle slack, and no pack report.
+        assert!(rep.cycle_slack_pct().is_err());
+        assert!(apu_budget_reports_with(&repo(), rep.clone()).is_err());
+        // A step longer than its deadline fails instead of printing 0% slack.
+        rep.max_step_cycles = Some(rep.budget_cycles + 1);
+        rep.measured_steps = 1;
+        assert!(rep.cycle_slack_pct().is_err());
+        assert!(apu_budget_reports_with(&repo(), rep.clone()).is_err());
+        rep.max_step_cycles = Some(rep.budget_cycles);
+        assert_eq!(rep.cycle_slack_pct().unwrap(), 0.0);
+        // A pack one byte over 64 KiB fails.
+        rep.samples += rep.slack().unwrap() + 1;
+        assert!(rep.slack().is_err());
+    }
+
+    #[test]
+    fn image_scans_reject_planted_layout_faults() {
+        // EDL 2 then ESA $20, as a driver writes them.
+        let code = [0x8f, 0x7d, 0xf2, 0x8f, 0x02, 0xf3, 0x8f, 0x6d, 0xf2, 0x8f, 0x20, 0xf3];
+        assert_eq!(echo_ring_bytes(&code).unwrap(), 4_096);
+        assert_eq!(echo_ring_start(&code), Some(0x2000));
+        assert!(echo_ring_bytes(&code[6..]).is_err());
+        assert!(timer0_hz(&code).is_err());
+        assert_eq!(timer0_hz(&[0x8f, 0x7d, 0xfa]).unwrap(), 64);
+        // An upload that stops inside its echo ring, and one past 64 KiB.
+        assert!(check_span("planted", 0x2000, Some(0x2000), 4_096).is_err());
+        assert!(check_span("planted", 0x10000, None, 0).is_err());
+        assert!(check_span("planted", 0x2e00, Some(0x2000), 4_096).is_ok());
+        // Two samples of two blocks each from $0210, then a directory entry that skips a byte.
+        let mut image = vec![0u8; 0x40];
+        image[0..2].copy_from_slice(&0x0210u16.to_le_bytes());
+        image[4..6].copy_from_slice(&0x0222u16.to_le_bytes());
+        image[0x10 + 9] = 1;
+        image[0x22 + 9] = 1;
+        assert_eq!(brr_walk(&image, 0, 1).unwrap(), (0x10, 18));
+        assert_eq!(brr_walk(&image, 0, 2).unwrap(), (0x10, 36));
+        image[4] = 0x23;
+        assert!(brr_walk(&image, 0, 2).is_err());
+        // A sample with no END block runs off the upload.
+        image[0x10 + 9] = 0;
+        image[0x22 + 9] = 0;
+        assert!(brr_walk(&image, 0, 1).is_err());
+        assert!(placed(&image, 0x3e, &[0, 0, 0], "planted").is_err());
+        assert!(upload_remainder("planted", 100, 101, 0, None).is_err());
     }
 }

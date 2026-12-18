@@ -1,11 +1,18 @@
 //! Japanese kana-only line families, mora-based BPE, deterministic kana-to-mora
-//! parsing, high-vowel devoicing, Tokyo pitch-accent front end, and JSUT-free
-//! permitted timing refit (#80, #77, docs/models/japanese-support.md Dec 2026 decisions).
+//! parsing, high-vowel devoicing, Tokyo pitch-accent front end, and the JSUT-free
+//! timing fit path (#80, #77, docs/models/japanese-support.md Dec 2026 decisions).
+//!
+//! Evidence scope: no real Kokoro, Common Voice or ITA alignment is in this
+//! repository. The only timing rows fitted here come from
+//! `synthetic_timing_fixture_events`, a formula. The fit therefore recovers a
+//! synthetic generator: it proves the fit, the 128-byte table packing and the
+//! integer 65816 lookup work end to end, and says nothing about real speech.
 //!
 //! Owner decisions enforced in code:
 //! - JSUT (and JVS/JSSS/ReazonSpeech) are retired and rejected by provenance checks.
-//! - Timing refits accept only permitted corpora (Kokoro Speech Dataset PD,
-//!   Common Voice JA CC0, ITA corpus Unlicense, or owned synthetic fixtures).
+//! - Timing fits accept only permitted source tags (Kokoro Speech Dataset PD,
+//!   Common Voice JA CC0, ITA corpus Unlicense, an owned fixture, or the
+//!   synthetic timing fixture). Generated rows carry the synthetic tag only.
 //! - Generated Japanese text is NFC katakana only with wakachigaki spaces (zero kanji).
 
 use crate::{emu, flag_path, night_ja, rombuild, sfc};
@@ -23,7 +30,13 @@ pub(crate) enum PermittedSource {
     CommonVoiceJaCc0,
     ItaCorpusUnlicense,
     OwnedFixture,
+    /// Rows emitted by `synthetic_timing_fixture_events`. Not speech data.
+    SyntheticFixture,
 }
+
+/// Source tag for the generated timing rows. It is the only tag this module
+/// passes to `fit_permitted_timing`, because no real alignment is in the tree.
+pub(crate) const SYNTHETIC_TIMING_SOURCE: &str = "synthetic-timing-fixture";
 
 pub(crate) fn verify_timing_source(tag: &str) -> Result<PermittedSource, String> {
     let lower = tag.trim().to_ascii_lowercase();
@@ -39,8 +52,9 @@ pub(crate) fn verify_timing_source(tag: &str) -> Result<PermittedSource, String>
         "common-voice-ja" | "cv-ja" | "cv-ja-cc0" => Ok(PermittedSource::CommonVoiceJaCc0),
         "ita" | "ita-unlicense" => Ok(PermittedSource::ItaCorpusUnlicense),
         "owned-fixture" | "fixture" => Ok(PermittedSource::OwnedFixture),
+        SYNTHETIC_TIMING_SOURCE => Ok(PermittedSource::SyntheticFixture),
         _ => Err(format!(
-            "unrecognized Japanese timing source {tag:?}; expected kokoro-pd, cv-ja-cc0, ita-unlicense, or owned-fixture"
+            "unrecognized Japanese timing source {tag:?}; expected kokoro-pd, cv-ja-cc0, ita-unlicense, owned-fixture, or {SYNTHETIC_TIMING_SOURCE}"
         )),
     }
 }
@@ -424,9 +438,9 @@ pub(crate) fn train_and_eval_mora_bpe(max_vocab: usize) -> MoraBpeReport {
     }
 }
 
-// ------------------------------------------------------------ JSUT-Free Permitted Mora Timing Table (128 B)
+// ------------------------------------------------------------ JSUT-Free Mora Timing Table (128 B), synthetic fixture fit
 
-/// Record in a permitted Japanese timing TSV (`utt_id\tphone_class\tmora_type\tpfinal\tdur_ms`).
+/// Record in a Japanese timing TSV (`utt_id\tphone_class\tmora_type\tpfinal\tdur_ms`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct JaTimingEvent {
     pub utt_id: u32,
@@ -437,6 +451,9 @@ pub(crate) struct JaTimingEvent {
 }
 
 pub(crate) struct JaTimingFit {
+    pub source: PermittedSource,
+    /// SHA-256 of `timing_rows_tsv` over every row passed to the fit.
+    pub rows_sha256: String,
     pub table: [u8; 128],
     pub mae_const_ms: f64,
     pub mae_class_ms: f64,
@@ -459,9 +476,33 @@ fn median_u8(hist: &[u32; 256]) -> Option<u8> {
         .map(|i| i as u8)
 }
 
-/// Deterministic permitted-corpus alignment fixture (Kokoro/ITA/Common-Voice schema,
-/// zero JSUT dependency) covering all 16 classes x 4 mora types x 2 phrase edges.
-fn owned_permitted_timing_events() -> Vec<JaTimingEvent> {
+/// Canonical serialization of timing rows, in order, in the TSV schema above:
+/// one `utt_id\tphone_class\tmora_type\tpfinal\tdur_ms` line per row, with the
+/// duration printed to three decimals. The digest of these bytes names the data a
+/// fit actually consumed.
+pub(crate) fn timing_rows_tsv(events: &[JaTimingEvent]) -> Vec<u8> {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(events.len() * 20);
+    for ev in events {
+        let _ = writeln!(
+            &mut out,
+            "{}\t{}\t{}\t{}\t{:.3}",
+            ev.utt_id, ev.phone_class, ev.mora_type, ev.pfinal, ev.dur_ms
+        );
+    }
+    out.into_bytes()
+}
+
+/// SYNTHETIC timing rows. These are generated from a formula (a per-class base
+/// duration times a mora-type multiplier times a phrase-final multiplier, plus a
+/// deterministic modular jitter). They are not measurements of any speaker and are
+/// not derived from Kokoro, Common Voice, ITA or any other corpus. The rows cover
+/// all 16 classes x 4 mora types x 2 phrase edges in the timing TSV schema.
+///
+/// The fitted table is keyed on the same three variables the generator uses, so
+/// the held-out error of the fit measures only the jitter term and tick rounding.
+/// It is a regression guard on the fit and packing path, not an accuracy figure.
+fn synthetic_timing_fixture_events() -> Vec<JaTimingEvent> {
     let base_ms: [f64; 16] = [
         95.0, 78.0, 76.0, 92.0, 94.0, // 0..4 vowels a,i,u,e,o
         118.0, 132.0, 114.0, 108.0, 116.0, // 5..9 k,s,t,n,h
@@ -494,11 +535,14 @@ fn owned_permitted_timing_events() -> Vec<JaTimingEvent> {
 
 /// Fit the JSUT-free 128-byte mora-aware Japanese duration table (64 Hz ticks)
 /// using the same 4/5 train / 1/5 held-out protocol from `docs/models/japanese-support.md`.
+/// The returned MAE figures describe the rows passed in and nothing else: with
+/// `SYNTHETIC_TIMING_SOURCE` rows they describe a formula, not speech.
 pub(crate) fn fit_permitted_timing(
     source_tag: &str,
     events: &[JaTimingEvent],
 ) -> Result<JaTimingFit, String> {
-    let _src = verify_timing_source(source_tag)?;
+    let source = verify_timing_source(source_tag)?;
+    let rows_sha256 = sfc::sha256_hex(&timing_rows_tsv(events));
     let mut all = [0u32; 256];
     let mut by_class = [[0u32; 256]; 16];
     let mut by_key = [[0u32; 256]; 128];
@@ -536,6 +580,8 @@ pub(crate) fn fit_permitted_timing(
     }
     let nf = n_held as f64;
     Ok(JaTimingFit {
+        source,
+        rows_sha256,
         table,
         mae_const_ms: e_const / nf,
         mae_class_ms: e_cls / nf,
@@ -740,8 +786,9 @@ fn build_rom(repo: &Path, dur_tab: &[u8; 128]) -> Result<Vec<u8>, String> {
 
 /// Run `speech-ja-check --core <libretro.so>`: verifies JSUT retirement provenance
 /// gate, 100% kana-only & state-card legality (+ planted defects), mora-BPE held-out
-/// metrics, JSUT-free 128 B mora timing fit, and T0 exact 65816 replay across all 8
-/// minimal-pair and authored Japanese cases on the libretro core.
+/// metrics, the 128 B mora timing fit on the SYNTHETIC timing fixture (a generator
+/// recovery regression guard, not a real-speech accuracy), and T0 exact 65816 replay
+/// across all 8 minimal-pair and authored Japanese cases on the libretro core.
 pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let core = flag_path(args, "--core").ok_or("speech-ja-check requires --core <libretro.so>")?;
 
@@ -751,10 +798,15 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
             return Err(format!("provenance gate failed to reject {bad}"));
         }
     }
-    let fit = fit_permitted_timing("kokoro-pd", &owned_permitted_timing_events())?;
+    // Synthetic generator recovery. No real alignment exists in the tree, so the
+    // rows are generated and tagged as such. This guards the fit and packing path.
+    let fit = fit_permitted_timing(SYNTHETIC_TIMING_SOURCE, &synthetic_timing_fixture_events())?;
+    if fit.source != PermittedSource::SyntheticFixture {
+        return Err(format!("synthetic timing rows fitted under source {:?}", fit.source));
+    }
     if fit.mae_mora_edge_ms >= fit.mae_class_ms || fit.mae_mora_edge_ms >= fit.mae_const_ms {
         return Err(format!(
-            "JSUT-free mora timing MAE {:.2} ms did not beat class {:.2} ms / const {:.2} ms",
+            "synthetic fixture mora timing MAE {:.2} ms did not beat class {:.2} ms / const {:.2} ms",
             fit.mae_mora_edge_ms, fit.mae_class_ms, fit.mae_const_ms
         ));
     }
@@ -846,10 +898,12 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     }
 
     Ok(format!(
-        "speech-ja-check {} OK (T0 exact, {}f, JSUT-free 128 B table SHA {}, {}/{} train/held) | 24/24 kana lines legal (5/5 planted defects rejected) | mora-BPE {} pcs, {:.2} b/mora, {:.1} tok/line, 0% unk | timing MAE {:.2} ms vs class {:.2} / const {:.2} | {} cases, {} morae (accent/length/Q/devoicing verified)",
+        "speech-ja-check {} OK (T0 exact, {}f, JSUT-free 128 B table SHA {}, {} rows SHA {}, {}/{} synthetic train/held) | 24/24 kana lines legal (5/5 planted defects rejected) | mora-BPE {} pcs, {:.2} b/mora, {:.1} tok/line, 0% unk | synthetic fixture timing MAE {:.2} ms vs class {:.2} / const {:.2} (generator recovery, not real speech) | {} cases, {} morae (accent/length/Q/devoicing verified)",
         &sfc::sha256_hex(&rom)[..12],
         run.frames,
         &sfc::sha256_hex(&fit.table)[..12],
+        SYNTHETIC_TIMING_SOURCE,
+        &fit.rows_sha256[..12],
         fit.n_train,
         fit.n_held,
         bpe.vocab_size,
@@ -877,7 +931,9 @@ mod tests {
         for fam in JA_LINE_FAMILIES {
             validate_ja_line(fam.line, Some(&fam.state)).unwrap();
         }
-        let fit = fit_permitted_timing("kokoro-pd", &owned_permitted_timing_events()).unwrap();
+        let fit =
+            fit_permitted_timing(SYNTHETIC_TIMING_SOURCE, &synthetic_timing_fixture_events()).unwrap();
+        assert_eq!(fit.source, PermittedSource::SyntheticFixture);
         assert!(fit.mae_mora_edge_ms < fit.mae_class_ms);
         assert!(fit.mae_mora_edge_ms < fit.mae_const_ms);
         assert!(fit.n_train > 0 && fit.n_held > 0);
@@ -885,5 +941,74 @@ mod tests {
         let bpe = train_and_eval_mora_bpe(384);
         assert!(bpe.vocab_size <= 384);
         assert_eq!(bpe.unknown_mora_rate, 0.0);
+    }
+
+    #[test]
+    fn synthetic_timing_rows_carry_the_synthetic_tag_only() {
+        assert_eq!(
+            verify_timing_source(SYNTHETIC_TIMING_SOURCE).unwrap(),
+            PermittedSource::SyntheticFixture
+        );
+        // The synthetic tag never aliases a real corpus tag.
+        for real in ["kokoro-pd", "cv-ja-cc0", "ita-unlicense"] {
+            assert_ne!(
+                verify_timing_source(real).unwrap(),
+                PermittedSource::SyntheticFixture
+            );
+        }
+        // A retired name stays rejected even when it is dressed as a fixture.
+        assert!(verify_timing_source("synthetic-jsut-fixture").is_err());
+    }
+
+    #[test]
+    fn timing_rows_digest_is_bound_to_every_row() {
+        let rows = synthetic_timing_fixture_events();
+        assert_eq!(rows.len(), 12_800);
+        let base = fit_permitted_timing(SYNTHETIC_TIMING_SOURCE, &rows).unwrap();
+        assert_eq!(base.rows_sha256, sfc::sha256_hex(&timing_rows_tsv(&rows)));
+        assert_ne!(base.rows_sha256, sfc::sha256_hex(SYNTHETIC_TIMING_SOURCE.as_bytes()));
+
+        // One duration changed by one millisecond in one row.
+        let mut one = rows.clone();
+        one[7_001].dur_ms += 1.0;
+        let changed = fit_permitted_timing(SYNTHETIC_TIMING_SOURCE, &one).unwrap();
+        assert_ne!(changed.rows_sha256, base.rows_sha256);
+
+        // One key field changed in one row.
+        let mut key = rows.clone();
+        key[0].pfinal ^= 1;
+        assert_ne!(sfc::sha256_hex(&timing_rows_tsv(&key)), base.rows_sha256);
+
+        // One row dropped, and two rows swapped.
+        assert_ne!(sfc::sha256_hex(&timing_rows_tsv(&rows[1..])), base.rows_sha256);
+        let mut swapped = rows.clone();
+        swapped.swap(0, 1);
+        assert_ne!(sfc::sha256_hex(&timing_rows_tsv(&swapped)), base.rows_sha256);
+    }
+
+    /// The cartridge receives the fitted table. Its bytes are pinned so a change to
+    /// the synthetic generator or the fit is visible as a ROM change.
+    #[test]
+    fn synthetic_fixture_fit_table_is_pinned() {
+        let fit =
+            fit_permitted_timing(SYNTHETIC_TIMING_SOURCE, &synthetic_timing_fixture_events()).unwrap();
+        assert_eq!(
+            sfc::sha256_hex(&fit.table),
+            "aa6cd6cf8f5ac9207ba98ec914d80a53b1002defc596788015d9e2c2e5b1bcce"
+        );
+        assert_eq!((fit.n_train, fit.n_held), (10_240, 2_560));
+    }
+
+    /// Planted failure: when the rows carry no mora or phrase-edge structure, the
+    /// keyed table has nothing to recover and the check's own gate must trip.
+    #[test]
+    fn fit_gate_trips_when_the_generator_structure_is_removed() {
+        let mut flat = synthetic_timing_fixture_events();
+        for ev in &mut flat {
+            ev.dur_ms = 100.0;
+        }
+        let fit = fit_permitted_timing(SYNTHETIC_TIMING_SOURCE, &flat).unwrap();
+        assert!(fit.mae_mora_edge_ms >= fit.mae_class_ms);
+        assert!(fit.mae_mora_edge_ms >= fit.mae_const_ms);
     }
 }

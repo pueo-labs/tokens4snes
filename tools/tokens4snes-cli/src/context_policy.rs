@@ -505,22 +505,100 @@ pub(crate) fn dual_mode_eval_ledger() -> Result<String, String> {
             }
         }
     }
-    // Verify 512-pos optional board exact 340 B/pos capacity math (#1):
-    let kv_512 = 512 * LINEAGE_KV_BYTES_PER_POS; // 174,080 B exact!
-    let wram_cache_budget = 112 * 1024; // 114,688 B
-    let sram_64k = 64 * 1024; // 65,536 B
-    let gross_slack = (wram_cache_budget + sram_64k) - kv_512; // 6,144 B exact!
-    if kv_512 != 174_080 || gross_slack != 6_144 {
+    let lane = lane512_layout(LANE512_ASM)?;
+    Ok(format!(
+        "eval-ledger OK (target corpus {}.. not loaded | 8 static fixtures, 60 eviction checks, no BPB measured | 512-pos layout arithmetic, not a measurement (stride {} B from src/bench_terminal_512.s; run proof is terminal512-check): KV={}B, whole slots {}+{}+{}+{}={}, free SRAM tail={}B, gross slack={}B of 112K WRAM + 64K SRAM | cost [estimate])",
+        &TINYSTORIES_VALID_SHA256[..12],
+        lane.stride,
+        lane.kv_bytes,
+        lane.slots[0],
+        lane.slots[1],
+        lane.slots[2],
+        lane.slots[3],
+        LANE512_POSITIONS,
+        lane.free_sram_tail,
+        lane.gross_slack
+    ))
+}
+
+/// Source of the optional 512-position lane (#1). The KV stride is read from
+/// it, so the layout arithmetic below follows the lane code the cartridge
+/// runs instead of a private copy of the number.
+const LANE512_ASM: &str = include_str!("../../../src/bench_terminal_512.s");
+pub(crate) const LANE512_POSITIONS: usize = 512;
+/// `$7E:$4000..$FFFF`. The lane leaves the low 16 KiB of WRAM alone.
+const LANE512_WRAM_7E: usize = 0x1_0000 - 0x4000;
+const LANE512_WRAM_7F: usize = 0x1_0000;
+/// Eight 8 KiB SRAM windows, `$B0..$B7:$6000..$7FFF`, on the 64 KiB board.
+const LANE512_SRAM_BANK: usize = 0x2000;
+const LANE512_SRAM_BANKS: usize = 8;
+
+/// Layout arithmetic for the 512-position lane. Nothing here is measured. The
+/// emulator proof that the slots store and read back is `terminal512-check`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Lane512Layout {
+    pub stride: usize,
+    pub kv_bytes: usize,
+    /// Whole slots in `$7E`, `$7F`, the seven full SRAM banks and the last SRAM bank.
+    pub slots: [usize; 4],
+    pub free_sram_tail: usize,
+    pub gross_slack: usize,
+}
+
+/// Read `NAME = value` (decimal) from the lane source.
+fn asm_constant(src: &str, name: &str) -> Result<usize, String> {
+    src.lines()
+        .find_map(|line| {
+            let (lhs, rhs) = line.split_once('=')?;
+            if lhs.trim() != name {
+                return None;
+            }
+            rhs.split(';').next()?.trim().parse().ok()
+        })
+        .ok_or_else(|| format!("no decimal {name} constant in src/bench_terminal_512.s"))
+}
+
+/// Place 512 whole slots of the lane's stride, bank by bank with no slot
+/// crossing a bank, and report what is left. Fails when the lane source and
+/// the host KV record size disagree or when the slots do not fit.
+pub(crate) fn lane512_layout(asm: &str) -> Result<Lane512Layout, String> {
+    let stride = asm_constant(asm, "STRIDE")?;
+    if stride != LINEAGE_KV_BYTES_PER_POS {
         return Err(format!(
-            "512-pos 340 B/pos math mismatch: kv={kv_512} slack={gross_slack}"
+            "512-pos lane stride {stride} B differs from the host KV record of {LINEAGE_KV_BYTES_PER_POS} B"
         ));
     }
-    Ok(format!(
-        "eval-ledger OK (target corpus {}.. not loaded | 8 static fixtures, 60 eviction checks, no BPB measured | 512-pos KV={}B slack={}B | cost [estimate])",
-        &TINYSTORIES_VALID_SHA256[..12],
-        kv_512,
-        gross_slack
-    ))
+    let in_7e = LANE512_WRAM_7E / stride;
+    let in_7f = LANE512_WRAM_7F / stride;
+    let per_sram_bank = LANE512_SRAM_BANK / stride;
+    let after_wram = LANE512_POSITIONS
+        .checked_sub(in_7e + in_7f)
+        .ok_or("512-pos lane fits in WRAM alone, SRAM placement is undefined")?;
+    let full_banks = (after_wram / per_sram_bank).min(LANE512_SRAM_BANKS - 1);
+    let in_last = after_wram - full_banks * per_sram_bank;
+    if in_last > per_sram_bank {
+        return Err(format!(
+            "512-pos lane does not fit: {in_last} slots left for the last SRAM bank of {per_sram_bank}"
+        ));
+    }
+    // The lane source hard-codes its per-bank slot counts. Hold them to this arithmetic.
+    for count in [in_7e, in_7f] {
+        let load = format!("lda #{count}");
+        if !asm.lines().any(|line| line.trim() == load) {
+            return Err(format!(
+                "src/bench_terminal_512.s no longer loads a {count}-slot bank count"
+            ));
+        }
+    }
+    let kv_bytes = LANE512_POSITIONS * stride;
+    let total = LANE512_WRAM_7E + LANE512_WRAM_7F + LANE512_SRAM_BANKS * LANE512_SRAM_BANK;
+    Ok(Lane512Layout {
+        stride,
+        kv_bytes,
+        slots: [in_7e, in_7f, full_banks * per_sram_bank, in_last],
+        free_sram_tail: LANE512_SRAM_BANK - in_last * stride,
+        gross_slack: total - kv_bytes,
+    })
 }
 
 /// Host verb `context-policy-check` (#18, #25, #26, #24).
@@ -588,9 +666,32 @@ mod tests {
     fn context_ledger_rkv1_three_paths_and_eval_ledger_pass() {
         let msg = check().unwrap();
         assert!(msg.contains("RKV1 5/5 negative controls rejected"));
-        assert!(msg.contains("512-pos KV=174080B slack=6144B"));
+        assert!(msg.contains("512-pos layout arithmetic, not a measurement"));
+        assert!(msg.contains("KV=174080B, whole slots 144+192+168+8=512, free SRAM tail=5472B, gross slack=6144B"));
         assert!(msg.contains("32 IDs, 16320 KV bytes"));
         assert!(msg.contains("60 eviction checks, no BPB measured"));
+    }
+
+    #[test]
+    fn lane512_layout_follows_the_lane_source() {
+        let lane = lane512_layout(LANE512_ASM).unwrap();
+        assert_eq!(lane.stride, LINEAGE_KV_BYTES_PER_POS);
+        assert_eq!(lane.slots.iter().sum::<usize>(), LANE512_POSITIONS);
+        assert_eq!(
+            lane,
+            Lane512Layout {
+                stride: 340,
+                kv_bytes: 174_080,
+                slots: [144, 192, 168, 8],
+                free_sram_tail: 5_472,
+                gross_slack: 6_144,
+            }
+        );
+        // Planted faults: a lane source with another stride, with no stride,
+        // and with a bank count the arithmetic does not produce.
+        assert!(lane512_layout(&LANE512_ASM.replace("= 340", "= 344")).is_err());
+        assert!(lane512_layout(&LANE512_ASM.replace("STRIDE ", "STRYDE ")).is_err());
+        assert!(lane512_layout(&LANE512_ASM.replace("lda #144", "lda #145")).is_err());
     }
 
     #[test]

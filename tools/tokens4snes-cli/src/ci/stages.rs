@@ -129,7 +129,7 @@ pub(super) fn run_host(repo: &Path, args: &[String]) -> Result<String, String> {
     let start = Instant::now();
     run_cli(&exe, repo, None, &["recipes-check".into()])?;
     lines.push(format!(
-        "  [{:6.2}s] recipes-check (E1/E2/E3 SFT, E5 random-control post-training, Harbor-2 H8, Flagship/Dense/Elite)",
+        "  [{:6.2}s] recipes-check (promotion gate fixtures and card guard pairs; no trained result)",
         start.elapsed().as_secs_f64()
     ));
 
