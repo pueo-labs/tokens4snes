@@ -6,7 +6,7 @@ The evidence and decision history for Waves 1 to 11 is in [docs/roadmap-history.
 
 ## What to work on next
 
-The [issue plan](docs/issue-plan.md) lists the next change and evidence for each of 96 open issues. See the [delivery queue](docs/delivery-plan.md#next-evidence-by-wave) for dependencies across waves. The [live tracker](https://github.com/pueo-labs/tokens4snes/issues) is authoritative for later changes. Waves 23 through 26 add dependency checks, correct assistant evaluation, improve trainer validation and exercise regional controller replays.
+The [issue plan](docs/issue-plan.md) lists the next change and evidence for each of 97 open issues. See the [delivery queue](docs/delivery-plan.md#next-evidence-by-wave) for dependencies across waves. The [live tracker](https://github.com/pueo-labs/tokens4snes/issues) is authoritative for later changes. Waves 23 through 26 add dependency checks, correct assistant evaluation, improve trainer validation and exercise regional controller replays.
 
 Start with the reproducible work in the queue, including the [LLVM compatibility follow-up](https://github.com/pueo-labs/tokens4snes/issues/259) due by 2027-01-07. Four kinds of evidence require more than automated tests.
 1. **Local RTX 4090 multi-100M training runs** (`#39`, `#122`, `#123`, `#125`, `#126`, `#128` to `#135`, `#142`, `#143`, `#76`, `#149`, `#150`, `#90`) and owner judge labels (`#137`).

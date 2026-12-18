@@ -1,6 +1,6 @@
 # Open issue work plan
 
-Snapshot of all **96 open issues** on 2026-12-18. Each issue appears once below in its next working wave. The linked issue retains its full acceptance criteria. The [delivery history](delivery-plan.md) tracks earlier implementations. Check the [live tracker](https://github.com/pueo-labs/tokens4snes/issues) before starting a new batch.
+Snapshot of all **97 open issues** on 2026-12-18. Each issue appears once below in its next working wave. The linked issue retains its full acceptance criteria. The [delivery history](delivery-plan.md) tracks earlier implementations. Check the [live tracker](https://github.com/pueo-labs/tokens4snes/issues) before starting a new batch.
 
 ## Order of work
 
@@ -27,6 +27,7 @@ Snapshot of all **96 open issues** on 2026-12-18. Each issue appears once below 
 
 | Issue | Next change or experiment | Evidence to collect |
 |---|---|---|
+| [#267](https://github.com/pueo-labs/tokens4snes/issues/267) | Check every ROM digest quoted beside a check verb in the notes against the built cartridge. | The receipts step passes after a full refresh and rejects a planted stale digest. |
 | [#259](https://github.com/pueo-labs/tokens4snes/issues/259) | Update both dependency graphs and reproduce the LLVM failure against the latest CubeCL release by 2027-01-07. | Clean lock resolution, both audits and all four GPU engine builds. Retain the upstream link until resolved. |
 
 ## Wave 24
