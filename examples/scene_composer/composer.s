@@ -17,6 +17,15 @@
 .include "hw.inc"
 .include "ppu_init.inc"
 
+; Fixed colours for the optional colour math experiment, five bits each.
+; tools/tokens4snes-cli/src/color_math.rs holds the same values.
+CM_GLOW_R = 5
+CM_GLOW_G = 3
+CM_GLOW_B = 0
+CM_MIST_R = 2
+CM_MIST_G = 3
+CM_MIST_B = 4
+
 ; ---------------------------------------------------------------- memory
 ; Direct page. D is zero throughout.
 T0 = $00

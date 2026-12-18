@@ -1,0 +1,361 @@
+//! Colour math experiment on the finished Scene Composer frame (#263).
+//!
+//! `color-math-check --core <libretro.so>` builds the stock cartridge and
+//! three variants that differ only in PPU registers written once in vertical
+//! blank: a fixed-colour glow on the far layer and backdrop, the same glow on
+//! the far layer alone, and a mist that averages the near layer with the far
+//! layer on the subscreen. For each
+//! caption it requires:
+//!
+//! - the stock frame to equal the Rust reference render, pixel for pixel in
+//!   five bits per channel;
+//! - each variant frame to equal the colour math model applied to that
+//!   reference, so every changed pixel is explained and text and sprites are
+//!   untouched (the halving variant may be one green step off on a core
+//!   that keeps six bits of green);
+//! - the step log, composer state, map and OAM shadows, the PPU read-back
+//!   (maps, CGRAM, OAM) and the field count to be identical across the three
+//!   builds.
+//!
+//! Nothing here measures whether the result looks better. That needs people.
+
+use super::reference::{self, Composer, CAPTIONS};
+use super::{image_with, layers, ppu, replay, Layer, LayerPx, W_LOG, W_READ, W_STATE};
+use crate::{emu, flag_path};
+use std::fmt::Write as _;
+use std::path::Path;
+
+/// Fixed colours, five bits per channel. `examples/scene_composer/composer.s`
+/// holds the same values as CM_GLOW_* and CM_MIST_*.
+pub(crate) const GLOW: [u16; 3] = [5, 3, 0];
+pub(crate) const MIST: [u16; 3] = [2, 3, 4];
+
+/// WRAM that must not change between builds: the step log, the OAM and map
+/// shadows, the PPU read-back (BG1, BG2 and BG3 maps, CGRAM, OAM) and the
+/// composer state.
+const PARITY_REGIONS: [(&str, usize, usize); 6] = [
+    ("step log", W_LOG, 16 * 64),
+    ("OAM shadow", 0x0a00, 544),
+    ("BG1 shadow", 0x1000, 1280),
+    ("BG2 shadow", 0x1800, 1280),
+    ("PPU read-back", W_READ, 0x1a00 + 544),
+    ("state", W_STATE, reference::STATE_BYTES),
+];
+
+/// Captions checked by default: one per kit time of day keeps the run short.
+const DEFAULT_CAPTIONS: [usize; 3] = [0, 3, 6];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Variant {
+    Stock,
+    /// Fixed colour added to the far layer and the backdrop.
+    Glow,
+    /// Fixed colour added to the far layer only.
+    FarGlow,
+    /// Near layer averaged with the far layer on the subscreen.
+    Mist,
+}
+
+impl Variant {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Stock => "stock",
+            Self::Glow => "glow",
+            Self::FarGlow => "far-glow",
+            Self::Mist => "mist",
+        }
+    }
+
+    fn defines(self) -> &'static [&'static str] {
+        match self {
+            Self::Stock => &[],
+            Self::Glow => &["COLOR_MATH_GLOW"],
+            Self::FarGlow => &["COLOR_MATH_GLOW", "COLOR_MATH_FAR_ONLY"],
+            Self::Mist => &["COLOR_MATH_MIST"],
+        }
+    }
+}
+
+fn split(c: u16) -> [u16; 3] {
+    [c & 31, c >> 5 & 31, c >> 10 & 31]
+}
+
+/// The S-PPU colour math result for one pixel, five bits per channel.
+pub(crate) fn blend(px: LayerPx, variant: Variant) -> [u16; 3] {
+    let main = split(px.color);
+    match (variant, px.layer) {
+        (Variant::Glow, Layer::Backdrop | Layer::Far) | (Variant::FarGlow, Layer::Far) => {
+            [0, 1, 2].map(|i| (main[i] + GLOW[i]).min(31))
+        }
+        (Variant::Mist, Layer::Near) => match px.far {
+            // The subscreen pixel is averaged with the main pixel.
+            Some(far) => {
+                let sub = split(far);
+                [0, 1, 2].map(|i| (main[i] + sub[i]) >> 1)
+            }
+            // A transparent subscreen supplies the fixed colour and the
+            // half is not applied.
+            None => [0, 1, 2].map(|i| (main[i] + MIST[i]).min(31)),
+        },
+        _ => main,
+    }
+}
+
+/// Reduce an emulator frame to 256 x 224 pixels of five bits per channel.
+/// Cores differ in how they widen five bits to eight, and some pad rows.
+fn five_bit(frame: &emu::EmuFrame, want: &[[u16; 3]]) -> Result<Vec<[u16; 3]>, String> {
+    let (w, h) = (frame.width as usize, frame.height as usize);
+    let (sx, sy) = (w / 256, if h >= 448 { 2 } else { 1 });
+    if sx == 0 || w % 256 != 0 || frame.rgb.len() != w * h {
+        return Err(format!("unexpected frame size {w}x{h}"));
+    }
+    let rows = h / sy;
+    if rows < 224 {
+        return Err(format!("frame has {rows} rows, expected at least 224"));
+    }
+    let at = |x: usize, y: usize| frame.rgb[y * sy * w + x * sx].map(|v| u16::from(v >> 3));
+    // Choose the row offset where the top row agrees with the expected frame.
+    let offset = (0..=rows - 224)
+        .find(|&o| (0..256).all(|x| at(x, o) == want[x]) && (0..256).all(|x| at(x, o + 223) == want[223 * 256 + x]))
+        .unwrap_or(0);
+    Ok((0..224).flat_map(|y| (0..256).map(move |x| (x, y))).map(|(x, y)| at(x, y + offset)).collect())
+}
+
+fn luminance(c: [u16; 3]) -> f64 {
+    let lin = |v: u16| {
+        let s = f64::from(v) / 31.0;
+        if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2])
+}
+
+/// Lowest WCAG contrast ratio between a text pixel and a non-text pixel
+/// beside it. `None` when the frame has no text.
+pub(crate) fn min_text_contrast(px: &[LayerPx], frame: &[[u16; 3]]) -> Option<f64> {
+    let mut low: Option<f64> = None;
+    for y in 0..224usize {
+        for x in 0..256usize {
+            if px[y * 256 + x].layer != Layer::Text {
+                continue;
+            }
+            for (nx, ny) in [(x.wrapping_sub(1), y), (x + 1, y), (x, y.wrapping_sub(1)), (x, y + 1)] {
+                if nx >= 256 || ny >= 224 || px[ny * 256 + nx].layer == Layer::Text {
+                    continue;
+                }
+                let (a, b) = (luminance(frame[y * 256 + x]), luminance(frame[ny * 256 + nx]));
+                let ratio = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                low = Some(low.map_or(ratio, |v: f64| v.min(ratio)));
+            }
+        }
+    }
+    low
+}
+
+fn widen(frame: &[[u16; 3]]) -> emu::RgbImage {
+    let rgb = frame.iter().map(|c| c.map(|v| (v * 255 / 31) as u8)).collect();
+    emu::RgbImage { width: 256, height: 224, rgb }
+}
+
+/// `color-math-check --core <libretro.so> [--all] [--frames <dir>]`.
+pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
+    let core = flag_path(args, "--core").ok_or("color-math-check needs --core")?;
+    let captions: Vec<usize> = if args.iter().any(|a| a == "--all") {
+        (0..CAPTIONS.len()).collect()
+    } else {
+        DEFAULT_CAPTIONS.to_vec()
+    };
+    let variants = [Variant::Stock, Variant::Glow, Variant::FarGlow, Variant::Mist];
+    let images = variants.iter().map(|v| image_with(repo, v.defines())).collect::<Result<Vec<_>, _>>()?;
+    for i in 0..images.len() {
+        for j in 0..i {
+            if images[i].rom == images[j].rom {
+                return Err(format!("{} and {} assembled to the same cartridge", variants[i].name(), variants[j].name()));
+            }
+        }
+    }
+    let mut report = String::new();
+    let mut changed_px = [0usize; 4];
+    let mut lows = [f64::MAX; 4];
+    let mut lowered = [0usize; 4];
+    let mut green_lsb = 0usize;
+    for &caption in &captions {
+        let plan = reference::parse(CAPTIONS[caption]);
+        let mut r = Composer::new(&images[0].kits[plan.kit], caption);
+        r.run();
+        let stock = replay(&core, &images[0].rom, caption)?;
+        super::compare("state", &stock.wram[W_STATE..W_STATE + reference::STATE_BYTES], &r.s.bytes())
+            .map_err(|e| format!("{}: {e}", CAPTIONS[caption]))?;
+        let p = ppu(&r, caption, stock.frames);
+        let px = layers(r.k, &p, usize::from(r.plan.time));
+        let stock_frame: Vec<[u16; 3]> = px.iter().map(|&q| blend(q, Variant::Stock)).collect();
+        let mut stock_low = 0f64;
+        let mut line = format!("{:02} {:34}", caption + 1, CAPTIONS[caption]);
+        for (i, &variant) in variants.iter().enumerate() {
+            let run = if i == 0 { None } else { Some(replay(&core, &images[i].rom, caption)?) };
+            let run = run.as_ref().unwrap_or(&stock);
+            if i > 0 {
+                // Whole-WRAM equality cannot hold: the added code moves ROM
+                // addresses that the cartridge keeps in pointers and on the
+                // stack. Compare everything the cartridge computed or read
+                // back from the PPU instead.
+                for (name, at, len) in PARITY_REGIONS {
+                    super::compare(name, &run.wram[at..at + len], &stock.wram[at..at + len])
+                        .map_err(|e| format!("{} {}: {e}", CAPTIONS[caption], variant.name()))?;
+                }
+                if run.frames != stock.frames || run.steps.len() != stock.steps.len() {
+                    return Err(format!(
+                        "{} {}: {} fields and {} steps, stock took {} and {}",
+                        CAPTIONS[caption],
+                        variant.name(),
+                        run.frames,
+                        run.steps.len(),
+                        stock.frames,
+                        stock.steps.len()
+                    ));
+                }
+            }
+            let want: Vec<[u16; 3]> = px.iter().map(|&q| blend(q, variant)).collect();
+            let frame = run.raw.as_ref().ok_or("the core returned no frame")?;
+            let got = five_bit(frame, &want)?;
+            // Only the halving variant may deviate, only in green and only
+            // by one step. A core that keeps six bits of green rounds the
+            // average differently in its low bit. Anything else fails.
+            let mut off = 0usize;
+            for k in 0..want.len() {
+                if got[k] == want[k] {
+                    continue;
+                }
+                let green_step = variant == Variant::Mist
+                    && px[k].layer == Layer::Near
+                    && got[k][0] == want[k][0]
+                    && got[k][2] == want[k][2]
+                    && got[k][1].abs_diff(want[k][1]) == 1;
+                if !green_step {
+                    return Err(format!(
+                        "{} {}: pixel x={} y={} ({:?} layer) differs from the model: cartridge {:?}, model {:?}",
+                        CAPTIONS[caption],
+                        variant.name(),
+                        k % 256,
+                        k / 256,
+                        px[k].layer,
+                        got[k],
+                        want[k]
+                    ));
+                }
+                off += 1;
+            }
+            green_lsb += off;
+            let low = min_text_contrast(&px, &got).ok_or("the frame has no text to measure")?;
+            lows[i] = lows[i].min(low);
+            if i == 0 {
+                stock_low = low;
+            } else if low + 1e-9 < stock_low {
+                lowered[i] += 1;
+            }
+            let changed = want.iter().zip(&stock_frame).filter(|(a, b)| a != b).count();
+            changed_px[i] += changed;
+            if i == 0 {
+                let _ = write!(line, " {} fields, text contrast stock {low:.2}", stock.frames);
+            } else {
+                let _ = write!(line, " | {} {changed} px, contrast {low:.2}", variant.name());
+            }
+            if let Some(dir) = flag_path(args, "--frames") {
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                let path = dir.join(format!("caption-{:02}-{}.png", caption + 1, variant.name()));
+                std::fs::write(&path, emu::encode_png(&widen(&got))?).map_err(|e| e.to_string())?;
+            }
+        }
+        let _ = writeln!(report, "{line}");
+    }
+    // Readability is reported, not gated: for each variant, the number of
+    // captions whose worst text edge has less contrast than the stock frame.
+    let n = captions.len();
+    let _ = write!(
+        report,
+        "color-math-check OK ({n} captions x 4 builds: the stock frame equals the reference render and each variant equals the colour math model on all 57344 pixels, except {green_lsb} near-layer pixels of the mist frame that are one green step off; step log, state, read-back maps, CGRAM, OAM and field counts identical across builds | worst text edge contrast: stock {:.2}; glow {:.2}, lower than stock on {}/{n} captions, {} px changed; far-glow {:.2}, lower on {}/{n}, {} px changed; mist {:.2}, lower on {}/{n}, {} px changed | 5 register writes for the glows and 6 for mist, once in vertical blank, no HDMA added; additive only, so no dark floor applies; parity tier: emulator frame, not hardware; no preference result)",
+        lows[0],
+        lows[1],
+        lowered[1],
+        changed_px[1],
+        lows[2],
+        lowered[2],
+        changed_px[2],
+        lows[3],
+        lowered[3],
+        changed_px[3]
+    );
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn px(color: u16, layer: Layer, far: Option<u16>) -> LayerPx {
+        LayerPx { color, layer, far }
+    }
+
+    fn pack(c: [u16; 3]) -> u16 {
+        c[0] | c[1] << 5 | c[2] << 10
+    }
+
+    #[test]
+    fn glow_adds_to_far_and_backdrop_only_and_clamps() {
+        let c = pack([10, 30, 31]);
+        assert_eq!(blend(px(c, Layer::Backdrop, None), Variant::Glow), [15, 31, 31]);
+        assert_eq!(blend(px(c, Layer::Far, Some(c)), Variant::Glow), [15, 31, 31]);
+        for layer in [Layer::Near, Layer::Sprite, Layer::Text] {
+            assert_eq!(blend(px(c, layer, None), Variant::Glow), [10, 30, 31]);
+        }
+        assert_eq!(blend(px(c, Layer::Far, Some(c)), Variant::FarGlow), [15, 31, 31]);
+        assert_eq!(blend(px(c, Layer::Backdrop, None), Variant::FarGlow), [10, 30, 31]);
+    }
+
+    #[test]
+    fn mist_halves_with_the_far_layer_and_adds_the_fixed_colour_elsewhere() {
+        let near = pack([20, 10, 1]);
+        let far = pack([4, 5, 31]);
+        assert_eq!(blend(px(near, Layer::Near, Some(far)), Variant::Mist), [12, 7, 16]);
+        assert_eq!(blend(px(near, Layer::Near, None), Variant::Mist), [22, 13, 5]);
+        for layer in [Layer::Backdrop, Layer::Far, Layer::Sprite, Layer::Text] {
+            assert_eq!(blend(px(near, layer, Some(far)), Variant::Mist), [20, 10, 1]);
+        }
+    }
+
+    #[test]
+    fn stock_is_the_identity() {
+        let c = pack([3, 17, 29]);
+        for layer in [Layer::Backdrop, Layer::Far, Layer::Near, Layer::Sprite, Layer::Text] {
+            assert_eq!(blend(px(c, layer, Some(c)), Variant::Stock), [3, 17, 29]);
+        }
+    }
+
+    #[test]
+    fn contrast_reads_only_text_edges() {
+        let mut layer = vec![px(0, Layer::Near, None); 256 * 224];
+        let mut frame = vec![[0u16; 3]; 256 * 224];
+        assert!(min_text_contrast(&layer, &frame).is_none());
+        layer[256 + 1].layer = Layer::Text;
+        frame[256 + 1] = [31, 31, 31];
+        let ratio = min_text_contrast(&layer, &frame).unwrap();
+        assert!((ratio - 21.0).abs() < 1e-9, "white on black is 21:1, got {ratio}");
+    }
+
+    #[test]
+    fn fixed_colours_match_the_cartridge_source() {
+        let src = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/scene_composer/composer.s"),
+        )
+        .unwrap();
+        for (name, value) in [
+            ("CM_GLOW_R", GLOW[0]),
+            ("CM_GLOW_G", GLOW[1]),
+            ("CM_GLOW_B", GLOW[2]),
+            ("CM_MIST_R", MIST[0]),
+            ("CM_MIST_G", MIST[1]),
+            ("CM_MIST_B", MIST[2]),
+        ] {
+            assert!(src.lines().any(|l| l.trim() == format!("{name} = {value}")), "{name} differs from composer.s");
+        }
+    }
+}

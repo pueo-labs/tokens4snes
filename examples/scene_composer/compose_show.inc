@@ -504,6 +504,41 @@ CL_S2 = $07c4
     sta HDMAEN
     lda #$17
     sta TM
+    ; Optional colour math experiment (#263). The registers are written
+    ; once, inside this vertical blank. No HDMA channel is added and the
+    ; default build assembles none of this.
+.ifdef COLOR_MATH_GLOW
+    ; Glow: add a fixed warm colour to the far layer and the backdrop.
+    ; The near layer, sprites and text stay out of the blend.
+    stz CGWSEL
+  .ifdef COLOR_MATH_FAR_ONLY
+    lda #$02                   ; add, BG2 only
+  .else
+    lda #$22                   ; add, BG2 and backdrop
+  .endif
+    sta CGADSUB
+    lda #$20 | CM_GLOW_R
+    sta COLDATA
+    lda #$40 | CM_GLOW_G
+    sta COLDATA
+    lda #$80 | CM_GLOW_B
+    sta COLDATA
+.endif
+.ifdef COLOR_MATH_MIST
+    ; Mist: average the near layer with the far layer on the subscreen.
+    ; Where the far layer is empty the fixed colour is added unhalved.
+    lda #$02
+    sta TS                     ; BG2 on the subscreen
+    sta CGWSEL                 ; second input is the subscreen
+    lda #$41                   ; add, half, BG1
+    sta CGADSUB
+    lda #$20 | CM_MIST_R
+    sta COLDATA
+    lda #$40 | CM_MIST_G
+    sta COLDATA
+    lda #$80 | CM_MIST_B
+    sta COLDATA
+.endif
     rep #$20
     .a16
     plb

@@ -988,6 +988,27 @@ Both cores matched the reference byte for byte on all eight captions with ROM SH
 
 Three of the four coast captions finish at or under about 45 seconds on Mesen-S, and A FERRY BY THE PIER AT NIGHT and A SAILBOAT UNDER THE MOON finish in about 41 seconds on both cores. A LIGHTHOUSE AT DUSK takes 45.2 to 46.2 seconds, and TWO BOATS AND A PINE ON THE COAST takes 48.9 to 51.9 seconds. Their hidden solve alone takes about 33 seconds. With the show sharing every frame, the rest is the work slowed by the show's per-field share plus the closing pages after the solver ends. Getting TWO BOATS under 45 seconds would take about 6 seconds less solver work, for example fewer critic passes on coast scenes or a cheaper horizon re-solve, which would change the step records and the reference.
 
+### Colour math experiment on the finished scene (#263)
+
+Run `color-math-check --core <libretro.so>`, with `--all` for all eight captions and `--frames <dir>` to save the frames. It assembles the stock Scene Composer and three variants that differ only in PPU registers written once in the vertical blank that turns the scene layers on. Glow adds the fixed colour `(5, 3, 0)` to the far layer and the backdrop. Far-glow adds it to the far layer alone. Mist puts the far layer on the subscreen and averages the near layer with it, adding the fixed colour `(2, 3, 4)` where the far layer is empty. The default build assembles none of this, and its ROM SHA-256 is unchanged.
+
+For each caption the check requires the stock frame to equal the Rust reference render on all 57,344 pixels at five bits per channel, and each variant frame to equal the S-PPU colour math rule applied to that render. Text and sprite pixels are therefore unchanged in every variant. The step log, the composer state, the map and OAM shadows, the PPU read-back (maps, CGRAM, OAM) and the field count must match the stock build.
+
+Results on all eight captions (parity tier: emulator frame, not hardware):
+
+| Variant | Register writes | Pixels changed, 8 frames | Worst text edge contrast | Captions with a worse text edge than stock |
+| --- | ---: | ---: | ---: | ---: |
+| Stock | 0 | 0 | 1.79 | |
+| Glow | 5 | 390,780 (Snes9x), 390,788 (Mesen-S) | 1.62 | 6 of 8 |
+| Far-glow | 5 | 148,927 | 1.62 | 6 of 8 |
+| Mist | 6 | 47,094 | 2.16 | 1 of 8 |
+
+Mesen-S matched the model on every pixel of every frame. Snes9x 1.63 matched except for 475 near-layer pixels of the mist frames whose green channel is one step off. That is consistent with a renderer that keeps six bits of green and halves there, but the cause was not traced. The check allows only that deviation, only in the halving variant, and fails on any other difference. The glow pixel counts differ between cores because the panel prints the elapsed time, which differs by core.
+
+The text edge figure is the lowest WCAG contrast ratio between a text pixel and a non-text pixel beside it. Both glows lower it on six captions because the caption panel is drawn in the backdrop colour and the signature sits over the far layer, so the added colour lightens what the text stands on. Mist leaves the panel alone but lets the far layer show through solid foreground shapes. The stock frame's own worst edge, 1.79 on TWO BOATS AND A PINE ON THE COAST, is the signature over bright water.
+
+No variant is adopted. Additive math needs no dark floor, and subtraction was not tried. Whether any variant looks better is not measured: that needs a blind side-by-side comparison with people. Before a game reuses the routine, the panel has to leave the blend, for example by drawing it on a layer that takes no part in colour math.
+
 ### Commit-frame cancellation and controller regressions
 
 Run `controls-check --core <libretro.so>` on Snes9x and Mesen-S (wired into both CI core jobs, with synthetic weights and no checkpoint required). Every live token-commit routine now pauses VBlank NMI before checking the latched cancel flag and keeps NMI paused across the WRAM token/CRC commit and VRAM display update so a B press can never split transcript text, KV cache count, sequence IDs or battery SRAM.

@@ -8,6 +8,7 @@
 //! caption on a libretro core against it.
 #[path = "composer_art.rs"]
 pub(crate) mod art;
+pub(crate) mod color_math;
 #[path = "composer_kit.rs"]
 pub(crate) mod kit;
 #[path = "composer_ref.rs"]
@@ -206,6 +207,11 @@ struct Image {
 
 /// Lay kit blobs into LoROM banks after the code bank. No blob crosses a bank.
 fn image(repo: &Path) -> Result<Image, String> {
+    image_with(repo, &[])
+}
+
+/// The same cartridge assembled with extra ca65 symbols.
+fn image_with(repo: &Path, defines: &[&str]) -> Result<Image, String> {
     let kits: Vec<kit::CartKit> = (0..3).map(kit::build).collect::<Result<_, _>>()?;
     let mut banks: Vec<Vec<u8>> = Vec::new();
     let mut dir = String::from("kit_dir:\n");
@@ -290,7 +296,7 @@ fn image(repo: &Path) -> Result<Image, String> {
     let mut rom = rombuild::diagnostic_with_include(
         repo,
         "examples/scene_composer/composer.s",
-        &[],
+        defines,
         MARKER,
         Some(("composer_data.inc", &inc)),
     )?;
@@ -452,8 +458,33 @@ pub(crate) fn timer_text(frames: u16) -> String {
 }
 
 /// Draw the reference PPU state the way Mode 1 shows it.
+/// The layer that owns a pixel of the finished frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Layer {
+    Backdrop,
+    Far,
+    Near,
+    Sprite,
+    Text,
+}
+
+/// One pixel: its 15-bit colour, the layer on top, and the far layer's
+/// colour underneath when that layer is opaque there.
+#[derive(Clone, Copy)]
+pub(crate) struct LayerPx {
+    pub color: u16,
+    pub layer: Layer,
+    pub far: Option<u16>,
+}
+
 pub(crate) fn render(k: &kit::CartKit, p: &Ppu, time: usize) -> emu::RgbImage {
     let c8 = |w: u16| [((w & 31) * 255 / 31) as u8, ((w >> 5 & 31) * 255 / 31) as u8, ((w >> 10 & 31) * 255 / 31) as u8];
+    let rgb = layers(k, p, time).iter().map(|px| c8(px.color)).collect();
+    emu::RgbImage { width: 256, height: 224, rgb }
+}
+
+/// The frame as 256 x 224 pixels with their layers.
+pub(crate) fn layers(k: &kit::CartKit, p: &Ppu, time: usize) -> Vec<LayerPx> {
     let font = font();
     let tile4 = |chr: &[u8], t: usize, x: usize, y: usize| -> u8 {
         let b = &chr[t * 32..t * 32 + 32];
@@ -486,17 +517,18 @@ pub(crate) fn render(k: &kit::CartKit, p: &Ppu, time: usize) -> emu::RgbImage {
         line += n;
         at += 5;
     }
-    let mut rgb = vec![[0u8; 3]; 256 * 224];
+    let mut rgb = vec![LayerPx { color: 0, layer: Layer::Backdrop, far: None }; 256 * 224];
     for y in 0..224 {
         for x in 0..256 {
-            let mut c = back[y];
+            let mut px = LayerPx { color: back[y], layer: Layer::Backdrop, far: None };
             if let Some(v) = bg_px(&p.bg2, x, y) {
-                c = v;
+                px = LayerPx { color: v, layer: Layer::Far, far: Some(v) };
             }
             if let Some(v) = bg_px(&p.bg1, x, y) {
-                c = v;
+                px.color = v;
+                px.layer = Layer::Near;
             }
-            rgb[y * 256 + x] = c8(c);
+            rgb[y * 256 + x] = px;
         }
     }
     for s in (1..128).rev() {
@@ -515,7 +547,9 @@ pub(crate) fn render(k: &kit::CartKit, p: &Ppu, time: usize) -> emu::RgbImage {
                 let c = tile4(&k.objchr, t, xx % 8, yy % 8);
                 let (sx, sy) = (x + xx as i32, (y + yy as i32) & 255);
                 if c != 0 && (0..256).contains(&sx) && sy < 224 {
-                    rgb[sy as usize * 256 + sx as usize] = c8(p.cgram[128 + pal * 16 + usize::from(c)]);
+                    let at = sy as usize * 256 + sx as usize;
+                    rgb[at].color = p.cgram[128 + pal * 16 + usize::from(c)];
+                    rgb[at].layer = Layer::Sprite;
                 }
             }
         }
@@ -524,11 +558,12 @@ pub(crate) fn render(k: &kit::CartKit, p: &Ppu, time: usize) -> emu::RgbImage {
         for x in 0..256 {
             let t = usize::from(p.bg3[(y / 8) * 32 + x / 8] & 0x3ff);
             if t > 0 && t < FONT_TILES && font[t * 16 + (y % 8) * 2] & (0x80 >> (x % 8)) != 0 {
-                rgb[y * 256 + x] = c8(p.cgram[1]);
+                rgb[y * 256 + x].color = p.cgram[1];
+                rgb[y * 256 + x].layer = Layer::Text;
             }
         }
     }
-    emu::RgbImage { width: 256, height: 224, rgb }
+    rgb
 }
 
 /// `build --target scene-composer` and `composer-check --core <libretro.so>`.
@@ -584,6 +619,8 @@ struct Run {
     steps: Vec<(reference::Step, u16)>,
     wram: Vec<u8>,
     image: Option<emu::RgbImage>,
+    /// The frame as the core returned it, before cropping.
+    raw: Option<emu::EmuFrame>,
 }
 
 fn replay(core: &Path, rom: &[u8], caption: usize) -> Result<Run, String> {
@@ -609,7 +646,7 @@ fn replay(core: &Path, rom: &[u8], caption: usize) -> Result<Run, String> {
         steps.push((step, u16::from_le_bytes([r[8], r[9]])));
     }
     let image = run.frame.as_ref().map(emu::crop_black);
-    Ok(Run { frames: word(W_FRAMES), steps, wram: w, image })
+    Ok(Run { frames: word(W_FRAMES), steps, wram: w, image, raw: run.frame })
 }
 
 /// Save a frame every half second of the build, from the menu press to the
