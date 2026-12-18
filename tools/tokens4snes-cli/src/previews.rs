@@ -49,7 +49,7 @@ fn enlarge(frame: &RgbImage) -> RgbImage {
     scale_nearest(frame, factor)
 }
 
-fn compress(frame: &RgbImage) -> Result<Vec<u8>, String> {
+pub(crate) fn compress(frame: &RgbImage) -> Result<Vec<u8>, String> {
     let mut writer = ZlibEncoder::new(Vec::new(), Compression::best());
     writer
         .write_all(&rgb_rows(frame)?)

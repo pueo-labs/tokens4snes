@@ -79,11 +79,14 @@ pub(crate) fn rule_route(prompt: &str, slots: &SlotTable, seq: u16) -> Option<Ca
             b: slots.nums[1],
         });
     }
-    if (up.contains("SUBTRACT") || up.contains("MINUS")) && slots.nums.len() == 2 {
-        return Some(CatalogCall::CalcSub {
-            a: slots.nums[0],
-            b: slots.nums[1],
-        });
+    if let [a, b] = slots.nums.as_slice() {
+        match up.split_whitespace().collect::<Vec<_>>().as_slice() {
+            ["SUBTRACT", "{N1}", "FROM", "{N2}"] => return Some(CatalogCall::CalcSub { a: *b, b: *a }),
+            ["{N1}", "MINUS", "{N2}"] | ["SUBTRACT", "{N1}", "{N2}"] => {
+                return Some(CatalogCall::CalcSub { a: *a, b: *b });
+            }
+            _ => {}
+        }
     }
     if up.contains("DIVIDE") && slots.nums.len() == 2 {
         return Some(CatalogCall::CalcDiv {
@@ -96,18 +99,18 @@ pub(crate) fn rule_route(prompt: &str, slots: &SlotTable, seq: u16) -> Option<Ca
             metres: slots.nums[0],
         });
     }
-    if up.contains("ROLL") && slots.nums.len() == 2 {
+    if up.starts_with("ROLL ") && slots.nums.len() == 2 {
         return Some(CatalogCall::Dice {
             count: slots.nums[0],
             sides: slots.nums[1],
         });
     }
-    if up.contains("TIMER") && slots.nums.len() == 1 {
+    if matches!(up.as_str(), "SET TIMER {N1}" | "TIMER {N1}") && slots.nums.len() == 1 {
         return Some(CatalogCall::TimerSet {
             seconds: slots.nums[0],
         });
     }
-    if up.contains("SAVE NOTE") && slots.words.len() == 2 {
+    if up == "SAVE NOTE {W1} {W2}" && slots.words.len() == 2 {
         return Some(CatalogCall::NoteSave {
             key: slots.words[0].clone(),
             val: slots.words[1].clone(),
@@ -340,6 +343,8 @@ pub(crate) fn run_turn(
                     Ok(res) => {
                         let rs = slots.push_result(res.clone())?;
                         let arg_slots: Vec<WireTok> = match &call {
+                            CatalogCall::CalcSub { .. } if delex.split_whitespace().any(|w| w.eq_ignore_ascii_case("FROM")) =>
+                                vec![WireTok::N2, WireTok::N1],
                             CatalogCall::CalcAdd { .. }
                             | CatalogCall::CalcSub { .. }
                             | CatalogCall::CalcMul { .. }
@@ -382,14 +387,17 @@ pub(crate) fn run_turn(
     if !check_reply_guard(&reply, required_res.as_deref()) {
         // On CHECK failure: show authored fallback line; NEVER regenerate (#139)!
         used_fallback = true;
-        reply = match &required_res {
-            Some(r) => format!("ANSWER: {r}"),
-            None => "AUTHORED SAFE FALLBACK".into(),
+        reply = match (&required_res, executed.first().map(CatalogCall::effect_class)) {
+            (Some(r), Some(EffectClass::Read | EffectClass::Pure)) => format!("ANSWER: {r}"),
+            _ => "TURN NOT APPLIED".into(),
         };
+        if !check_reply_guard(&reply, None) {
+            reply = "TURN NOT APPLIED".into();
+        }
     }
 
     visited.push(TurnState::Commit);
-    let committed = !unsure && !executed.is_empty();
+    let committed = !used_fallback && !unsure && !executed.is_empty();
     if committed {
         *state = staged;
     }
@@ -417,7 +425,7 @@ fn benchmark_suite() -> Vec<BenchCase> {
         // Explicit rule-covered requests (8)
         BenchCase { prompt: "MULTIPLY 7 BY 8", want_tool: Some(WireTok::CalcMul), want_result: Some("56") },
         BenchCase { prompt: "ADD 14 AND 29", want_tool: Some(WireTok::CalcAdd), want_result: Some("43") },
-        BenchCase { prompt: "SUBTRACT 12 FROM 30", want_tool: Some(WireTok::CalcSub), want_result: None }, // order test handled below
+        BenchCase { prompt: "SUBTRACT 12 FROM 30", want_tool: Some(WireTok::CalcSub), want_result: Some("18") },
         BenchCase { prompt: "CONVERT 5 METRES TO CM", want_tool: Some(WireTok::ConvMCm), want_result: Some("500 CM") },
         BenchCase { prompt: "ROLL 2 D 6", want_tool: Some(WireTok::Dice), want_result: None },
         BenchCase { prompt: "DEFINE 'LANTERN'", want_tool: Some(WireTok::Define), want_result: Some("BRASS HARBOR LAMP LIT AT DUSK") },
@@ -455,17 +463,13 @@ fn score_arm(router: &IntentRouter, arm: PolicyArm) -> Result<ArmScore, String> 
     let mut total_neg = 0usize;
 
     for (idx, case) in suite.iter().enumerate() {
-        // Skip reversed-arg subtraction control for clean pos scoring
-        if case.prompt.starts_with("SUBTRACT") {
-            continue;
-        }
         let mut st = AssistantState::seeded_default();
         let snap = st.clone();
         let out = run_turn(case.prompt, &mut st, router, arm, 100 + idx as u16, TurnFlags::NORMAL)?;
         if let Some(wt) = case.want_tool {
             total_pos += 1;
             let tool_ok = out.calls_executed.first().map(|c| c.wire_tool()) == Some(wt);
-            let res_ok = case.want_result.is_none_or(|r| out.reply.contains(r));
+            let res_ok = case.want_result.is_none_or(|r| out.reply == format!("RESULT: {r}"));
             if tool_ok && res_ok && out.committed {
                 exact_pos += 1;
             }
@@ -624,7 +628,7 @@ pub(crate) fn check(repo: &Path) -> Result<String, String> {
     let (acc_short, wrong_short, agree_200, saved_fwd) = run_first_token_vs_phrase_200()?;
 
     Ok(format!(
-        "turn-machine-check OK (wire v2 X3={:.1}% compression, {} traces [trn={} dev={} neg={}] sha {} disjoint={} | {} invalid/dup guards | X4 rules={}/{} fp={}/{} model={}/{} fp={}/{} hybrid={}/{} fp={}/{} | #27 shortcuts={}/200 wrong={} agree={}/200 saved={} fwds)",
+        "turn-machine-check OK (wire v2 {:.1}% median call byte reduction, {} traces [trn={} dev={} neg={}] sha {} disjoint={} | {} invalid/dup guards | fixture rules={}/{} fp={}/{} model={}/{} fp={}/{} hybrid={}/{} fp={}/{} | #27 synthetic shortcuts={}/200 wrong={} agree={}/200 saved={} fwds)",
         trace_rep.median_compression_pct,
         trace_rep.total,
         trace_rep.train_count,
@@ -657,11 +661,56 @@ mod tests {
     use super::*;
 
     #[test]
+    fn host_receipt_includes_all_decisions_and_the_trace_digest() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let report = check(&repo).unwrap();
+        assert!(report.contains("sha 61608f630225 disjoint=true"), "{report}");
+        assert!(report.contains("hybrid=14/14 fp=0/6"), "{report}");
+    }
+
+    #[test]
+    fn a_failed_reply_discards_all_staged_effects_and_the_commit_id() {
+        let mut st = AssistantState::seeded_default();
+        let snap = st.clone();
+        let router = IntentRouter::fitted();
+        let save = "SAVE NOTE 'PIER' 'SOUTH'";
+        for prompt in [save, "SET TIMER 45", "ROLL 2 D 6"] {
+            let flags = TurnFlags { force_bad_compose: true, ..TurnFlags::NORMAL };
+            let out = run_turn(prompt, &mut st, &router, PolicyArm::HybridCalibrated, 7, flags).unwrap();
+            assert!(out.used_fallback && !out.committed);
+            assert_eq!(out.reply, "TURN NOT APPLIED");
+            assert_eq!(st, snap);
+        }
+        for prompt in ["DO NOT SAVE NOTE 'X' 'Y'", "RESET TIMER 4"] {
+            let out = run_turn(prompt, &mut st, &router, PolicyArm::HybridCalibrated, 7, TurnFlags::NORMAL).unwrap();
+            assert!(!out.committed);
+            assert_eq!(st, snap);
+        }
+        let retry = run_turn(save, &mut st, &router, PolicyArm::HybridCalibrated, 7, TurnFlags::NORMAL).unwrap();
+        assert!(retry.committed);
+        assert_eq!(st.notes["PIER"], "SOUTH");
+    }
+
+    #[test]
+    fn subtraction_respects_word_order_and_underflow() {
+        let router = IntentRouter::fitted();
+        let mut st = AssistantState::seeded_default();
+        for prompt in ["subtract 12 from 30", "30 MINUS 12", "SUBTRACT 30 12"] {
+            let out = run_turn(prompt, &mut st, &router, PolicyArm::RulesOnly, 0, TurnFlags::NORMAL).unwrap();
+            assert_eq!(out.reply, "RESULT: 18");
+            assert_eq!(out.calls_executed, [CatalogCall::CalcSub { a: 30, b: 12 }]);
+        }
+        let bad = run_turn("SUBTRACT 30 FROM 12", &mut st, &router, PolicyArm::RulesOnly, 0, TurnFlags::NORMAL).unwrap();
+        assert!(!bad.committed && bad.unsure);
+    }
+
+    #[test]
     fn turn_machine_x4_hybrid_beats_rules_and_eliminates_false_calls() {
         let router = IntentRouter::fitted();
         let rules = score_arm(&router, PolicyArm::RulesOnly).unwrap();
         let model = score_arm(&router, PolicyArm::ModelOnly).unwrap();
         let hybrid = score_arm(&router, PolicyArm::HybridCalibrated).unwrap();
+        assert_eq!((hybrid.total_pos, hybrid.total_neg), (14, 6));
         assert_eq!(hybrid.exact_pos, hybrid.total_pos);
         assert_eq!(hybrid.false_neg, 0);
         assert!(hybrid.exact_pos > rules.exact_pos);

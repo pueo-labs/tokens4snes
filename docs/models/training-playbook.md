@@ -126,6 +126,12 @@ Effort: S is up to 2 days, M up to 1 week, L 2 weeks or more (tools 7). Rank is 
 
 Not on the list on purpose: distributed data-parallel training. One GPU is mostly idle at these sizes, so packed models beat it (tools 6a).
 
+### Before comparing trainer runs
+
+Use a small synthetic `bench --backend cpu --shape 8,16,1,2,1 --seq 4 --batch 2 --steps 3 --adamw` run to exercise the optimizer without weights. CPU tests compare final reported gradient norms for family and flat layouts, reading back every 1, 2 or 10 steps. The final step must synchronize even when the interval exceeds the run. GPU profiles and full training remain separate experiments.
+
+For `fit-curve`, choose one input form. Use a tab-separated tokens and loss file with `--points`, or pass directories containing `log.tsv` to `--runs`. Run logs require exactly one `tokens` and one `dev_bpb` column. Empty runs, malformed values, nonpositive token budgets and nonfinite losses fail. Keep each row within 64 KiB. Sort by token count before choosing the last N observations for `--holdout`. A budget shared by several seeds must stay together, leaving at least three distinct training budgets. Use a finite positive Huber delta and 1 to 100,000 bootstrap resamples. Compare the held-out errors before using the extrapolation.
+
 ## 3. The pipeline
 
 Each stage lists its purpose, the default, the command, the check that must pass, the evidence to keep and the rule for moving on.

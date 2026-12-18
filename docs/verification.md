@@ -5,7 +5,7 @@ project's ca65 and ld65. The executable is under the CLI crate's target
 directory. The [lineage verification guide](https://github.com/pueo-labs/Tokens4NES/blob/main/docs/verification.md)
 is the starting point for the parity tiers.
 
-### Dependency checks
+## Dependency checks
 
 Dependabot checks GitHub Actions and both Cargo directories weekly. The
 [Cargo entries](../.github/dependabot.yml) group the trainer's Burn crates
@@ -24,6 +24,10 @@ cargo +stable install cargo-audit --locked
 cargo +stable audit --file tools/tokens4snes-cli/Cargo.lock
 cargo +stable audit --no-fetch --file tools/tokens4snes-train/Cargo.lock
 ```
+
+The trainer lockfile advances `llvm-sys` from 231.0.4 to 231.0.5. The next patch hides functions imported by pliron-llvm when CubeCL disables target initialization. Both CUDA and ROCm fail to compile with 231.0.6. [Upstream report](https://github.com/tracel-ai/cubecl/issues/2522) and [follow-up #259](https://github.com/pueo-labs/tokens4snes/issues/259). Recheck by 2027-01-07, sooner if fixed. No manifest ceiling or advisory suppression. RustSec also reports maintenance warnings for transitive `chrono` and `paste` with no fixed upgrade listed.
+
+## Stock checks
 
 **Attention revision.** [#194](https://github.com/pueo-labs/tokens4snes/pull/194)
 corrects rounding of wide right shifts in the 65816 attention kernel.
@@ -169,6 +173,25 @@ make -C /tmp/tokens4snes-mesen-s/Libretro -j2
 ```
 
 The controller case starts from the scripted keyboard, then polls 16 consecutive JOY1 values and reuses the 65816 keyboard composer for fresh button edges. Right, left, down and A enter `AS` from this replay. The early-read control must return stale input, even though the busy-edge witnesses were recorded. Rust independently derives the expected events from the injected controller sequence, verifies the prompt bytes, CRC and complete nametable, then checks every active framebuffer pixel including the new cursor. Both local cores finish polling at frame 20 and display the checked picture at frame 64. This is a keyboard receipt. The packed integration below uses the same composer.
+
+## Cape Orion regional replay
+
+Run `"$cli" region-check --core "$core"` once per core. The host builds the ordinary English and Japanese authored SlowROM images and runs stock preflight first. It changes only the [destination byte](https://snes.nesdev.org/wiki/ROM_header) and checksum in memory for the probes. Production preflight continues to reject PAL headers. The probe never exports a ROM.
+
+The title must survive A held through boot. Each loaded core must report the requested region and a matching field rate through libretro. The same timed pad script then reaches the old tape, files both endings and opens the logbook after a fresh boot. The checks read localized text from the 256 by 224 display and compare the entire 32 KiB battery before and after viewing the log. At nominal 60 Hz the clue and ending checks sample fields 48 and 145. At 50 Hz they sample fields 40 and 121. These are scheduled observations, not latency measurements.
+
+Snes9x 1.63 (`921f9f7`) and Mesen-S 0.4.0 returned these results locally. All twelve runs matched SRAM SHA-256 `0e10e998e363baedace37a7c50b9cdce95e27109c6b43109bd217bb11c40a405`. The region and rate checks reject a 60 Hz PAL run. See [libretro's Snes9x timing reference](https://docs.libretro.com/library/snes9x/).
+
+| UI | Profile | Destination | Core region | Fields/s | Diagnostic ROM SHA-256 |
+| --- | --- | ---: | ---: | ---: | --- |
+| en | JP | 0 | 0 | 60.099 | `def6e828a3bb97a6eb1fca105d316f993b43b06f556f4886fec0ea101d1de4ec` |
+| en | US | 1 | 0 | 60.099 | `57656cdca0da8e8dd64cc3d83de98a2dfcdd5db79ab0b1b22e8d81664e8009df` |
+| en | EU | 2 | 1 | 50.007 | `71f6626fbd70e52288dcbc05f4ff1bc719262b17cad1a0a66a2948897d2a41cb` |
+| ja | JP | 0 | 0 | 60.099 | `14e06fdec96f61cfc5f78c334fc767c20458ffd55f723ac9688176bc32346fc1` |
+| ja | US | 1 | 0 | 60.099 | `0adc85a698c49fbe501242d6a75dcb2265a3d4fa658ee0267c99d999e4b7226c` |
+| ja | EU | 2 | 1 | 50.007 | `37658154297ecf0e8826fb7793163526e7bbebbd2b531780eaf0a37a3c7edf35` |
+
+This covers the authored archive only. Other titles and live modes remain unqualified across regions. [Issue #68](https://github.com/pueo-labs/tokens4snes/issues/68) also requires active inference, video and audio budgets, overscan, language support and physical board, shell, controller and lockout records.
 
 ## Native ternary projections
 
@@ -1214,7 +1237,8 @@ Run `decisions-check` (wired into `ci host`) and `learners-check`, `jackdaw-chec
 
 Run `turn-machine-check` (wired into `ci host`) and `studio-check --core <libretro.so>` on Snes9x and Mesen-S (wired into both CI core jobs, zero weight files required; parity tier: emulator, not hardware):
 
-- **Turn machine, Wire v2, trace generator, X4 hybrid, and `#27` selector (`turn-machine-check`):** verified `85.7%` median X3 Wire v2 compression across `50` execution-first traces (`36` train, `14` template-disjoint dev, `10` negative families, export SHA `b369e1d587f7...`), `20` invalid/overflow/unconfirmed/duplicate-commit fail-closed guards, 7-state transactional cancel rollback + `CHECK` repeated-trigram authored fallback + multi-turn note carry-over, X4 comparison (`rules 7/13 fp 0/6`, `model 10/13 fp 1/6`, `hybrid 13/13 fp 0/6`), and `#27` 200-point selector (`160/200` shortcuts, `2` wrong, `198/200` agreement, `640` forward passes saved).
+- **Turn machine and Wire v2 host checks.** The trace set contains 36 training and 14 development cases, including ten negatives. SHA-256 prefix `61608f630225` covers split, polarity, prompt, wire bytes and result. The check compares delexicalized templates, verifies protected fixture digests and checks prompts and results with the trainer's text leak guard. It rejects a planted overlap and a changed fixture. The 40 successful calls have a median 79.2% reduction in serialized bytes against ASCII call, result and reply. The earlier comparison included user prompts on only one side and undercounted framing. [Counting rules](math.md#wire-format-v2-closed-tool-kernels-turn-machine-and-agent-studio-139-140-141-138-144-27-14).
+- **Routing fixture.** Including `SUBTRACT 12 FROM 30`, the rules, small intent classifier and hybrid score 8/14, 10/14 and 14/14 respectively. False calls on six negative controls are 0, 1 and 0. A failed reply guard discards staged mutations. The 200-point shortcut exercise uses constructed margins and winners. It tests routing logic. It cannot establish model agreement, X3 training gains or sealed X4 performance.
 - **Native 65816 Pure-Tool & LFSR Dice kernels (`src/bench_tool_kernels.s`, `#141`):** ROM `5ea1dfb7dcc1...` (32 KiB SlowROM LoROM, Mode-7 safe) matched Rust bit for bit at T0 across all `16/16` vectors (`add`, `sub`, `mul`, `div`, `conv_m_cm`, and unbiased LFSR `$B400` `dice` including `#188` witnesses `2d6/$0001 -> 12/$5A00`, `3d20/$ACE1 -> 24/$389C`, rejected draw `$97FF -> $FFFF`, and `5` invalid boundary/zero-div/zero-rng traps) on **both Snes9x 1.63 and Mesen-S**.
 - **Super Agent Studio (`build --target agent-studio`, `examples/agent_studio/studio.s`, `#14`):** ROM `a8fe987928f2...` (32 KiB SlowROM LoROM) passed `studio-check` identically on **both Snes9x 1.63 and Mesen-S**: exercised all `4` tabs (`SCENE`, `SKILLS`, `CONTEXT`, `BENCH`), verified grounded Notice Board lore lookup (`SRC 1`), missing-source refusal, `B` cancel, identical grounding and safety under `MODEL OFF` (`SELECT`), legal `CALC_MUL(37, 12) = 444`, `3/3` fail-closed rejections of missing-source / out-of-catalog / `SRAM_WRITE` calls, `60/256` context tracking, and 256-MAC Wave 1 per-MAC benchmark (exact sum `14,224`, emulator scanlines `PPU $211B = 75`, `S-CPU $4202 = 80`, software shift-add `= 132`, matching identically across Snes9x 1.63 and Mesen-S; emulator results, not physical hardware).
 
