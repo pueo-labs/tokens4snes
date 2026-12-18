@@ -71,11 +71,13 @@ Start saves work by [restoring six shared positions](../math.md#reuse-the-fixed-
 
 At 60 Hz the HEY first decision falls from 80.4 to 30.7 seconds. The next 36 visible IDs average 15.24 seconds each, excluding EOS. Three decisions spell `Bot:`. Both cores reach the first letters of the answer (` He`) at field 3,892 for HEY and 4,791 for HELLO, about 65 and 80 seconds respectively. These are decision fields just before drawing each piece. The same wrong answer to Plants arrives sooner. No physical hardware timing is available.
 
-| Current candidate D build | FastROM SHA-256 at 64 positions |
+| Candidate D capture before single rounding | FastROM SHA-256 at 64 positions |
 | --- | --- |
 | Quick | `2c36bdc0467cbaafeebdaf8670ae311456486c4dd607bf295028e48d0d44e3ad` |
 | Quick with deliberate miss | `c361b3b57e20a768cfb3f95a11eca4d3bdf32592f4a4c1a8b5e125d52a51fe71` |
 | Default with the new display | `d7e756a5e9063840dfdc982a276e31229e0a6dadba89c061f7d245182485a41d` |
+
+For the rebuilt Quick and default display cartridges see the [current local replays](../verification.md#local-checkpoint-receipt-provenance). The deliberate prefix miss on the updated build uses `ebee4f2c14ed691e3093caad5c0a19f0d240a29897886e2160561f8c9c03bfe0`.
 
 ## Training and selection
 

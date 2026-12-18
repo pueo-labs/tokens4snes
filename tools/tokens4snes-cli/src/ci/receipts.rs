@@ -162,6 +162,20 @@ const PROVENANCE_HEADING: &str = "### Local checkpoint receipt provenance";
 const PROVENANCE_HEADER: &str =
     "| Receipt | Status | Revision | Cartridge SHA256 | Watched sources | Replay command |";
 
+// Every local checkpoint cartridge in this table links the projection engine.
+// Track its common inputs even if a per-game list only mentions the caller.
+const PROJECTION_SOURCES: &[&str] = &[
+    "src/bench_projection.s",
+    "src/projection_scale.inc",
+    "src/embedding.inc",
+    "src/rms64.inc",
+    "src/rope64.inc",
+    "src/bos_attention.inc",
+    "src/bos_ff.inc",
+    "src/sequence_attention.inc",
+    "src/first_position.inc",
+];
+
 #[derive(Debug)]
 struct ProvenanceRow {
     name: String,
@@ -357,6 +371,16 @@ fn check_provenance_table(
         if sources.is_empty() {
             return Err(format!("provenance receipt {name}: empty watched sources"));
         }
+        if status == "current" {
+            for &path in PROJECTION_SOURCES {
+                if !repo.join(path).is_file() {
+                    return Err(format!("provenance receipt {name}: missing shared input {path}"));
+                }
+                if !sources.iter().any(|source| source == path) {
+                    sources.push(path.to_string());
+                }
+            }
+        }
         let command = strip_code(cols[5])
             .filter(|c| !c.is_empty())
             .ok_or_else(|| format!("provenance receipt {name}: missing replay command"))?
@@ -506,7 +530,10 @@ mod tests {
         run_git(dir, &["config", "user.name", "CI"]).unwrap();
         fs::create_dir_all(dir.join("src")).unwrap();
         fs::write(dir.join("src/model.inc"), "; v1\n").unwrap();
-        run_git(dir, &["add", "src/model.inc"]).unwrap();
+        for path in PROJECTION_SOURCES {
+            fs::write(dir.join(path), "; shared v1\n").unwrap();
+        }
+        run_git(dir, &["add", "src"]).unwrap();
         run_git(dir, &["commit", "-q", "-m", "initial"]).unwrap();
         let c1 = run_git(dir, &["rev-parse", "HEAD"]).unwrap();
 
@@ -534,5 +561,15 @@ mod tests {
             err.contains("is stale") && err.contains(&c1) && err.contains(&c2),
             "{err}"
         );
+
+        // A change to the shared RMS routine invalidates a new receipt even
+        // when the game source and its explicit watch list stay unchanged.
+        let updated = doc.replace(c1.trim(), c2.trim());
+        check_provenance_table(dir, &updated, true).unwrap();
+        fs::write(dir.join("src/rms64.inc"), "; shared v2\n").unwrap();
+        run_git(dir, &["add", "src/rms64.inc"]).unwrap();
+        run_git(dir, &["commit", "-q", "-m", "change shared math"]).unwrap();
+        let err = check_provenance_table(dir, &updated, true).unwrap_err();
+        assert!(err.contains("is stale") && err.contains(&c2), "{err}");
     }
 }

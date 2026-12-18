@@ -70,6 +70,8 @@ The live turn generates two vocabulary tokens. The five-layer transformer reads 
 
 Mesen-S and Snes9x ran identical live ROM `3763aab4d8dd2b10bfa2328198acbc2a7c960748b627099cf43665be69b6713d`. Both prompts produced the same two model words, **WE SAW**, with different logits. For each turn the emulator matched the integer reference on the two emitted IDs, four candidate scores, all 512 final logits and all five layers' KV records at every used position. It checked the printed line, cancellation, the missing-pair refusal and the independent solve. `--fixture-model` exercises the same link and replay using deterministic synthetic weights for environments without the checkpoint. `--turn-capture` remains part of the default authored replay.
 
+The [current replay table](verification.md#local-checkpoint-receipt-provenance) records the rebuilt live ROM after single rounding.
+
 The Snes9x capture of the first live comparison has PNG SHA256 `c7dce42e073a1b4cbe6eddace7ef823815d09be9b499fc57a5eff8bf4d7ba9f4`.
 
 ## Reading the case file after a restart
