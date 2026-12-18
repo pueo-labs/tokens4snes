@@ -6,8 +6,8 @@
 //! Weights keep the file's row-major [out, in] layout.
 
 use crate::ckpt::Shape;
-use burn::tensor::activation::{log_softmax, silu, softmax};
-use burn::tensor::{Bool, Device, Int, Tensor, TensorData};
+use burn_tensor::activation::{log_softmax, silu, softmax};
+use burn_tensor::{Bool, Device, Int, Tensor, TensorData};
 
 pub struct Params {
     pub shape: Shape,

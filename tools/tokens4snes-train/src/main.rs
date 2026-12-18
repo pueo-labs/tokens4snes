@@ -40,7 +40,7 @@ mod tok;
 mod tok_v2;
 mod train;
 
-use burn::tensor::{Device, Int, Tensor, TensorData};
+use burn_tensor::{Device, Int, Tensor, TensorData};
 use ckpt::{Checkpoint, Shape};
 use model::{Flat, Params, Rope};
 use std::path::PathBuf;
@@ -53,9 +53,9 @@ pub(crate) fn device(name: &str) -> Result<Device, String> {
         #[cfg(feature = "rocm")]
         "rocm" => Device::rocm(0),
         #[cfg(feature = "vulkan")]
-        "vulkan" => Device::vulkan(burn::tensor::DeviceKind::DefaultDevice),
+        "vulkan" => Device::vulkan(burn_tensor::DeviceKind::DefaultDevice),
         #[cfg(feature = "metal")]
-        "metal" => Device::metal(burn::tensor::DeviceKind::DefaultDevice),
+        "metal" => Device::metal(burn_tensor::DeviceKind::DefaultDevice),
         #[cfg(feature = "flex")]
         "cpu" => Device::flex(),
         _ => return Err(format!("backend {name} is not compiled in")),
@@ -302,6 +302,15 @@ fn bench(args: &[String]) -> Result<String, String> {
     }
     let rows: usize = flag(args, "--batch").map_or(Ok(256), |v| v.parse()).map_err(|_| "--batch")?;
     let steps: usize = flag(args, "--steps").map_or(Ok(20), |v| v.parse()).map_err(|_| "--steps")?;
+    if rows == 0 || steps == 0 || steps >= i32::MAX as usize {
+        return Err("bench requires a positive batch and 1..=2147483646 measured steps".into());
+    }
+    // The warmup uses AdamW step 1. Both optimizer layouts use i32 exponents.
+    let scored = rows.checked_mul(t - 1).ok_or("bench batch size overflow")?;
+    let total_scored = scored.checked_mul(steps).ok_or("bench token count overflow")?;
+    if rows.checked_mul(t).is_none_or(|n| n > isize::MAX as usize / size_of::<usize>()) {
+        return Err("bench batch allocation overflow".into());
+    }
     let use_adamw = args.iter().any(|a| a == "--adamw");
     let readback_every: usize = flag(args, "--readback-every")
         .map_or(Ok(1), |v| v.parse())
@@ -328,7 +337,7 @@ fn bench(args: &[String]) -> Result<String, String> {
         })
         .collect();
     let refs: Vec<(&[usize], usize)> = ids.iter().map(|r| (r.as_slice(), 1)).collect();
-    let b = batch(&refs, 1.0 / (rows * (t - 1)) as f32, &dev);
+    let b = batch(&refs, 1.0 / scored as f32, &dev);
     let rope = Rope::new(t - 1, &shape, &dev);
 
     if !use_adamw {
@@ -347,7 +356,7 @@ fn bench(args: &[String]) -> Result<String, String> {
             last = norm;
         }
         let s = start.elapsed().as_secs_f64();
-        let tokens = (steps * rows * (t - 1)) as f64;
+        let tokens = total_scored as f64;
         return Ok(format!(
             "backend {backend} [synthetic-sgd]: shape {}, {} trainable, batch {rows}x{t}, warmup {warm_s:.3}s, {steps} steps in {s:.3}s, {:.0} scored tokens/s (host training rate), {:.1} ms/step (grad norm {last:.4})",
             shape.label(),
@@ -464,7 +473,7 @@ fn bench(args: &[String]) -> Result<String, String> {
         }
         (warm_s, start.elapsed().as_secs_f64())
     };
-    let tokens = (steps * rows * (t - 1)) as f64;
+    let tokens = total_scored as f64;
     Ok(format!(
         "backend {backend} [adamw layout={layout} readback={readback_every}]: shape {}, {} trainable, batch {rows}x{t}, warmup {warm_s:.3}s, {steps} steps in {steady_s:.3}s, {:.0} scored tokens/s (host training rate), {:.1} ms/step (grad norm {last_norm:.4})",
         shape.label(),
@@ -472,6 +481,49 @@ fn bench(args: &[String]) -> Result<String, String> {
         tokens / steady_s,
         1000.0 * steady_s / steps as f64
     ))
+}
+
+#[cfg(all(test, feature = "flex"))]
+mod bench_tests {
+    use super::*;
+
+    fn tiny(options: &[&str]) -> Result<String, String> {
+        let args = ["bench", "--backend", "cpu", "--shape", "8,16,1,2,1", "--seq", "4"]
+            .into_iter().chain(options.iter().copied()).map(str::to_owned).collect::<Vec<_>>();
+        dispatch(&args)
+    }
+
+    #[test]
+    fn measured_cpu_steps_agree_for_both_adamw_layouts_and_deferred_readback() {
+        let norm = |layout: &str, interval: &str| {
+            let report = tiny(&["--adamw", "--opt-layout", layout, "--batch", "2",
+                "--steps", "3", "--readback-every", interval]).unwrap();
+            assert!(report.contains(&format!("layout={layout} readback={interval}")));
+            let (_, suffix) = report.rsplit_once("grad norm ").unwrap();
+            let value = suffix.trim_end_matches(')').parse::<f64>().unwrap();
+            assert!(value.is_finite() && value > 0.0);
+            value
+        };
+        let baseline = norm("families", "1");
+        for layout in ["families", "flat"] {
+            for interval in ["1", "2", "10"] {
+                assert!((norm(layout, interval) - baseline).abs() < 0.001);
+            }
+        }
+        let sgd = tiny(&["--batch", "1", "--steps", "1"]).unwrap();
+        assert!(sgd.contains("synthetic-sgd") && !sgd.contains("NaN"));
+    }
+
+    #[test]
+    fn unusable_benches_fail_before_allocating_a_batch() {
+        for args in [
+            ["--steps", "0"], ["--batch", "0"], ["--steps", "2147483647"],
+            ["--batch", "18446744073709551615"], ["--readback-every", "0"],
+            ["--opt-layout", "other"], ["--steps", "bad"],
+        ] {
+            assert!(tiny(&args).is_err(), "{args:?}");
+        }
+    }
 }
 
 pub(crate) fn write_new(path: &str, bytes: &[u8]) -> Result<(), String> {

@@ -10,14 +10,20 @@ publish = false
 # The default build trains on the CPU; GPU backends are opt-in features.
 [features]
 default = ["flex"]
-flex = ["burn/flex"]
-cuda = ["burn/cuda"]
-vulkan = ["burn/vulkan"]
-rocm = ["burn/rocm"]
-metal = ["burn/metal"]
+flex = ["burn-tensor/flex", "dep:burn-flex"]
+cuda = ["burn-tensor/cuda", "dep:burn-cubecl"]
+vulkan = ["burn-tensor/vulkan", "dep:burn-cubecl"]
+rocm = ["burn-tensor/rocm", "dep:burn-cubecl"]
+metal = ["burn-tensor/metal", "dep:burn-cubecl"]
 
 [dependencies]
-burn = { version = "0.22.1", default-features = false, features = ["std", "autodiff"] }
+# Only the tensor API is used. Keep std support for autodiff and the selected
+# compute engine. Dispatch-wide std also resolves the unused LibTorch archive
+# stack into Cargo.lock, including zip 0.6 and zstd-safe 5.
+burn-tensor = { version = "0.22.1", default-features = false, features = ["autodiff"] }
+burn-autodiff = { version = "0.22.1", default-features = false, features = ["std"] }
+burn-flex = { version = "0.22.1", default-features = false, features = ["std"], optional = true }
+burn-cubecl = { version = "0.22.1", default-features = false, features = ["std"], optional = true }
 sha2 = "0.11"
 bytes = "1"
 # Stated need (#126): zero-copy read-only corpus access for multi-billion-token runs.

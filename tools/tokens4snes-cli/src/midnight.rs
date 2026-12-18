@@ -408,7 +408,7 @@ pub(crate) fn build(repo: &Path, args: &[String]) -> Result<String, String> {
     ))
 }
 
-fn replay(frame: u32) -> u16 {
+pub(crate) fn replay(frame: u32) -> u16 {
     match frame {
         10..=14 | 40..=44 | 55..=59 | 75..=79 | 90..=94 | 105..=109 | 135..=139 | 160..=164 => {
             1 << 8

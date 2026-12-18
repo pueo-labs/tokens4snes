@@ -182,6 +182,7 @@ impl WireTok {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SlotTable {
     pub nums: Vec<u16>,
+    widths: [usize; 4],
     pub words: Vec<String>,
     pub results: Vec<String>,
     pub card: Option<String>,
@@ -225,10 +226,10 @@ impl SlotTable {
 
     pub(crate) fn resolve(&self, tok: WireTok) -> Result<String, String> {
         match tok {
-            WireTok::N1 => self.nums.first().map(|v| v.to_string()),
-            WireTok::N2 => self.nums.get(1).map(|v| v.to_string()),
-            WireTok::N3 => self.nums.get(2).map(|v| v.to_string()),
-            WireTok::N4 => self.nums.get(3).map(|v| v.to_string()),
+            WireTok::N1 | WireTok::N2 | WireTok::N3 | WireTok::N4 => {
+                let i = tok as usize - WireTok::N1 as usize;
+                self.nums.get(i).map(|n| format!("{n:0width$}", width = self.widths[i]))
+            }
             WireTok::W1 => self.words.first().cloned(),
             WireTok::W2 => self.words.get(1).cloned(),
             WireTok::W3 => self.words.get(2).cloned(),
@@ -245,8 +246,7 @@ impl SlotTable {
     }
 }
 
-/// Wire v2 frame: compact byte stream `[u8]` where `0..63` are reserved `WireTok` IDs
-/// and `64..=127` are escaped literal ASCII spans (`0x40 + len`, followed by `len` ASCII bytes).
+/// Wire v2 tool frames contain reserved token IDs only. Text lives in the slot table.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct WirePacket {
     pub bytes: Vec<u8>,
@@ -294,12 +294,16 @@ pub(crate) fn delexicalize_user_text(text: &str) -> Result<(SlotTable, String), 
                 .parse()
                 .map_err(|_| format!("integer {num_s} out of u16 range"))?;
             let tok = slots.push_num(n)?;
+            slots.widths[slots.nums.len() - 1] = num_s.len();
             out.push(format!("{{{}}}", tok.tag()));
         } else {
             let mut seg = String::new();
             while let Some(&c) = chars.peek() {
                 if c == '\'' || c.is_ascii_digit() {
                     break;
+                }
+                if matches!(c, '{' | '}') {
+                    seg.push(c);
                 }
                 seg.push(c);
                 chars.next();
@@ -314,8 +318,17 @@ pub(crate) fn delexicalize_user_text(text: &str) -> Result<(SlotTable, String), 
 pub(crate) fn render_delexicalized(template: &str, slots: &SlotTable) -> Result<String, String> {
     let mut out = String::with_capacity(template.len() + 16);
     let mut rest = template;
-    while let Some(open) = rest.find('{') {
+    while let Some(open) = rest.find(['{', '}']) {
         out.push_str(&rest[..open]);
+        let brace = rest.as_bytes()[open];
+        if rest.as_bytes().get(open + 1) == Some(&brace) {
+            out.push(brace as char);
+            rest = &rest[open + 2..];
+            continue;
+        }
+        if brace == b'}' {
+            return Err("unmatched closing brace in template".into());
+        }
         let after = &rest[open + 1..];
         let close = after.find('}').ok_or("unclosed slot brace in template")?;
         let name = &after[..close];
@@ -350,7 +363,28 @@ pub(crate) fn render_delexicalized(template: &str, slots: &SlotTable) -> Result<
     Ok(out)
 }
 
-/// Encode a typed tool turn (`tool`, `arg_slots`, `ok`, `res_slot`, `end_tok`) into Wire v2 bytes.
+// Both directions accept exactly the same signatures. A result cannot masquerade
+// as an operand, and the reply may only repeat a result the call actually produced.
+fn validate_slots(tool: WireTok, args: &[WireTok], ok: bool, result: Option<WireTok>) -> Result<(), String> {
+    use WireTok::*;
+    let numeric = |s: &WireTok| matches!(s, N1 | N2 | N3 | N4);
+    let word = |s: &WireTok| matches!(s, W1 | W2 | W3 | W4);
+    let valid = match tool {
+        CalcAdd | CalcSub | CalcMul | CalcDiv | Dice => args.len() == 2 && args.iter().all(numeric),
+        ConvMCm | TimerSet => args.len() == 1 && args.iter().all(numeric),
+        DateAdd => args.len() == 4 && args.iter().all(numeric),
+        NoteSave => args.len() == 2 && args.iter().all(word),
+        NoteGet | ListAdd | Define | Lookup | Spell => args.len() == 1 && args.iter().all(word),
+        StationSee | StationSay | StationHold | StationPlay | StationWant => args.is_empty(),
+        _ => false,
+    };
+    if !valid || !matches!((ok, result), (true, Some(R1 | R2)) | (false, None)) {
+        return Err(format!("invalid wire slots for {tool:?}"));
+    }
+    Ok(())
+}
+
+/// Encode a typed tool turn into Wire v2 bytes.
 pub(crate) fn encode_tool_turn(
     tool: WireTok,
     arg_slots: &[WireTok],
@@ -358,12 +392,7 @@ pub(crate) fn encode_tool_turn(
     res_slot: Option<WireTok>,
     unsure: bool,
 ) -> Result<WirePacket, String> {
-    if !tool.is_tool() {
-        return Err(format!("{tool:?} is not a closed-catalog tool"));
-    }
-    if arg_slots.len() > 4 || !arg_slots.iter().all(|t| t.is_slot()) {
-        return Err("invalid wire call argument slots".into());
-    }
+    validate_slots(tool, arg_slots, ok, res_slot)?;
     let mut bytes = Vec::with_capacity(12);
     bytes.push(WireTok::Ast as u8);
     bytes.push(WireTok::Call as u8);
@@ -377,9 +406,6 @@ pub(crate) fn encode_tool_turn(
         WireTok::ResErr as u8
     });
     if let Some(rs) = res_slot {
-        if !rs.is_slot() {
-            return Err("result slot must be a slot token".into());
-        }
         bytes.push(rs as u8);
     }
     bytes.push(WireTok::Reply as u8);
@@ -458,6 +484,7 @@ pub(crate) fn decode_tool_turn(pkt: &WirePacket) -> Result<DecodedWireTurn, Stri
         WireTok::EndUnsure => true,
         other => return Err(format!("expected End/EndUnsure, got {other:?}")),
     };
+    validate_slots(tool, &args, ok, res_slot)?;
     Ok(DecodedWireTurn {
         tool,
         args,
@@ -783,8 +810,7 @@ pub(crate) struct VerifiedTrace {
     pub is_negative: bool,
     pub user_prompt: String,
     pub wire_bytes: Vec<u8>,
-    pub ascii_tokens: usize,
-    pub wire_tokens: usize,
+    pub ascii_bytes: usize,
     pub expected_result: Option<String>,
 }
 
@@ -799,9 +825,9 @@ pub(crate) struct TraceGenReport {
 }
 
 /// Generate execution-first verified traces across P0 tools + negative families (#138, #140),
-/// proving 100% execution replay, wire round-trip, >= 60% X3 compression, template-disjoint
-/// train/dev split, and zero overlap with `test/sealed-manifest.tsv`.
+/// Check replay, wire round-trip, compact call bytes and protected text overlap.
 pub(crate) fn generate_and_verify_traces(repo: &Path) -> Result<TraceGenReport, String> {
+    let guard = crate::sealed_guard::SealedGuard::load(&repo.join(crate::sealed_guard::DEFAULT_MANIFEST))?;
     let mut state = AssistantState::seeded_default();
     let mut traces = Vec::new();
     let mut train_templates = BTreeSet::new();
@@ -812,7 +838,7 @@ pub(crate) fn generate_and_verify_traces(repo: &Path) -> Result<TraceGenReport, 
         let is_dev = fam >= 30;
         let a = 3 + (fam % 19) * 3;
         let b = 2 + ((fam * 7) % 17);
-        let (call, prompt, tmpl_tag) = match fam % 5 {
+        let (call, prompt) = match fam % 5 {
             0 => {
                 let p = if is_dev {
                     format!("COMPUTE PRODUCT OF {a} AND {b}")
@@ -822,7 +848,6 @@ pub(crate) fn generate_and_verify_traces(repo: &Path) -> Result<TraceGenReport, 
                 (
                     CatalogCall::CalcMul { a, b },
                     p,
-                    if is_dev { "dev-mul" } else { "trn-mul" },
                 )
             }
             1 => {
@@ -835,7 +860,6 @@ pub(crate) fn generate_and_verify_traces(repo: &Path) -> Result<TraceGenReport, 
                 (
                     CatalogCall::ConvMCm { metres: m },
                     p,
-                    if is_dev { "dev-conv" } else { "trn-conv" },
                 )
             }
             2 => {
@@ -849,7 +873,6 @@ pub(crate) fn generate_and_verify_traces(repo: &Path) -> Result<TraceGenReport, 
                 (
                     CatalogCall::Dice { count: c, sides: s },
                     p,
-                    if is_dev { "dev-dice" } else { "trn-dice" },
                 )
             }
             3 => {
@@ -861,7 +884,6 @@ pub(crate) fn generate_and_verify_traces(repo: &Path) -> Result<TraceGenReport, 
                 (
                     CatalogCall::CalcAdd { a, b },
                     p,
-                    if is_dev { "dev-add" } else { "trn-add" },
                 )
             }
             _ => {
@@ -875,7 +897,6 @@ pub(crate) fn generate_and_verify_traces(repo: &Path) -> Result<TraceGenReport, 
                 (
                     CatalogCall::Define { term: w.into() },
                     p,
-                    if is_dev { "dev-def" } else { "trn-def" },
                 )
             }
         };
@@ -884,7 +905,7 @@ pub(crate) fn generate_and_verify_traces(repo: &Path) -> Result<TraceGenReport, 
         let mut replay_state = state.clone();
         let res = call.execute(&mut state, true)?;
         let res2 = call.execute(&mut replay_state, true)?;
-        if res != res2 || state.rng != replay_state.rng {
+        if res != res2 || state != replay_state {
             return Err(format!("non-deterministic tool replay on family {fam}"));
         }
 
@@ -914,12 +935,12 @@ pub(crate) fn generate_and_verify_traces(repo: &Path) -> Result<TraceGenReport, 
             return Err(format!("wire packet decode mismatch on family {fam}"));
         }
 
-        let ascii_turn = format!("CALL: {}({prompt}) -> RESULT: {res} | REPLY: {res}", call.wire_tool().tag());
-        let ascii_tokens = ascii_turn.len(); // 1 ASCII byte baseline vs compact wire byte tokens
+        let args = arg_slots.iter().map(|&slot| slots.resolve(slot)).collect::<Result<Vec<_>, _>>()?;
+        let ascii_turn = format!("CALL: {}({}) -> RESULT: {res} | REPLY: {res}", call.wire_tool().tag(), args.join(","));
         if is_dev {
-            dev_templates.insert(tmpl_tag);
+            dev_templates.insert(delex);
         } else {
-            train_templates.insert(tmpl_tag);
+            train_templates.insert(delex);
         }
         traces.push(VerifiedTrace {
             family_id: fam,
@@ -927,8 +948,7 @@ pub(crate) fn generate_and_verify_traces(repo: &Path) -> Result<TraceGenReport, 
             is_negative: false,
             user_prompt: prompt,
             wire_bytes: pkt.bytes,
-            ascii_tokens,
-            wire_tokens: 7 + arg_slots.len(),
+            ascii_bytes: ascii_turn.len(),
             expected_result: Some(res),
         });
     }
@@ -952,53 +972,60 @@ pub(crate) fn generate_and_verify_traces(repo: &Path) -> Result<TraceGenReport, 
         if render_delexicalized(&delex, &slots)? != neg {
             return Err("negative prompt round-trip failed".into());
         }
+        // Keep the out-of-range multiply and dice cases with the matching
+        // training templates. The ambiguous and weather prompts are held out.
+        let is_dev = matches!(ni, 1 | 3 | 8 | 9);
+        if is_dev {
+            dev_templates.insert(delex);
+        } else {
+            train_templates.insert(delex);
+        }
         traces.push(VerifiedTrace {
             family_id: fam,
-            is_dev: ni >= 6,
+            is_dev,
             is_negative: true,
             user_prompt: neg.into(),
             wire_bytes: vec![WireTok::Ast as u8, WireTok::Reply as u8, WireTok::EndUnsure as u8],
-            ascii_tokens: neg.len() + 24,
-            wire_tokens: 3,
+            ascii_bytes: 0,
             expected_result: None,
         });
     }
 
     let template_disjoint_ok = train_templates.is_disjoint(&dev_templates);
-    if !template_disjoint_ok {
-        return Err("train/dev templates overlapped".into());
-    }
-
-    // Check zero overlap against sealed-manifest.tsv path/digest inventory (#88)
-    let manifest_txt = std::fs::read_to_string(repo.join("test/sealed-manifest.tsv"))
-        .map_err(|e| format!("read sealed-manifest.tsv: {e}"))?;
-    if !manifest_txt.contains("test/sealed/") {
-        return Err("sealed-manifest.tsv missing sealed entries".into());
+    if let Some(template) = train_templates.intersection(&dev_templates).next() {
+        return Err(format!("train/dev templates overlapped: {template}"));
     }
 
     let mut ratios: Vec<f64> = traces
         .iter()
         .filter(|t| !t.is_negative)
-        .map(|t| 100.0 * (1.0 - (t.wire_tokens as f64) / (t.ascii_tokens as f64)))
+        .map(|t| 100.0 * (1.0 - t.wire_bytes.len() as f64 / t.ascii_bytes as f64))
         .collect();
     ratios.sort_by(|a, b| a.total_cmp(b));
-    let median_compression_pct = ratios[ratios.len() / 2];
+    let median_compression_pct = (ratios[(ratios.len() - 1) / 2] + ratios[ratios.len() / 2]) / 2.0;
     if median_compression_pct < 60.0 {
         return Err(format!(
-            "X3 wire compression {:.1}% below 60% threshold",
+            "wire byte reduction {:.1}% below 60% threshold",
             median_compression_pct
         ));
     }
 
-    let mut digest_buf = Vec::new();
+    let mut digest_buf = b"t4s-traces-v2\0".to_vec();
     for t in &traces {
         if !t.is_negative && t.expected_result.is_none() {
             return Err(format!("positive trace family {} missing expected result", t.family_id));
         }
+        guard.check_document("trace prompt", &t.user_prompt)?;
+        let result = t.expected_result.as_deref().unwrap_or_default();
+        guard.check_document("trace result", result)?;
         digest_buf.extend_from_slice(&t.family_id.to_le_bytes());
-        digest_buf.extend_from_slice(t.user_prompt.as_bytes());
-        digest_buf.extend_from_slice(&t.wire_bytes);
+        digest_buf.extend([u8::from(t.is_dev), u8::from(t.is_negative)]);
+        for field in [t.user_prompt.as_bytes(), &t.wire_bytes, result.as_bytes()] {
+            digest_buf.extend_from_slice(&(field.len() as u64).to_le_bytes());
+            digest_buf.extend_from_slice(field);
+        }
     }
+    guard.check_raw_file("trace export", &digest_buf)?;
     let export_sha256 = sfc::sha256_hex(&digest_buf);
     let train_count = traces.iter().filter(|t| !t.is_dev).count();
     let dev_count = traces.iter().filter(|t| t.is_dev).count();
@@ -1078,6 +1105,82 @@ pub(crate) fn verify_invalid_calls_fail_closed() -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn literal_braces_and_zero_padded_ids_survive_slot_rendering() {
+        for text in ["{N1} 0007 {{R2}} 'N1'", "A{123}B", "'{W2}' 000 0 001 65535", "}{{"] {
+            let (slots, template) = delexicalize_user_text(text).unwrap();
+            assert_eq!(render_delexicalized(&template, &slots).unwrap(), text);
+        }
+        let (slots, _) = delexicalize_user_text("0004 05").unwrap();
+        assert_eq!(slots.nums, [4, 5]);
+        for bad in ["{", "}", "{unknown}", "{R1}", "{N3}"] {
+            assert!(render_delexicalized(bad, &slots).is_err());
+        }
+        for bad in ["1 2 3 4 5", "65536", "'unclosed", "''", "\n", "'a' 'b' 'c' 'd' 'e'"] {
+            assert!(delexicalize_user_text(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn codec_enforces_call_signatures_and_rejects_every_truncation() {
+        use WireTok::*;
+        for (tool, args) in [
+            (CalcSub, vec![N2, N1]), (NoteSave, vec![W1, W2]), (DateAdd, vec![N1, N2, N3, N4]),
+            (StationPlay, vec![]), (TimerSet, vec![N1]), (Lookup, vec![W1]),
+        ] {
+            for result in [Some(R1), Some(R2), None] {
+                let pkt = encode_tool_turn(tool, &args, result.is_some(), result, true).unwrap();
+                let decoded = decode_tool_turn(&pkt).unwrap();
+                assert_eq!(decoded.args, args);
+                assert_eq!(decoded.res_slot, result);
+                assert!(decoded.unsure);
+                for end in 0..pkt.bytes.len() {
+                    assert!(decode_tool_turn(&WirePacket { bytes: pkt.bytes[..end].to_vec() }).is_err());
+                }
+            }
+        }
+        for args in [vec![N1], vec![N1, W1], vec![N1, N2, N3, N4, N1]] {
+            assert!(encode_tool_turn(CalcAdd, &args, true, Some(R1), false).is_err());
+            let bytes = [Ast, Call, CalcAdd].into_iter().chain(args)
+                .chain([ResOk, R1, Reply, R1, End]).map(|t| t as u8).collect();
+            assert!(decode_tool_turn(&WirePacket { bytes }).is_err());
+        }
+        for (ok, result) in [(true, Some(W1)), (false, Some(R1)), (true, None)] {
+            assert!(encode_tool_turn(Spell, &[W1], ok, result, false).is_err());
+        }
+    }
+
+    #[test]
+    fn trace_families_are_disjoint_and_repeatable() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let a = generate_and_verify_traces(&repo).unwrap();
+        assert!(a.template_disjoint_ok);
+        assert_eq!((a.train_count, a.dev_count, a.negative_count), (36, 14, 10));
+        assert_eq!(a.export_sha256, generate_and_verify_traces(&repo).unwrap().export_sha256);
+    }
+
+    #[test]
+    fn trace_check_rejects_a_corrupt_or_overlapping_fixture() {
+        let tmp = crate::scratch::Scratch::new("wire-guard").unwrap();
+        let repo = tmp.path();
+        let rel = "test/sealed/held-out-prompts.txt";
+        std::fs::create_dir_all(repo.join("test/sealed")).unwrap();
+        let leak = b"  multiply  3 by 2\n";
+        let manifest = format!("path\trole\tmodel_family\tsplit_rule\titems\tsha256\tlicense\tnotes\n{rel}\tsealed\ttoy\tfixed\t1\t{}\tApache-2.0\ttest\n", sfc::sha256_hex(leak));
+        let path = repo.join(crate::sealed_guard::DEFAULT_MANIFEST);
+        std::fs::write(&path, &manifest).unwrap();
+        std::fs::write(repo.join(rel), leak).unwrap();
+        let error = generate_and_verify_traces(repo).err().unwrap();
+        assert!(error.contains("sealed leak"), "{error}");
+        std::fs::write(repo.join(rel), "tampered").unwrap();
+        let error = generate_and_verify_traces(repo).err().unwrap();
+        assert!(error.contains("SHA-256 mismatch"), "{error}");
+        for bad in [manifest.replace("/sealed/", "/../"), manifest.replace("\tsealed\t", "\tdev\t")] {
+            std::fs::write(&path, bad).unwrap();
+            assert!(generate_and_verify_traces(repo).is_err());
+        }
+    }
 
     #[test]
     fn wire_codec_catalog_and_invalid_call_guards_pass() {

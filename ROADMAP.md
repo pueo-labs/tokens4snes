@@ -6,10 +6,10 @@ The evidence and decision history for Waves 1 to 11 is in [docs/roadmap-history.
 
 ## What to work on next
 
-The [issue-by-issue delivery plan](docs/delivery-plan.md) maps the open issues across Waves 12 through 22 with concrete PR receipts and explicit remaining gates. **31 issues are closed** (21 across Waves 12 and 13, plus `#15`, `#16`, `#17`, `#97`, `#99`, `#141`, `#151`, `#153` after merge `e80770b`, and `#252` and `#254` in Wave 22). **93 remain open.** `#252` phase 1 is source tag `v0.11.1`. Phase 2 passed on `windows-latest` and `macos-latest` in run `50105628966`, on the same tree as merge `fb5e8e5`. **Waves 12 through 21** have landed their cartridge code, integer references, host tooling, and dual-core Snes9x/Mesen-S CI receipts (PRs `#209` through `#253`).
+The [delivery queue](docs/delivery-plan.md#next-evidence-by-wave) assigns each of the 94 remaining issues to a follow-up wave and identifies the next evidence needed. The [live tracker](https://github.com/pueo-labs/tokens4snes/issues) is authoritative for later changes. Waves 23 through 26 add dependency checks, correct assistant evaluation, improve trainer validation and exercise regional controller replays.
 
-What remains next sits behind four non-CI gates:
-1. **Local RTX 4090 multi-100M training runs** (`#39`, `#122` to `#135`, `#142`, `#143`, `#76`, `#149`, `#150`, `#90`) and owner judge labels (`#137`).
+Start with the reproducible work in the queue, including the [LLVM compatibility follow-up](https://github.com/pueo-labs/tokens4snes/issues/259) due by 2027-01-07. Four kinds of evidence require more than automated tests.
+1. **Local RTX 4090 multi-100M training runs** (`#39`, `#122`, `#123`, `#125`, `#126`, `#128` to `#135`, `#142`, `#143`, `#76`, `#149`, `#150`, `#90`) and owner judge labels (`#137`).
 2. **Human playtest, blind listening, and second-author usability trials** across the playable catalog (`#40` to `#43`, `#55`, `#73` to `#80`, `#83`, `#20`, `#157` to `#170`, `#222`).
 3. **Recorded physical SNES hardware qualification** across NTSC-J, NTSC-U, and PAL 50 Hz (`#68`, `#82`). The S-DSP reference (`#99`) is closed. A physical audio comparison still belongs to `#68`.
 4. **Explicit owner decisions** on publishing host, share-alike policy, 4-vs-5 ternary packing, peripherals, Quick Draw, and edition defaults (`#171`, `#133`, `#49`, `#23`, `#72`, `#154`, `#156`).
@@ -172,6 +172,25 @@ Waves describe release gates. Run host experiments and playtest existing cartrid
 - `.github/workflows/host-portable.yml` builds pinned cc65 V2.19 and runs `cargo test`, strict clippy, and a release build of both host crates on `windows-latest` and `macos-latest`. The workflow is schedule and `workflow_dispatch` only. It does not run on pull requests or pushes, and it does not build libretro cores (`#252` phase 2).
 - The shape writer softmax uses an IEEE series instead of libm `exp`, and trains for 300 epochs. APFS refusing a non-UTF-8 file name is a passing hygiene result. Both host jobs passed in run `50105628966`, tree `3581493e3532cd7b9e384dff551dd273896ec14b`, merge `fb5e8e5`.
 - **Remaining:** multi-100M training, human playtests, physical console qualification, and owner decisions, on the four gates above. `v1.0.0` is still reserved for `#68` and `#171`.
+
+### Waves 23 to 26
+
+- **23. Dependencies.** Weekly updates cover both crates and Actions. CI checks both lockfiles against RustSec. Review the [LLVM follow-up](docs/verification.md#dependency-checks) before the next trainer refresh.
+- **24. Assistant reliability.** A failed reply leaves the timer, dice and notes intact. All 20 routing fixtures count. Verified traces use the trainer's protected text guard. These fixtures precede the full X3 and X4 comparisons.
+- **25. Trainer.** Exercise both AdamW layouts, deferred readback and the scaling backtest on CPU. Compare the same controls on an idle training machine before choosing a schedule.
+- **26. Regions and display.** The [regional diagnostic](docs/verification.md#cape-orion-regional-replay) tests authored EN and JA on both emulators. The [host showcase](docs/previews/README.md#host-showcase) keeps Rune's pixels fixed inside three room views.
+
+### Waves 27 to 31
+
+Wave 27 starts with an executable [host context replay](docs/verification.md#context-policy-512-position-sram-lane-and-super-midnight-desk-18-24-25-26-1-6). Cold prefill, a live cache and a saved-token reload must produce the same 32 continuations. The fixture uses synthetic weights. The two-model comparison remains open.
+
+| Wave | What to decide | Required evidence |
+| --- | --- | --- |
+| 27 | Which memory and model layouts fit | Matched prefix continuations, interrupted state recovery, budgeted routing and integer training controls |
+| 28 | Which assistant tiers improve the task | Paired quality and time comparisons on both boards, long-run recovery and user trials |
+| 29 | Which creative models to keep | Held-out pictures, listener transcription, arrangement preferences and stable audio events |
+| 30 | Which games and authoring routes hold up | Counterfactual play, second visits, player decisions and an independent authoring trial |
+| 31 | Which artifacts can ship | Recorded hardware tests, rights inventory and owner decisions. Keep releases source only until those pass. |
 
 ## How a wave lands
 

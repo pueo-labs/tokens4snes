@@ -5,6 +5,30 @@ project's ca65 and ld65. The executable is under the CLI crate's target
 directory. The [lineage verification guide](https://github.com/pueo-labs/Tokens4NES/blob/main/docs/verification.md)
 is the starting point for the parity tiers.
 
+## Dependency checks
+
+Dependabot checks GitHub Actions and both Cargo directories weekly. The
+[Cargo entries](../.github/dependabot.yml) group the trainer's Burn crates
+so the tensor API and compute engines can move together. The trainer uses
+`burn-tensor` directly and enables standard library support on autodiff,
+Flex and CubeCL. This removes the unused LibTorch chain that resolved
+[zip 0.6](https://rustsec.org/advisories/RUSTSEC-2026-0369.html) and
+[zstd-safe 5](https://rustsec.org/advisories/RUSTSEC-2026-0403.html) into
+the lockfile. The previous build did not select that backend.
+
+CI runs the following against one RustSec database snapshot. Maintenance
+warnings remain visible. A vulnerability fails the job.
+
+```sh
+cargo +stable install cargo-audit --locked
+cargo +stable audit --file tools/tokens4snes-cli/Cargo.lock
+cargo +stable audit --no-fetch --file tools/tokens4snes-train/Cargo.lock
+```
+
+The trainer lockfile advances `llvm-sys` from 231.0.4 to 231.0.5. The next patch hides functions imported by pliron-llvm when CubeCL disables target initialization. Both CUDA and ROCm fail to compile with 231.0.6. [Upstream report](https://github.com/tracel-ai/cubecl/issues/2522) and [follow-up #259](https://github.com/pueo-labs/tokens4snes/issues/259). Recheck by 2027-01-07, sooner if fixed. No manifest ceiling or advisory suppression. RustSec also reports maintenance warnings for transitive `chrono` and `paste` with no fixed upgrade listed.
+
+## Stock checks
+
 **Attention revision.** [#194](https://github.com/pueo-labs/tokens4snes/pull/194)
 corrects rounding of wide right shifts in the 65816 attention kernel.
 Earlier hashes and frame counts for ROMs containing that kernel describe
@@ -149,6 +173,25 @@ make -C /tmp/tokens4snes-mesen-s/Libretro -j2
 ```
 
 The controller case starts from the scripted keyboard, then polls 16 consecutive JOY1 values and reuses the 65816 keyboard composer for fresh button edges. Right, left, down and A enter `AS` from this replay. The early-read control must return stale input, even though the busy-edge witnesses were recorded. Rust independently derives the expected events from the injected controller sequence, verifies the prompt bytes, CRC and complete nametable, then checks every active framebuffer pixel including the new cursor. Both local cores finish polling at frame 20 and display the checked picture at frame 64. This is a keyboard receipt. The packed integration below uses the same composer.
+
+## Cape Orion regional replay
+
+Run `"$cli" region-check --core "$core"` once per core. The host builds the ordinary English and Japanese authored SlowROM images and runs stock preflight first. It changes only the [destination byte](https://snes.nesdev.org/wiki/ROM_header) and checksum in memory for the probes. Production preflight continues to reject PAL headers. The probe never exports a ROM.
+
+The title must survive A held through boot. Each loaded core must report the requested region and a matching field rate through libretro. The same timed pad script then reaches the old tape, files both endings and opens the logbook after a fresh boot. The checks read localized text from the 256 by 224 display and compare the entire 32 KiB battery before and after viewing the log. At nominal 60 Hz the clue and ending checks sample fields 48 and 145. At 50 Hz they sample fields 40 and 121. These are scheduled observations, not latency measurements.
+
+Snes9x 1.63 (`921f9f7`) and Mesen-S 0.4.0 returned these results locally. All twelve runs matched SRAM SHA-256 `0e10e998e363baedace37a7c50b9cdce95e27109c6b43109bd217bb11c40a405`. The region and rate checks reject a 60 Hz PAL run. See [libretro's Snes9x timing reference](https://docs.libretro.com/library/snes9x/).
+
+| UI | Profile | Destination | Core region | Fields/s | Diagnostic ROM SHA-256 |
+| --- | --- | ---: | ---: | ---: | --- |
+| en | JP | 0 | 0 | 60.099 | `def6e828a3bb97a6eb1fca105d316f993b43b06f556f4886fec0ea101d1de4ec` |
+| en | US | 1 | 0 | 60.099 | `57656cdca0da8e8dd64cc3d83de98a2dfcdd5db79ab0b1b22e8d81664e8009df` |
+| en | EU | 2 | 1 | 50.007 | `71f6626fbd70e52288dcbc05f4ff1bc719262b17cad1a0a66a2948897d2a41cb` |
+| ja | JP | 0 | 0 | 60.099 | `14e06fdec96f61cfc5f78c334fc767c20458ffd55f723ac9688176bc32346fc1` |
+| ja | US | 1 | 0 | 60.099 | `0adc85a698c49fbe501242d6a75dcb2265a3d4fa658ee0267c99d999e4b7226c` |
+| ja | EU | 2 | 1 | 50.007 | `37658154297ecf0e8826fb7793163526e7bbebbd2b531780eaf0a37a3c7edf35` |
+
+This covers the authored archive only. Other titles and live modes remain unqualified across regions. [Issue #68](https://github.com/pueo-labs/tokens4snes/issues/68) also requires active inference, video and audio budgets, overscan, language support and physical board, shell, controller and lockout records.
 
 ## Native ternary projections
 
@@ -530,19 +573,23 @@ The Mesen-S gallery also checks the four boot and pad diagnostics byte for byte.
 
 ### Local checkpoint receipt provenance
 
-Checkpoint-bound replays stay local because weights are never committed. Each entry below binds its ROM digest to the git revision and watched source paths it covers. `tokens4snes-cli ci receipts` checks every duplicated model-free ROM and screenshot digest across `docs/`, verifies every watched path exists, and flags any `current` entry whose watched sources have a newer commit in full git history.
+The nine rows below record fresh Snes9x replays with the local checkpoints at `638d94d`. The earlier single-rounding change in `src/rms64.inc` affected seven images whose watch lists omitted that shared input. The two terminal hashes stayed the same. The gallery above and earlier capture notes retain the hashes of the images used for those captures.
+
+For the Japanese counterpart of `midnight-live`, append `--language ja`. The Snes9x replay at the same revision produced `be59a05e611e31b095f3c9e1381a2ec9732df08ff7bf39aba41a090a309d0152`. Both locales matched all eight live radio IDs at T1/T2 with CRC `F8AC`.
+
+`tokens4snes-cli ci receipts` checks the guide and screenshot bindings and verifies every watched path exists. In a full clone it also checks the revision of each current entry against the game sources below and the shared projection, embedding, normalization, rotary, attention and feed-forward sources listed in `PROJECTION_SOURCES`. A planted change to `rms64.inc` must invalidate an otherwise unchanged receipt.
 
 | Receipt | Status | Revision | Cartridge SHA256 | Watched sources | Replay command |
 | --- | --- | --- | --- | --- | --- |
-| chat-cast | current | `36975efe2b657f93da215b85f59b8626c67d756c` | `caee3fd7c8e91faf2e27db9e5b4e63bdbe7191b892aad3854ee14c06f20f7eff` | `src/chat_cast.s`, `src/chat_cast_score.inc`, `src/chat_desk.inc`, `src/terminal_editor.inc`, `src/first_position.inc`, `src/quick_math.inc`, `src/quick_search.inc`, `src/quick_prefix.inc`, `tools/tokens4snes-cli/src/chat_v1.rs`, `tools/tokens4snes-cli/src/chat_cast.rs` | `cast-check --core "$core"` |
-| chat-quick | current | `36975efe2b657f93da215b85f59b8626c67d756c` | `2c36bdc0467cbaafeebdaf8670ae311456486c4dd607bf295028e48d0d44e3ad` | `src/chat_desk.inc`, `src/terminal_editor.inc`, `src/first_position.inc`, `src/quick_math.inc`, `src/quick_search.inc`, `src/quick_prefix.inc`, `tools/tokens4snes-cli/src/chat_v1.rs`, `tools/tokens4snes-cli/src/quick_chat.rs` | `quick-check --core "$core"` |
-| chat-v1-display | current | `36975efe2b657f93da215b85f59b8626c67d756c` | `d7e756a5e9063840dfdc982a276e31229e0a6dadba89c061f7d245182485a41d` | `src/chat_desk.inc`, `src/terminal_editor.inc`, `src/first_position.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc`, `tools/tokens4snes-cli/src/chat_v1.rs` | `chat-check --core "$core"` |
-| terminal-fastrom | current | `d477bbfd3d9363c8f628f9a693b5884976084abe` | `f6af9f0c4b1a239df815aace5bc8087b3294dfe4b221c9057ee97d06dd8d22cd` | `src/terminal_opening.inc`, `src/terminal_layout.inc`, `src/terminal_editor.inc`, `src/first_position.inc`, `src/bench_projection.s`, `src/rms64.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `terminal-decode-check --fastrom --core "$core"` |
-| terminal-slowrom | current | `d477bbfd3d9363c8f628f9a693b5884976084abe` | `e3ea1a320d6440789c4726836452a3111965b3e6d66dea03a9f5280e89dcb544` | `src/terminal_opening.inc`, `src/terminal_layout.inc`, `src/terminal_editor.inc`, `src/first_position.inc`, `src/bench_projection.s`, `src/rms64.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `terminal-decode-check --core "$core"` |
-| turtle-live | current | `f795749a1fffd1dbc5c5347cd030defc4f77f499` | `94c54dd13e1cd485b210883094ea6265c5b06869670090d1896ed54fed963adf` | `examples/turtle/turtle.s`, `examples/turtle/step.inc`, `examples/turtle/dive.inc`, `examples/turtle/wildlife.inc`, `examples/turtle/thought.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `console-bench --suite turtle --model-on --core "$core"` |
-| comet-live | current | `36975efe2b657f93da215b85f59b8626c67d756c` | `c06f745daee39d18afbaf1814fb722d35fee5ae5073761e091e84f7149a959e4` | `examples/comet_dispatch/dispatch.s`, `examples/comet_dispatch/convoy.inc`, `examples/comet_dispatch/signoff.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `console-bench --suite comet --model-on --core "$core"` |
-| museum-live | current | `36975efe2b657f93da215b85f59b8626c67d756c` | `3763aab4d8dd2b10bfa2328198acbc2a7c960748b627099cf43665be69b6713d` | `examples/museum/museum.s`, `examples/museum/live_curator.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `museum-check --model-on --core "$core"` |
-| midnight-live | current | `fab665364ed8836078b9bc844d511ae6b3bfbe00` | `8db3dbf7aff0139e26533aec1e78cf01fe636c2782f272431a2cef75cc547d02` | `src/midnight.s`, `src/midnight_live.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `midnight-check --model-on --fastrom --core "$core"` |
+| chat-cast | current | `638d94d1e053f6632e1f1aec30cfd883c82654bc` | `43b4c2acd79fba294973734b635a9a5bcd8522a8cd2ee72b12607f3600ace663` | `src/chat_cast.s`, `src/chat_cast_score.inc`, `src/chat_desk.inc`, `src/terminal_editor.inc`, `src/first_position.inc`, `src/quick_math.inc`, `src/quick_search.inc`, `src/quick_prefix.inc`, `tools/tokens4snes-cli/src/chat_v1.rs`, `tools/tokens4snes-cli/src/chat_cast.rs` | `cast-check --core "$core"` |
+| chat-quick | current | `638d94d1e053f6632e1f1aec30cfd883c82654bc` | `859ce9cb088ea5cda9be16ec3e9eb6259535f31ed9904c79453b791930009804` | `src/chat_desk.inc`, `src/terminal_editor.inc`, `src/first_position.inc`, `src/quick_math.inc`, `src/quick_search.inc`, `src/quick_prefix.inc`, `tools/tokens4snes-cli/src/chat_v1.rs`, `tools/tokens4snes-cli/src/quick_chat.rs` | `quick-check --core "$core"` |
+| chat-v1-display | current | `638d94d1e053f6632e1f1aec30cfd883c82654bc` | `ea35e389ee446ab3ec58b2e454ab0f87d4bea5b789ac8d44eedeac600e1922b5` | `src/chat_desk.inc`, `src/terminal_editor.inc`, `src/first_position.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc`, `tools/tokens4snes-cli/src/chat_v1.rs` | `chat-check --core "$core"` |
+| terminal-fastrom | current | `638d94d1e053f6632e1f1aec30cfd883c82654bc` | `f6af9f0c4b1a239df815aace5bc8087b3294dfe4b221c9057ee97d06dd8d22cd` | `src/terminal_opening.inc`, `src/terminal_layout.inc`, `src/terminal_editor.inc`, `src/first_position.inc`, `src/bench_projection.s`, `src/rms64.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `terminal-decode-check --fastrom --core "$core"` |
+| terminal-slowrom | current | `638d94d1e053f6632e1f1aec30cfd883c82654bc` | `e3ea1a320d6440789c4726836452a3111965b3e6d66dea03a9f5280e89dcb544` | `src/terminal_opening.inc`, `src/terminal_layout.inc`, `src/terminal_editor.inc`, `src/first_position.inc`, `src/bench_projection.s`, `src/rms64.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `terminal-decode-check --core "$core"` |
+| turtle-live | current | `638d94d1e053f6632e1f1aec30cfd883c82654bc` | `db4449acf1571236c05232b20ae73defa0fbc41391fb55f530148bbdad08d5a2` | `examples/turtle/turtle.s`, `examples/turtle/step.inc`, `examples/turtle/dive.inc`, `examples/turtle/wildlife.inc`, `examples/turtle/thought.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `console-bench --suite turtle --model-on --core "$core"` |
+| comet-live | current | `638d94d1e053f6632e1f1aec30cfd883c82654bc` | `68fb0950eea7b3969dc57796948365221af2cfea4c439284e032b5e3fca05daf` | `examples/comet_dispatch/dispatch.s`, `examples/comet_dispatch/convoy.inc`, `examples/comet_dispatch/signoff.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `console-bench --suite comet --model-on --core "$core"` |
+| museum-live | current | `638d94d1e053f6632e1f1aec30cfd883c82654bc` | `1614bb8d1efbad46815c4be168d233a95fcb1a99a3962d508a838008d9729ccb` | `examples/museum/museum.s`, `examples/museum/live_curator.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `museum-check --model-on --core "$core"` |
+| midnight-live | current | `638d94d1e053f6632e1f1aec30cfd883c82654bc` | `b0290d509fbddb7cdf041416ddcfa54060b84659d4739f69907973e42f333d35` | `src/midnight.s`, `src/midnight_live.inc`, `src/bos_attention.inc`, `src/sequence_attention.inc` | `midnight-check --model-on --fastrom --core "$core"` |
 
 The full FastROM two-prompt controller replay (`sequence --live-pad --count 256 --mapping fast`) completed on both cores with one ROM, SHA256 `1aa3e6c400d37aa49413a128be56c081dac6f543ff583e8e7dac535b2fc97155`, the same image as playtest-kit image 29. AS encoded as 1,410,447,437 and first displayed “ar” by frame 2070 after Start at 110. QQ encoded as 1,410,473,473 and first displayed “u” by frame 2045 after Start at 80. Both cores matched the full scrolled framebuffer, 253 generated IDs and all 87040 final KV bytes for each prompt. The cancel-and-replace AQ route above has its own cartridge digest.
 
@@ -1194,7 +1241,8 @@ Run `decisions-check` (wired into `ci host`) and `learners-check`, `jackdaw-chec
 
 Run `turn-machine-check` (wired into `ci host`) and `studio-check --core <libretro.so>` on Snes9x and Mesen-S (wired into both CI core jobs, zero weight files required; parity tier: emulator, not hardware):
 
-- **Turn machine, Wire v2, trace generator, X4 hybrid, and `#27` selector (`turn-machine-check`):** verified `85.7%` median X3 Wire v2 compression across `50` execution-first traces (`36` train, `14` template-disjoint dev, `10` negative families, export SHA `b369e1d587f7...`), `20` invalid/overflow/unconfirmed/duplicate-commit fail-closed guards, 7-state transactional cancel rollback + `CHECK` repeated-trigram authored fallback + multi-turn note carry-over, X4 comparison (`rules 7/13 fp 0/6`, `model 10/13 fp 1/6`, `hybrid 13/13 fp 0/6`), and `#27` 200-point selector (`160/200` shortcuts, `2` wrong, `198/200` agreement, `640` forward passes saved).
+- **Turn machine and Wire v2 host checks.** The trace set contains 36 training and 14 development cases, including ten negatives. SHA-256 prefix `61608f630225` covers split, polarity, prompt, wire bytes and result. The check compares delexicalized templates, verifies protected fixture digests and checks prompts and results with the trainer's text leak guard. It rejects a planted overlap and a changed fixture. The 40 successful calls have a median 79.2% reduction in serialized bytes against ASCII call, result and reply. The earlier comparison included user prompts on only one side and undercounted framing. [Counting rules](math.md#wire-format-v2-closed-tool-kernels-turn-machine-and-agent-studio-139-140-141-138-144-27-14).
+- **Routing fixture.** Including `SUBTRACT 12 FROM 30`, the rules, small intent classifier and hybrid score 8/14, 10/14 and 14/14 respectively. False calls on six negative controls are 0, 1 and 0. A failed reply guard discards staged mutations. The 200-point shortcut exercise uses constructed margins and winners. It tests routing logic. It cannot establish model agreement, X3 training gains or sealed X4 performance.
 - **Native 65816 Pure-Tool & LFSR Dice kernels (`src/bench_tool_kernels.s`, `#141`):** ROM `5ea1dfb7dcc1...` (32 KiB SlowROM LoROM, Mode-7 safe) matched Rust bit for bit at T0 across all `16/16` vectors (`add`, `sub`, `mul`, `div`, `conv_m_cm`, and unbiased LFSR `$B400` `dice` including `#188` witnesses `2d6/$0001 -> 12/$5A00`, `3d20/$ACE1 -> 24/$389C`, rejected draw `$97FF -> $FFFF`, and `5` invalid boundary/zero-div/zero-rng traps) on **both Snes9x 1.63 and Mesen-S**.
 - **Super Agent Studio (`build --target agent-studio`, `examples/agent_studio/studio.s`, `#14`):** ROM `a8fe987928f2...` (32 KiB SlowROM LoROM) passed `studio-check` identically on **both Snes9x 1.63 and Mesen-S**: exercised all `4` tabs (`SCENE`, `SKILLS`, `CONTEXT`, `BENCH`), verified grounded Notice Board lore lookup (`SRC 1`), missing-source refusal, `B` cancel, identical grounding and safety under `MODEL OFF` (`SELECT`), legal `CALC_MUL(37, 12) = 444`, `3/3` fail-closed rejections of missing-source / out-of-catalog / `SRAM_WRITE` calls, `60/256` context tracking, and 256-MAC Wave 1 per-MAC benchmark (exact sum `14,224`, emulator scanlines `PPU $211B = 75`, `S-CPU $4202 = 80`, software shift-add `= 132`, matching identically across Snes9x 1.63 and Mesen-S; emulator results, not physical hardware).
 
@@ -1218,7 +1266,9 @@ Run `typing-sim` and `overlap-check` (wired into `ci host`) and `quill-check` an
 
 Run `context-policy-check` / `eval-ledger` (wired into `ci host`) and `terminal512-check` and `desk-check` with `--core <libretro.so>` on Snes9x and Mesen-S (wired into both CI core jobs, zero weight files required; parity tier: emulator, not hardware):
 
-- **Context ledger, `RKV1` prefix binding, 3-path parity, and `#24` dual-mode eval ledger (`context-policy-check`):** verified the 256-pos ledger (`4 + 24 + 24 + 16 + 164 + 24`), `5/5` fail-closed `RKV1` negative controls (1-token edit, model/tokenizer/rule mismatch, stale scene), strict 3-path separation (`ColdFill = 16`, `ResidentWramHit = 0`, `PostResetSavedIdReplay = 16` non-warm), counterfactual reload reduction (`40` vs `232` recent-only tokens), and the 8-row dual-mode (`stories260K` vs `tinyqwen2m`) `W = 64..256` +/- `4` sinks sweep (`corpus 8be04e94de04...`).
+- **Host context check.** Five mutations exercise the proposed prefix binding (token edit, model, tokenizer, quantization rule and scene). The three branches run the five-layer integer reference with reproducible synthetic weights. A cold prefix evaluates 16 positions. A live session retains KV and logits, so it evaluates zero additional prefix positions. After clearing KV, an A22S save supplies 16 IDs to evaluate again. All three must match on the first 512 logits, 32 greedy continuations and 16,320 active KV bytes. A flipped saved ID must fail the checksum. See [fixed scene prefix replay](#fixed-scene-prefix-replay) for the separate stock cartridge evidence.
+- **Route after a scene change.** The host writes two generations to the session journal. The second replaces West Pier with East Pier. The fixture represents each ASCII byte as one ID. Recent-only and four-sink histories retain conflicting directions and lose the bell clue. With the protected card and scene lookup, only East Pier and the bell survive. Estimated reload work is 232, 228 and 204 positions respectively, assuming each immutable prefix is available. The earlier estimate of 40 omitted 164 history positions.
+- **Windows.** The host exercises 60 eviction boundaries across five widths and zero or four sinks. The eight static rows check fixture arithmetic only. Neither CLI alias loads the 300-story corpus or computes bits per byte. See [the separate Qwen study](qwen-study.md) for measured loss.
 - **Optional 512-position 64 KiB SRAM terminal lane (`terminal512-check`, `#1`):** `src/bench_terminal_512.s` (ROM `7f197a41ae5e...`, 4 MiB FastROM HiROM `$31` with `$FFD8 = $06` 64 KiB SRAM, Mode-7 safe, zero HDMA) wrote and verified all `512/512` x `340 B` = `174,080 B` slots across `$7E[144]`, `$7F[192]`, `$B0-$B6[7 x 24]`, and `$B7[8]` (digest `$c3f7`, untouched `$7E:3FFE == $5A22`, stack canary `$AC35`, clean 256 & 512 `CTX_FULL` boundaries, and `5,472 B` untouched `$FF` free save SRAM tail in bank `$B7`) identically on **both Snes9x 1.63 and Mesen-S** under `--power-on random:1`. Full 5-layer inference across the 512-position lane remains open under `#1`.
 - **Super Midnight Desk (`build --target midnight-desk`, `desk-check`, `#6`):** `examples/midnight_desk/desk.s` (ROM `3f382e609892...`, 32 KiB SlowROM LoROM + 8 KiB SRAM, Mode-7 safe) verified revised caller weather (`RAIN -> FOG CLEARED`), same-name distractor immunity (`EAST PIER CAFE`), `[AUTH]` outside-character assistant refusal, `B`-cancel state preservation, clean `256/256 CTX_FULL` boundary with zero corruption, cold-boot battery SRAM restoration of all `12/12` persona token IDs + revised weather (`CRC $d7a8`), and fail-closed rejection of a valid-CRC cross-build stale snapshot (`W_STALE_REJ = 1`) identically on **both Snes9x 1.63 and Mesen-S** under `--power-on random:1`. Live model dialogue generation and human playtesting remain open under `#6`.
 

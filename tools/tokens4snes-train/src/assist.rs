@@ -1190,12 +1190,12 @@ pub(crate) fn turn_targets(ids: &[u16], vocab: &[Vec<u8>]) -> Vec<TurnTarget> {
 fn greedy(
     p: &crate::model::Params,
     tok: &Tokenizer,
-    dev: &burn::tensor::Device,
+    dev: &burn_tensor::Device,
     prompt: &str,
     max: usize,
     positions: usize,
 ) -> crate::assistant_decode::Reply {
-    use burn::tensor::{Int, Tensor, TensorData};
+    use burn_tensor::{Int, Tensor, TensorData};
     let ids = tok.encode(prompt, true, false).into_iter().map(usize::from).collect();
     let context = p.shape.context;
     let next = |ids: &[usize]| {

@@ -197,7 +197,7 @@ pixels in a 12,800-byte area at $7E:C800, beyond the model cache.
 
 The fixture substitutes synthetic model parameters and shorter inputs so
 the same control, math and journal checks can run without a checkpoint.
-The authentic ROM SHA-256 is
+The original live replay used the ROM below. See the [current replay](verification.md#local-checkpoint-receipt-provenance) for the hash after single rounding.
 `94c54dd13e1cd485b210883094ea6265c5b06869670090d1896ed54fed963adf`.
 [Native thought and site validation](../examples/turtle/thought.inc) |
 [Cartridge and host comparison](../tools/tokens4snes-cli/src/turtle_live.rs)

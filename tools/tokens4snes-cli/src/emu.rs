@@ -2923,7 +2923,22 @@ pub(crate) fn drive_unattended(
     Ok((info.fps, info.sample_rate))
 }
 
+#[derive(Default)]
+pub(crate) struct RegionInfo {
+    pub name: String,
+    pub region: u32,
+    pub fps: f64,
+}
+
+/// Query a running game, after the core has had a chance to auto-detect the region.
+pub(crate) fn region_boot(core: &Path, rom: &[u8]) -> Result<(EmuRun, RegionInfo), String> {
+    let mut info = RegionInfo::default();
+    let run = drive_with_budget(core, rom, None, Budget::Region(&mut info), false, Some(|_| 1 << 8))?;
+    Ok((run, info))
+}
+
 enum Budget<'a> {
+    Region(&'a mut RegionInfo),
     Watch(u32, WatchObserver<'a>, &'a mut RetroAvInfo),
     ScreenPlayer(u32, ScreenObserver<'a>),
     ColdBoot {
@@ -3172,7 +3187,7 @@ fn run_loaded(
         Budget::Battery(frames, _) | Budget::Audio(frames, ..) | Budget::Observed(frames, _) => frames,
         Budget::ColdBoot { max_fields, .. } => max_fields,
         Budget::PadCheckpoints { last, .. } | Budget::ScreenPlayer(last, _) => last,
-        Budget::ColdTitle(_) => 8,
+        Budget::ColdTitle(_) | Budget::Region(_) => 8,
         Budget::Frames(n) | Budget::Watch(n, ..) => n,
         Budget::Sequence(n) => u32::from(n) * 6 * STAGE_FRAMES,
         Budget::Terminal(n, _) => u32::from(n) * 6 * STAGE_FRAMES + 56,
@@ -3298,6 +3313,26 @@ fn run_loaded(
             "done flag was not set after {max_frames} frames ({})",
             tail_log()
         ));
+    }
+    if let Budget::Region(out) = &mut budget {
+        let mut info = RetroSystemInfo {
+            library_name: ptr::null(), library_version: ptr::null(), valid_extensions: ptr::null(),
+            need_fullpath: false, block_extract: false,
+        };
+        let mut av = RetroAvInfo::default();
+        // Libretro owns both strings. Copy them before the game is unloaded.
+        unsafe {
+            let get_region: unsafe extern "C" fn() -> u32 = sym(loaded.handle, "retro_get_region")?;
+            out.region = get_region();
+            (loaded.fns.get_av_info)(&mut av);
+            out.fps = av.fps;
+            (loaded.fns.get_system_info)(&mut info);
+            if info.library_name.is_null() || info.library_version.is_null() {
+                return Err("missing libretro name or version".into());
+            }
+            out.name = format!("{} {}", CStr::from_ptr(info.library_name).to_string_lossy(),
+                CStr::from_ptr(info.library_version).to_string_lossy());
+        }
     }
     if let Budget::Watch(_, _, info) = &mut budget {
         unsafe { (loaded.fns.get_av_info)(*info) };

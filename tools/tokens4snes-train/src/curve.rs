@@ -70,7 +70,11 @@ fn fit_linear_huber(points: &[Point], b: f64, delta: f64) -> CurveFit {
         }
         if c < 0.0 {
             c = 0.0;
-            a = if sxx > 1e-18 { (sxy / sxx).max(0.0) } else { 0.0 };
+            a = if sxx > 1e-18 {
+                (sxy / sxx).max(0.0)
+            } else {
+                0.0
+            };
         }
         for i in 0..points.len() {
             let r = (c + a * xs[i] - ys[i]).abs();
@@ -93,6 +97,9 @@ fn fit_linear_huber(points: &[Point], b: f64, delta: f64) -> CurveFit {
 /// Fits `L(D) = c + a * D^(-b)` with coarse-to-fine grid search over `b` and
 /// Huber-loss IRLS over `(a, c)`.
 pub fn fit_power_law(points: &[Point], delta: f64) -> Result<CurveFit, String> {
+    if !delta.is_finite() || delta <= 0.0 {
+        return Err("--delta must be finite and positive".into());
+    }
     if points.len() < 3 {
         return Err("fit-curve requires at least 3 (tokens, bpb) points".into());
     }
@@ -115,52 +122,93 @@ pub fn fit_power_law(points: &[Point], delta: f64) -> Result<CurveFit, String> {
             best = cand;
         }
     }
+    if !best.huber_loss.is_finite() || !best.a.is_finite() || !best.c.is_finite() {
+        return Err("nonfinite scaling fit".into());
+    }
     Ok(best)
 }
 
-fn load_points_tsv(path: &Path) -> Result<Vec<Point>, String> {
-    let raw = std::fs::read_to_string(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+fn load_points(path: &Path, run_log: bool) -> Result<Vec<Point>, String> {
+    use std::io::{BufRead, BufReader, Read};
+    let file = std::fs::File::open(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    if !file.metadata().map_err(|e| e.to_string())?.is_file() {
+        return Err(format!("{} is not a regular file", path.display()));
+    }
+    let mut rows = BufReader::new(file);
     let mut pts = Vec::new();
-    for (idx, line) in raw.lines().enumerate() {
+    let mut line = String::new();
+    let mut header = true;
+    let mut columns = (0, 1);
+    for idx in 0usize.. {
+        line.clear();
+        let len = rows
+            .by_ref()
+            .take(65537)
+            .read_line(&mut line)
+            .map_err(|e| e.to_string())?;
+        if len == 0 {
+            break;
+        }
+        if len > 65536 {
+            return Err(format!(
+                "{} line {} exceeds 64 KiB",
+                path.display(),
+                idx + 1
+            ));
+        }
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        let cols: Vec<&str> = trimmed.split('\t').collect();
-        if idx == 0 && cols[0].eq_ignore_ascii_case("tokens") {
-            continue;
+        let cols: Vec<&str> = line
+            .trim_end_matches(['\r', '\n'])
+            .split('\t')
+            .map(str::trim)
+            .collect();
+        if header {
+            header = false;
+            if run_log {
+                let index = |name: &str| {
+                    let mut hits = cols
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, &col)| (col == name).then_some(i));
+                    match (hits.next(), hits.next()) {
+                        (Some(i), None) => Ok(i),
+                        _ => Err(format!("{} requires one {name} column", path.display())),
+                    }
+                };
+                columns = (index("tokens")?, index("dev_bpb")?);
+                continue;
+            }
+            if cols[0].eq_ignore_ascii_case("tokens") {
+                continue;
+            }
         }
-        if cols.len() < 2 {
-            return Err(format!("{} line {}: expected tokens<TAB>bpb", path.display(), idx + 1));
+        if cols.len() <= columns.0.max(columns.1) {
+            return Err(format!(
+                "{} line {}: expected tokens<TAB>bpb",
+                path.display(),
+                idx + 1
+            ));
         }
-        let tokens: f64 = cols[0]
+        let tokens: f64 = cols[columns.0]
             .parse()
             .map_err(|_| format!("{} line {}: invalid tokens", path.display(), idx + 1))?;
-        let loss: f64 = cols[1]
+        let loss: f64 = cols[columns.1]
             .parse()
             .map_err(|_| format!("{} line {}: invalid bpb", path.display(), idx + 1))?;
         if !tokens.is_finite() || tokens <= 0.0 || !loss.is_finite() || loss < 0.0 {
-            return Err(format!("{} line {}: non-positive tokens or invalid loss", path.display(), idx + 1));
+            return Err(format!(
+                "{} line {}: non-positive tokens or invalid loss",
+                path.display(),
+                idx + 1
+            ));
         }
         pts.push(Point { tokens, loss });
     }
-    pts.sort_by(|a, b| a.tokens.total_cmp(&b.tokens));
-    Ok(pts)
-}
-
-fn load_points_from_run(dir: &Path) -> Result<Vec<Point>, String> {
-    let raw = std::fs::read_to_string(dir.join("log.tsv"))
-        .map_err(|e| format!("read {}/log.tsv: {e}", dir.display()))?;
-    let mut pts = Vec::new();
-    for line in raw.lines().skip(1) {
-        let cols: Vec<&str> = line.split('\t').collect();
-        if cols.len() >= 6
-            && let (Ok(bpb), Ok(tokens)) = (cols[4].parse::<f64>(), cols[5].parse::<f64>())
-            && tokens > 0.0
-            && bpb.is_finite()
-        {
-            pts.push(Point { tokens, loss: bpb });
-        }
+    if pts.is_empty() {
+        return Err(format!("{} contains no fit points", path.display()));
     }
     Ok(pts)
 }
@@ -173,8 +221,11 @@ fn next_u64(state: &mut u64) -> u64 {
 }
 
 pub fn run(args: &[String]) -> Result<String, String> {
+    if args.iter().any(|a| a == "--points") && args.iter().any(|a| a == "--runs") {
+        return Err("choose either --points or --runs".into());
+    }
     let mut points = if let Some(path) = flag(args, "--points") {
-        load_points_tsv(Path::new(&path))?
+        load_points(Path::new(&path), false)?
     } else if let Some(pos) = args.iter().position(|a| a == "--runs") {
         let dirs: Vec<&String> = args[pos + 1..]
             .iter()
@@ -185,13 +236,13 @@ pub fn run(args: &[String]) -> Result<String, String> {
         }
         let mut all = Vec::new();
         for d in dirs {
-            all.extend(load_points_from_run(Path::new(d))?);
+            all.extend(load_points(&Path::new(d).join("log.tsv"), true)?);
         }
-        all.sort_by(|a, b| a.tokens.total_cmp(&b.tokens));
         all
     } else {
         return Err("usage: fit-curve (--points FILE | --runs DIR...) --target-tokens D [--holdout N] [--resamples 500] [--seed 1]".into());
     };
+    points.sort_by(|a, b| a.tokens.total_cmp(&b.tokens));
     let target: f64 = flag(args, "--target-tokens")
         .ok_or("--target-tokens D is required")?
         .parse()
@@ -212,23 +263,33 @@ pub fn run(args: &[String]) -> Result<String, String> {
         .map_or(Ok(0.005), |v| v.parse())
         .map_err(|_| "invalid --delta")?;
 
-    if points.len() <= holdout + 2 {
+    if !(1..=100_000).contains(&resamples) {
+        return Err("--resamples must be in 1..=100000".into());
+    }
+    if points.len().saturating_sub(holdout) < 3 {
         return Err("need at least 3 fit points after excluding --holdout".into());
     }
     let split_at = points.len() - holdout;
+    if holdout > 0 && points[split_at - 1].tokens == points[split_at].tokens {
+        return Err("--holdout splits a token budget across fit and backtest".into());
+    }
     let holdout_pts = points.split_off(split_at);
+    if points.chunk_by(|a, b| a.tokens == b.tokens).take(3).count() < 3 {
+        return Err("need at least 3 distinct token budgets".into());
+    }
     let fit = fit_power_law(&points, delta)?;
     let pred = fit.predict(target);
 
     let mut rng = seed | 1;
-    let mut boot = Vec::with_capacity(resamples.max(1));
-    for _ in 0..resamples.max(1) {
+    let mut boot = Vec::with_capacity(resamples);
+    for _ in 0..resamples {
         let sample: Vec<Point> = (0..points.len())
             .map(|_| points[(next_u64(&mut rng) as usize) % points.len()])
             .collect();
-        if let Ok(bf) = fit_power_law(&sample, delta) {
-            boot.push(bf.predict(target));
-        }
+        boot.push(fit_power_law(&sample, delta)?.predict(target));
+    }
+    if !pred.is_finite() || !boot.iter().all(|p| p.is_finite()) {
+        return Err("nonfinite scaling prediction".into());
     }
     boot.sort_by(f64::total_cmp);
     let lo = boot[(boot.len() as f64 * 0.025) as usize];
@@ -267,7 +328,11 @@ pub fn run(args: &[String]) -> Result<String, String> {
             .unwrap();
         }
         mae /= holdout_pts.len() as f64;
-        writeln!(out, "backtest summary: MAE={mae:.5} max_abs_err={max_err:.5}").unwrap();
+        writeln!(
+            out,
+            "backtest summary: MAE={mae:.5} max_abs_err={max_err:.5}"
+        )
+        .unwrap();
     }
     Ok(out.trim_end().to_owned())
 }
@@ -275,6 +340,66 @@ pub fn run(args: &[String]) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn points_and_named_run_columns_give_the_same_seeded_backtest() {
+        let root = std::env::temp_dir().join(format!(
+            "t4s-curve-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("points.tsv");
+        let log = root.join("log.tsv");
+        let rows = "40\t1.1\n20\t1.3\n10\t1.6\n30\t1.2\n";
+        std::fs::write(&path, format!("# data\ntokens\tbpb\n{rows}")).unwrap();
+        std::fs::write(&log, format!("tokens\tdev_bpb\n{rows}")).unwrap();
+        let fit = |source: &str, file: &Path, opts: &[&str]| {
+            let args = [
+                "fit-curve",
+                source,
+                file.to_str().unwrap(),
+                "--target-tokens",
+                "80",
+            ]
+            .into_iter()
+            .chain(opts.iter().copied())
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+            crate::dispatch(&args)
+        };
+        let opts = ["--holdout", "1", "--resamples", "8", "--seed", "3"];
+        let report = fit("--points", &path, &opts).unwrap();
+        assert_eq!(report, fit("--runs", &root, &opts).unwrap());
+        assert!(report.contains("fit_points=3 holdout=1 resamples=8"));
+        assert!(report.contains("D=40 actual=1.10000"));
+        for bad in [
+            ["--holdout", "18446744073709551615"],
+            ["--resamples", "0"],
+            ["--resamples", "100001"],
+            ["--delta", "NaN"],
+            ["--delta", "-1"],
+        ] {
+            assert!(fit("--points", &path, &bad).is_err());
+        }
+        for bad in [
+            "tokens\tdev_bpb\n40\tNaN",
+            "tokens\tdev_bpb\ninf\t1.0",
+            "tokens\tdev_bpb\n10\t-1",
+            "dev_bpb\ttokens\ttokens\n1\t1\t1",
+            "tokens\tdev_bpb\n10\t1\n20\t1\n30\t1\n30\t1",
+            "tokens\tdev_bpb\n10",
+        ] {
+            std::fs::write(&log, bad).unwrap();
+            assert!(fit("--runs", &root, &opts).is_err());
+        }
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(log).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
 
     #[test]
     fn huber_power_law_recovers_scaling_and_resists_outlier() {
@@ -294,7 +419,11 @@ mod tests {
         let fit = fit_power_law(&pts, 0.005).unwrap();
         for p in &holdout {
             let err = (fit.predict(p.tokens) - p.loss).abs();
-            assert!(err < 0.008, "backtest error {err} too high at D={}", p.tokens);
+            assert!(
+                err < 0.008,
+                "backtest error {err} too high at D={}",
+                p.tokens
+            );
         }
         let target = 2e9;
         let pred = fit.predict(target);
