@@ -648,6 +648,13 @@ fn build_snes9x_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec
     ));
 
     tasks.push(cli_task(
+        "color-math-check",
+        68,
+        exe,
+        repo,
+        vec!["color-math-check".into(), "--core".into(), core_s.clone()],
+    ));
+    tasks.push(cli_task(
         "planner-check",
         68,
         exe,
@@ -1081,6 +1088,7 @@ fn build_mesen_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec<
         ("pulse-check-echo", 65, &["pulse-check", "--echo"]),
         ("pulse-check-jam", 65, &["pulse-check", "--jam"]),
         ("composer-check", 60, &["composer-check"]),
+        ("color-math-check", 70, &["color-math-check"]),
         ("night-bus-check", 85, &["night-bus-check"]),
         ("afterimage-check", 85, &["afterimage-check"]),
         (
@@ -1595,10 +1603,10 @@ mod tests {
         let repo = Path::new(".");
         let core = Path::new("core.so");
         let snes9x = build_snes9x_tasks(exe, repo, core, "0123");
-        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 50 tail checks
-        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 50);
+        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 51 tail checks
+        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 51);
         let mesen = build_mesen_tasks(exe, repo, core, "0123");
-        // mesen-s-check + stage-trial + lifecycle + 80 simple + playtest + voice-compose + self-test + maker
-        assert_eq!(mesen.len(), 87);
+        // mesen-s-check + stage-trial + lifecycle + 81 simple + playtest + voice-compose + self-test + maker
+        assert_eq!(mesen.len(), 88);
     }
 }

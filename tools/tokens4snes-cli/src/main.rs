@@ -261,6 +261,7 @@ fn dispatch() -> Result<(), String> {
         "night-bus-check" => finish("night-bus-check",json,night_bus::run(&repo,&args,true)),
         "pulse-check" => finish("pulse-check",json,pulse::run(&repo,&args,true)),
         "composer-check" => finish("composer-check",json,composer::run(&repo,&args,true)),
+        "color-math-check" => finish("color-math-check",json,composer::color_math::run(&repo,&args)),
         "parlor-check" => finish("parlor-check", json, parlor::run(&repo, &args, true)),
         "planner-check" => finish("planner-check", json, planner_cart::run(&repo, &args)),
         "critic-check" => finish("critic-check", json, composer_critic::run(&repo, &args)),
@@ -968,6 +969,7 @@ VERBS:
   pulse-check --core <libretro.so> [--echo | --jam] [--capture <deck.png>] [--wav <performance.wav>]
   build     --target scene-composer [--out <file.sfc>] [--force] [--dry-run]
   composer-check --core <libretro.so> [--caption <0-7>] [--frames <dir>] [--sequence <dir>]
+  color-math-check --core <libretro.so> [--all] [--frames <dir>]
   build     --target parlor-sketch [--out <file.sfc>] [--force] [--dry-run]
   build     --target woodshed|singing-telegram|jackdaw|riposte|lantern-quiz|copy-desk|harbor-almanac|morning-ferry|night-school|fair-copy|night-line|sealed-storybook|bindery [--exhirom] [--out <file.sfc>] [--force]
   build     --target agent-studio|midnight-desk|signal-watch|bell-below|idea-machine [--out <file.sfc>] [--force]
