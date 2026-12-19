@@ -228,15 +228,20 @@ A separate pilot uses three pretraining shards filtered to CC BY 4.0, with 257,7
 
 ### Schedule comparison on the pilot corpus (#128)
 
-A scaled form of experiment E1 in [pretraining-and-distillation.md](pretraining-and-distillation.md) ran on the same CC BY 4.0 pilot corpus with the 1.1M shape, seed 1, batch 256, sequence 256 and peak learning rate 0.002. The cosine arm decays to 10% of peak. The warmup-stable-decay arm is one trunk with a linear decay to zero over the last 20% and `--decay-beta2 0.99`; the 6,000 and 12,000 step rows are cooldown branches forked from the trunk's stable phase at steps 4,800 and 9,600 with `--decay-from`. Every row is a float development score on the host over 2,000 development documents. None has an integer score or native parity.
+A scaled form of experiment E1 in [pretraining-and-distillation.md](pretraining-and-distillation.md) ran on the same CC BY 4.0 pilot corpus with the 1.1M shape, seeds 1 and 2, batch 256, sequence 256 and peak learning rate 0.002. The cosine arm decays to 10% of peak. The warmup-stable-decay arm is one trunk per seed with a linear decay to zero over the last 20% and `--decay-beta2 0.99`. Its 3,000, 6,000 and 12,000 update rows are cooldown branches forked from the trunk's stable phase at updates 2,400, 4,800 and 9,600 with `--decay-from`. Every row is a float development score on the host over 2,000 development documents. None has an integer score or native parity.
 
-| Updates | Tokens seen | Cosine dev bits per byte | WSD dev bits per byte | Difference |
-| ---: | ---: | ---: | ---: | ---: |
-| 6,000 | 369,177,823 | 1.14261 | 1.13124 | 0.01137 |
-| 12,000 | 738,298,233 | 1.10512 | 1.09062 | 0.01450 |
-| 15,000 | 922,946,748 | 1.09518 | 1.08041 | 0.01477 |
+| Updates | Tokens seen, seed 1 | Cosine, seed 1 | Cosine, seed 2 | WSD, seed 1 | WSD, seed 2 | Mean difference |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3,000 | 184,546,922 | 1.19736 | 1.21048 | 1.19215 | 1.19064 | 0.01253 |
+| 6,000 | 369,177,823 | 1.14261 | 1.14883 | 1.13124 | 1.12989 | 0.01516 |
+| 12,000 | 738,298,233 | 1.10512 | 1.10477 | 1.09062 | 1.08908 | 0.01510 |
+| 15,000 | 922,946,748 | 1.09518 | 1.09389 | 1.08041 | 1.07897 | 0.01485 |
 
-The warmup-stable-decay arm is lower at all three budgets by more than the 0.01 threshold in E1. This is one seed per arm, and E1 asks for two, so the result is a direction and not a pass. The extrapolation half of E1 was not run: two branch points cannot test a three-parameter fit. Two cooldown branches cost 3,600 updates on top of the trunk, against 18,000 for the two separate cosine runs they replace. Checkpoint SHA-256 digests: cosine `4c1b00ba4a09271a7bc3c1a7aafd38378659ba40e01ab70dc928d1b55764d18a`, `441c31d67af71428c523bbbbbb99144126eb5c195b00a99e87d609829dfb357f` and `b6a3e62006af58cd5dd5f40eadd0634245debb964d4a3badc15669d5190735ae`; warmup-stable-decay `34834123466857fe5608de6e24421b2e7687eaf6741c1a334fbed00b79f1cb23`, `c1c6f241e0971921e5e2cdf557390f9a67b5c7175b7e8a5c0c032c9d0339a0cb` and `accc2c100b6f0298f8ecd1b395c5a8d6a6f558879e229a321b1af84348c82e3e`.
+Warmup-stable-decay is lower in all eight paired comparisons. At the full length the difference is 0.01477 on seed 1 and 0.01492 on seed 2, above the 0.01 threshold in E1. The smallest single difference is 0.00521 at 3,000 updates on seed 1, where the two cosine seeds are 0.013 apart.
+
+`fit-curve --points` fitted `L(D) = c + a * D^(-b)` to the three branch points of each seed and predicted the 15,000 update score: 1.08067 against 1.08041 measured on seed 1, and 1.07904 against 1.07897 on seed 2. Both errors are under 0.0003, against a limit of 0.01. Three points determine three parameters exactly, so the bootstrap interval from that fit says nothing and is not quoted.
+
+E1 passes at this scale: 0.92B tokens, not the 2B it specifies, on one corpus and one shape. Three cooldown branches cost 4,200 updates on top of the trunk, against 21,000 for the three separate cosine runs they replace. Final checkpoint SHA-256 digests at 15,000 updates: cosine `b6a3e62006af58cd5dd5f40eadd0634245debb964d4a3badc15669d5190735ae` and `e161c1d18ebe68fe1bf028c4a04fcaa3bbb3314ab943f86debeec98fff5587f4`; warmup-stable-decay `accc2c100b6f0298f8ecd1b395c5a8d6a6f558879e229a321b1af84348c82e3e` and `70bc1822d965dba34e486720db128b472716fefb6c37972cc583789e63a21ebf`. Each run directory holds a `run.json` receipt with the digest of every logged checkpoint.
 
 ### Stock-shape student on the pilot corpus (#39)
 
