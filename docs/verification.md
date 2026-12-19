@@ -992,9 +992,9 @@ Three of the four coast captions finish at or under about 45 seconds on Mesen-S,
 
 ### Colour math experiment on the finished scene (#263)
 
-Run `color-math-check --core <libretro.so>`, with `--all` for all eight captions and `--frames <dir>` to save the frames. It assembles the stock Scene Composer and three variants that differ only in PPU registers written once in the vertical blank that turns the scene layers on. Glow adds the fixed colour `(5, 3, 0)` to the far layer and the backdrop. Far-glow adds it to the far layer alone. Mist puts the far layer on the subscreen and averages the near layer with it, adding the fixed colour `(2, 3, 4)` where the far layer is empty. The default build assembles none of this, and its ROM SHA-256 is unchanged.
+Run `color-math-check --core <libretro.so>`, with `--all` for all eight captions and `--frames <dir>` to save the frames. It assembles the stock Scene Composer and four variants. Three differ only in PPU registers written once in the vertical blank that turns the scene layers on. Glow adds the fixed colour `(5, 3, 0)` to the far layer and the backdrop. Far-glow adds it to the far layer alone. Mist puts the far layer on the subscreen and averages the near layer with it, adding the fixed colour `(2, 3, 4)` where the far layer is empty. The banded glow is the glow with a colour window that switches the math off inside it. HDMA channel 6 moves window 1 by scanline from a 13-byte table: empty over the scene, a 31 by 9 pixel box around the signature, then the full width from the first panel row down. The default build assembles none of this, and its ROM SHA-256 is unchanged.
 
-For each caption the check requires the stock frame to equal the Rust reference render on all 57,344 pixels at five bits per channel, and each variant frame to equal the S-PPU colour math rule applied to that render. Text and sprite pixels are therefore unchanged in every variant. The step log, the composer state, the map and OAM shadows, the PPU read-back (maps, CGRAM, OAM) and the field count must match the stock build.
+For each caption the check requires the stock frame to equal the Rust reference render on all 57,344 pixels at five bits per channel, and each variant frame to equal the S-PPU colour math rule applied to that render. Text and sprite pixels are therefore unchanged in every variant. The step log, the composer state, the map and OAM shadows, the PPU read-back (maps, CGRAM, OAM) and the field count must match the stock build. The banded glow is held to the same steps, state and shadows, but not to the same field count: its second HDMA channel takes processor time on every scanline while the scene is composed, and the panel prints the elapsed time.
 
 Results on all eight captions (parity tier: emulator frame, not hardware):
 
@@ -1004,12 +1004,15 @@ Results on all eight captions (parity tier: emulator frame, not hardware):
 | Glow | 5 | 390,780 (Snes9x), 390,788 (Mesen-S) | 1.62 | 6 of 8 |
 | Far-glow | 5 | 148,927 | 1.62 | 6 of 8 |
 | Mist | 6 | 47,094 | 2.16 | 1 of 8 |
+| Banded glow | 11, and one HDMA channel | 256,134 | 1.79 | 0 of 8 |
 
 Mesen-S matched the model on every pixel of every frame. Snes9x 1.63 matched except for 475 near-layer pixels of the mist frames whose green channel is one step off. That is consistent with a renderer that keeps six bits of green and halves there, but the cause was not traced. The check allows only that deviation, only in the halving variant, and fails on any other difference. The glow pixel counts differ between cores because the panel prints the elapsed time, which differs by core.
 
 The text edge figure is the lowest WCAG contrast ratio between a text pixel and a non-text pixel beside it. Both glows lower it on six captions because the caption panel is drawn in the backdrop colour and the signature sits over the far layer, so the added colour lightens what the text stands on. Mist leaves the panel alone but lets the far layer show through solid foreground shapes. The stock frame's own worst edge, 1.79 on TWO BOATS AND A PINE ON THE COAST, is the signature over bright water.
 
-No variant is adopted. Additive math needs no dark floor, and subtraction was not tried. Whether any variant looks better is not measured: that needs a blind side-by-side comparison with people. Before a game reuses the routine, the panel has to leave the blend, for example by drawing it on a layer that takes no part in colour math.
+The banded glow keeps every text edge at its stock contrast on all eight captions and both cores, and both cores match the model on every pixel. Its eight runs took 55 more fields than the stock build's 19,533 on Snes9x and 53 more than 18,760 on Mesen-S, with the same steps (parity tier: emulator frame count, both cores passed, not a hardware time). It leaves the 131 non-text pixels of the signature box without the glow.
+
+No variant is adopted as the default. Additive math needs no dark floor, and subtraction was not tried. Whether any variant looks better is not measured: that needs a blind side-by-side comparison with people. A game that wants the glow can reuse the banded form, which costs one HDMA channel and leaves the text as legible as the stock frame by this measure.
 
 ### Commit-frame cancellation and controller regressions
 

@@ -197,12 +197,13 @@ The [context replay](docs/verification.md#context-policy-512-position-sram-lane-
 | 30 | Which games and authoring routes hold up | Counterfactual play, second visits, player decisions and an independent authoring trial |
 | 31 | Which artifacts can ship | Recorded hardware tests, rights inventory and owner decisions. Keep releases source only until those pass. |
 
-### Waves 32 to 35
+### Waves 32 to 36
 
 - **Wave 32.** Chat transcripts are drawn in [mixed case](docs/models/chat-v1.md) with a lowercase font, and the three chat receipts are bound to that revision (`#262`).
 - **Wave 33.** An evidence audit withdrew results that were fixture constants or training-set fits reported as held-out scores. The [verification notes](docs/verification.md) now say what each check computes. `recipes-check` records no trained result. The Station router, Bell Below classifier and pitch critic report fit and structural checks only. The speech duration and Japanese timing tables are fitted to synthetic fixtures, not recordings. Package digests cover the real symbol sets and data. Waves 15 through 19 remain code and CI complete; their model quality claims are open until measured. A second pass asserted or relabelled the remaining game, tool and trainer results, and the host stage now fails when a ROM digest quoted in the notes differs from the built cartridge (`rom-digests --check-docs`).
 - **Wave 34.** A [colour math measurement](docs/verification.md#colour-math-experiment-on-the-finished-scene-263) on the finished Scene Composer frame explains every pixel on both cores. Both glows lower text contrast on six of eight captions, so no variant is adopted (`#263`).
 - **Wave 35.** On the CC BY 4.0 pilot corpus, [cooldown branches](docs/models/assistant.md#schedule-comparison-on-the-pilot-corpus-128) from one warmup-stable trunk scored 0.011 to 0.015 float bits per byte below matched cosine runs at three budgets, on one seed (`#128`). A scratch [stock-shape student](docs/models/assistant.md#stock-shape-student-on-the-pilot-corpus-39) on the same corpus has an integer score and a T2 replay on both cores and mappings (`#39`). Both stay host experiments.
+- **Wave 36.** A [banded glow](docs/verification.md#colour-math-experiment-on-the-finished-scene-263) uses a colour window moved by one HDMA channel to keep the signature and the panel out of the blend. Text edge contrast equals the stock frame on all eight captions on both cores (`#263`). The converter rejects a damaged checkpoint in a unit test (`#39`).
 
 ## How a wave lands
 

@@ -1,11 +1,12 @@
 //! Colour math experiment on the finished Scene Composer frame (#263).
 //!
 //! `color-math-check --core <libretro.so>` builds the stock cartridge and
-//! three variants that differ only in PPU registers written once in vertical
-//! blank: a fixed-colour glow on the far layer and backdrop, the same glow on
-//! the far layer alone, and a mist that averages the near layer with the far
-//! layer on the subscreen. For each
-//! caption it requires:
+//! four variants: a fixed-colour glow on the far layer and backdrop, the same
+//! glow on the far layer alone, a mist that averages the near layer with the
+//! far layer on the subscreen, and a banded glow whose colour window keeps the
+//! signature and the panel out of the blend. The first three differ only in
+//! PPU registers written once in vertical blank. The banded glow also runs
+//! one HDMA channel. For each caption it requires:
 //!
 //! - the stock frame to equal the Rust reference render, pixel for pixel in
 //!   five bits per channel;
@@ -14,8 +15,9 @@
 //!   untouched (the halving variant may be one green step off on a core
 //!   that keeps six bits of green);
 //! - the step log, composer state, map and OAM shadows, the PPU read-back
-//!   (maps, CGRAM, OAM) and the field count to be identical across the three
-//!   builds.
+//!   (maps, CGRAM, OAM) and the field count to be identical across the
+//!   builds without HDMA. The banded glow must take the same steps, and its
+//!   extra fields are reported.
 //!
 //! Nothing here measures whether the result looks better. That needs people.
 
@@ -29,6 +31,18 @@ use std::path::Path;
 /// holds the same values as CM_GLOW_* and CM_MIST_*.
 pub(crate) const GLOW: [u16; 3] = [5, 3, 0];
 pub(crate) const MIST: [u16; 3] = [2, 3, 4];
+
+/// The banded glow keeps colour math off the signature box and off every row
+/// from the panel down. `composer.s` holds the same values as CM_BAND_*.
+pub(crate) const BAND_TOP: usize = 143;
+pub(crate) const BAND_ROWS: usize = 9;
+pub(crate) const BAND_LEFT: usize = 207;
+pub(crate) const BAND_RIGHT: usize = 237;
+
+/// True where the banded glow's colour window switches the math off.
+pub(crate) fn in_band_window(x: usize, y: usize) -> bool {
+    y >= BAND_TOP + BAND_ROWS || (y >= BAND_TOP && (BAND_LEFT..=BAND_RIGHT).contains(&x))
+}
 
 /// WRAM that must not change between builds: the step log, the OAM and map
 /// shadows, the PPU read-back (BG1, BG2 and BG3 maps, CGRAM, OAM) and the
@@ -54,6 +68,9 @@ pub(crate) enum Variant {
     FarGlow,
     /// Near layer averaged with the far layer on the subscreen.
     Mist,
+    /// The glow, with a colour window that leaves the signature box and the
+    /// panel out of the blend.
+    BandGlow,
 }
 
 impl Variant {
@@ -63,6 +80,7 @@ impl Variant {
             Self::Glow => "glow",
             Self::FarGlow => "far-glow",
             Self::Mist => "mist",
+            Self::BandGlow => "banded-glow",
         }
     }
 
@@ -72,6 +90,7 @@ impl Variant {
             Self::Glow => &["COLOR_MATH_GLOW"],
             Self::FarGlow => &["COLOR_MATH_GLOW", "COLOR_MATH_FAR_ONLY"],
             Self::Mist => &["COLOR_MATH_MIST"],
+            Self::BandGlow => &["COLOR_MATH_GLOW", "COLOR_MATH_BAND"],
         }
     }
 }
@@ -84,7 +103,7 @@ fn split(c: u16) -> [u16; 3] {
 pub(crate) fn blend(px: LayerPx, variant: Variant) -> [u16; 3] {
     let main = split(px.color);
     match (variant, px.layer) {
-        (Variant::Glow, Layer::Backdrop | Layer::Far) | (Variant::FarGlow, Layer::Far) => {
+        (Variant::Glow | Variant::BandGlow, Layer::Backdrop | Layer::Far) | (Variant::FarGlow, Layer::Far) => {
             [0, 1, 2].map(|i| (main[i] + GLOW[i]).min(31))
         }
         (Variant::Mist, Layer::Near) => match px.far {
@@ -99,6 +118,15 @@ pub(crate) fn blend(px: LayerPx, variant: Variant) -> [u16; 3] {
         },
         _ => main,
     }
+}
+
+/// The colour math result at a screen position. Only the banded glow depends
+/// on where the pixel is.
+pub(crate) fn blend_at(px: LayerPx, variant: Variant, x: usize, y: usize) -> [u16; 3] {
+    if variant == Variant::BandGlow && in_band_window(x, y) {
+        return split(px.color);
+    }
+    blend(px, variant)
 }
 
 /// Reduce an emulator frame to 256 x 224 pixels of five bits per channel.
@@ -164,7 +192,7 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     } else {
         DEFAULT_CAPTIONS.to_vec()
     };
-    let variants = [Variant::Stock, Variant::Glow, Variant::FarGlow, Variant::Mist];
+    let variants = [Variant::Stock, Variant::Glow, Variant::FarGlow, Variant::Mist, Variant::BandGlow];
     let images = variants.iter().map(|v| image_with(repo, v.defines())).collect::<Result<Vec<_>, _>>()?;
     for i in 0..images.len() {
         for j in 0..i {
@@ -174,10 +202,11 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         }
     }
     let mut report = String::new();
-    let mut changed_px = [0usize; 4];
-    let mut lows = [f64::MAX; 4];
-    let mut lowered = [0usize; 4];
+    let mut changed_px = [0usize; 5];
+    let mut lows = [f64::MAX; 5];
+    let mut lowered = [0usize; 5];
     let mut green_lsb = 0usize;
+    let (mut band_fields, mut stock_fields) = (0i64, 0i64);
     for &caption in &captions {
         let plan = reference::parse(CAPTIONS[caption]);
         let mut r = Composer::new(&images[0].kits[plan.kit], caption);
@@ -198,11 +227,28 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
                 // addresses that the cartridge keeps in pointers and on the
                 // stack. Compare everything the cartridge computed or read
                 // back from the PPU instead.
+                // The banded glow runs a second HDMA channel while the scene
+                // is composed. That takes processor time on every scanline,
+                // so its field stamps, and the elapsed time the panel prints,
+                // may differ. Its steps must still be the same steps, and the
+                // extra fields are reported.
+                let timed = variant == Variant::BandGlow;
                 for (name, at, len) in PARITY_REGIONS {
+                    if timed && matches!(name, "step log" | "PPU read-back") {
+                        continue;
+                    }
                     super::compare(name, &run.wram[at..at + len], &stock.wram[at..at + len])
                         .map_err(|e| format!("{} {}: {e}", CAPTIONS[caption], variant.name()))?;
                 }
-                if run.frames != stock.frames || run.steps.len() != stock.steps.len() {
+                if timed {
+                    let same = run.steps.len() == stock.steps.len()
+                        && run.steps.iter().zip(&stock.steps).all(|(a, b)| a.0 == b.0);
+                    if !same {
+                        return Err(format!("{} {}: the steps differ from the stock build", CAPTIONS[caption], variant.name()));
+                    }
+                    band_fields += i64::from(run.frames) - i64::from(stock.frames);
+                    stock_fields += i64::from(stock.frames);
+                } else if run.frames != stock.frames || run.steps.len() != stock.steps.len() {
                     return Err(format!(
                         "{} {}: {} fields and {} steps, stock took {} and {}",
                         CAPTIONS[caption],
@@ -214,7 +260,22 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
                     ));
                 }
             }
-            let want: Vec<[u16; 3]> = px.iter().map(|&q| blend(q, variant)).collect();
+            // The panel prints the elapsed time, so a build with its own
+            // field count has its own reference frame.
+            let own;
+            let px = if run.frames == stock.frames {
+                &px
+            } else {
+                own = layers(r.k, &ppu(&r, caption, run.frames), usize::from(r.plan.time));
+                &own
+            };
+            let stock_px: Vec<[u16; 3]> = if run.frames == stock.frames {
+                stock_frame.clone()
+            } else {
+                px.iter().map(|&q| blend(q, Variant::Stock)).collect()
+            };
+            let want: Vec<[u16; 3]> =
+                px.iter().enumerate().map(|(k, &q)| blend_at(q, variant, k % 256, k / 256)).collect();
             let frame = run.raw.as_ref().ok_or("the core returned no frame")?;
             let got = five_bit(frame, &want)?;
             // Only the halving variant may deviate, only in green and only
@@ -245,14 +306,14 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
                 off += 1;
             }
             green_lsb += off;
-            let low = min_text_contrast(&px, &got).ok_or("the frame has no text to measure")?;
+            let low = min_text_contrast(px, &got).ok_or("the frame has no text to measure")?;
             lows[i] = lows[i].min(low);
             if i == 0 {
                 stock_low = low;
             } else if low + 1e-9 < stock_low {
                 lowered[i] += 1;
             }
-            let changed = want.iter().zip(&stock_frame).filter(|(a, b)| a != b).count();
+            let changed = want.iter().zip(&stock_px).filter(|(a, b)| a != b).count();
             changed_px[i] += changed;
             if i == 0 {
                 let _ = write!(line, " {} fields, text contrast stock {low:.2}", stock.frames);
@@ -272,7 +333,7 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     let n = captions.len();
     let _ = write!(
         report,
-        "color-math-check OK ({n} captions x 4 builds: the stock frame equals the reference render and each variant equals the colour math model on all 57344 pixels, except {green_lsb} near-layer pixels of the mist frame that are one green step off; step log, state, read-back maps, CGRAM, OAM and field counts identical across builds | worst text edge contrast: stock {:.2}; glow {:.2}, lower than stock on {}/{n} captions, {} px changed; far-glow {:.2}, lower on {}/{n}, {} px changed; mist {:.2}, lower on {}/{n}, {} px changed | 5 register writes for the glows and 6 for mist, once in vertical blank, no HDMA added; additive only, so no dark floor applies; parity tier: emulator frame, not hardware; no preference result)",
+        "color-math-check OK ({n} captions x 5 builds: the stock frame equals the reference render and each variant equals the colour math model on all 57344 pixels, except {green_lsb} near-layer pixels of the mist frame that are one green step off; step log, state, read-back maps, CGRAM, OAM and field counts identical across the builds without HDMA | worst text edge contrast: stock {:.2}; glow {:.2}, lower than stock on {}/{n} captions, {} px changed; far-glow {:.2}, lower on {}/{n}, {} px changed; mist {:.2}, lower on {}/{n}, {} px changed; banded glow {:.2}, lower on {}/{n}, {} px changed | 5 register writes for the glows and 6 for mist, once in vertical blank, no HDMA added; the banded glow writes 11 registers and adds HDMA channel 6 with a 13-byte table, and its runs took {band_fields} more fields than the stock build's {stock_fields} in total (same steps; not a hardware time); additive only, so no dark floor applies; parity tier: emulator frame, not hardware; no preference result)",
         lows[0],
         lows[1],
         lowered[1],
@@ -282,7 +343,10 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         changed_px[2],
         lows[3],
         lowered[3],
-        changed_px[3]
+        changed_px[3],
+        lows[4],
+        lowered[4],
+        changed_px[4]
     );
     Ok(report)
 }
@@ -323,6 +387,21 @@ mod tests {
     }
 
     #[test]
+    fn banded_glow_skips_the_signature_box_and_the_panel() {
+        let c = pack([10, 30, 31]);
+        let far = px(c, Layer::Far, Some(c));
+        assert_eq!(blend_at(far, Variant::BandGlow, 0, 0), [15, 31, 31]);
+        assert_eq!(blend_at(far, Variant::BandGlow, BAND_LEFT - 1, BAND_TOP), [15, 31, 31]);
+        assert_eq!(blend_at(far, Variant::BandGlow, BAND_LEFT, BAND_TOP - 1), [15, 31, 31]);
+        assert_eq!(blend_at(far, Variant::BandGlow, BAND_LEFT, BAND_TOP), [10, 30, 31]);
+        assert_eq!(blend_at(far, Variant::BandGlow, BAND_RIGHT, BAND_TOP + BAND_ROWS - 1), [10, 30, 31]);
+        assert_eq!(blend_at(far, Variant::BandGlow, BAND_RIGHT + 1, BAND_TOP + BAND_ROWS - 1), [15, 31, 31]);
+        assert_eq!(blend_at(far, Variant::BandGlow, 0, BAND_TOP + BAND_ROWS), [10, 30, 31]);
+        // The plain glow ignores position.
+        assert_eq!(blend_at(far, Variant::Glow, BAND_LEFT, BAND_TOP), [15, 31, 31]);
+    }
+
+    #[test]
     fn stock_is_the_identity() {
         let c = pack([3, 17, 29]);
         for layer in [Layer::Backdrop, Layer::Far, Layer::Near, Layer::Sprite, Layer::Text] {
@@ -354,8 +433,20 @@ mod tests {
             ("CM_MIST_R", MIST[0]),
             ("CM_MIST_G", MIST[1]),
             ("CM_MIST_B", MIST[2]),
+            ("CM_BAND_TOP", BAND_TOP as u16),
+            ("CM_BAND_ROWS", BAND_ROWS as u16),
+            ("CM_BAND_LEFT", BAND_LEFT as u16),
+            ("CM_BAND_RIGHT", BAND_RIGHT as u16),
         ] {
             assert!(src.lines().any(|l| l.trim() == format!("{name} = {value}")), "{name} differs from composer.s");
         }
+        // The table splits BAND_TOP at the 127-line limit of one HDMA entry.
+        let show = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/scene_composer/compose_show.inc"),
+        )
+        .unwrap();
+        let rest = format!(".byte {}, 1, 0", BAND_TOP - 127);
+        assert!(show.lines().any(|l| l.trim() == rest), "the band table does not start {BAND_TOP} lines down");
     }
+
 }
