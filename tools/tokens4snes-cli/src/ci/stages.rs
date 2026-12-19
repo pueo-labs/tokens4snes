@@ -283,6 +283,13 @@ fn build_snes9x_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec
         repo,
         vec!["snes9x-check".into(), "--core".into(), core_s.clone()],
     ));
+    tasks.push(cli_task(
+        "pilot-authored",
+        35,
+        exe,
+        repo,
+        vec!["pilot-panel".into(), "--arm".into(), "authored".into(), "--core".into(), core_s.clone()],
+    ));
 
     tasks.push(edited_village_task(
         "maker-edited-village",
@@ -1032,6 +1039,7 @@ fn build_mesen_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec<
     }
 
     let mesen_simple: &[(&str, u32, &[&str])] = &[
+        ("pilot-authored", 35, &["pilot-panel", "--arm", "authored"]),
         ("board-check", 65, &["board-check"]),
         ("recurrent-bench", 68, &["recurrent-bench"]),
         ("museum-check", 65, &["museum-check"]),
@@ -1610,10 +1618,13 @@ mod tests {
         let repo = Path::new(".");
         let core = Path::new("core.so");
         let snes9x = build_snes9x_tasks(exe, repo, core, "0123");
-        // 1 snes9x-check + 1 maker + 1 playtest + 3 pictures + 3 * (22 gallery + 17 power) + 51 tail checks
-        assert_eq!(snes9x.len(), 6 + 3 * (SNES9X.len() + 17) + 51);
+        // snes9x-check + pilot + maker + playtest + 3 pictures + 3 * (22 gallery + 17 power) + 51 tail checks
+        assert_eq!(snes9x.len(), 7 + 3 * (SNES9X.len() + 17) + 51);
         let mesen = build_mesen_tasks(exe, repo, core, "0123");
-        // mesen-s-check + stage-trial + lifecycle + 81 simple + playtest + voice-compose + self-test + maker
-        assert_eq!(mesen.len(), 88);
+        // mesen-s-check + stage-trial + lifecycle + 82 simple + playtest + voice-compose + self-test + maker
+        assert_eq!(mesen.len(), 89);
+        for tasks in [snes9x, mesen] {
+            assert_eq!(tasks.iter().filter(|t| t.name == "pilot-authored").count(), 1);
+        }
     }
 }

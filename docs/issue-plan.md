@@ -70,9 +70,9 @@ Snapshot of all **96 open issues** on 2026-12-18. Each issue appears once below 
 | Issue | Next change or experiment | Evidence to collect |
 |---|---|---|
 | [#134](https://github.com/pueo-labs/tokens4snes/issues/134) | Deduplicate eligible sources before assigning split, quality weight and rewrite status. | Publish split overlap audit, source licenses, per-source ablations and held-out loss. |
-| [#135](https://github.com/pueo-labs/tokens4snes/issues/135) | The [3.5M teacher](models/assistant.md#distillation-pilot-135) gained 0.012 to 0.014 on two seeds, under the 0.02 bar. Train a 10M or 30M teacher and compare at equal compute, not only equal tokens. | Log seed variance, teacher digest, student BPB and sealed task deltas. |
+| [#135](https://github.com/pueo-labs/tokens4snes/issues/135) | The [one-hour comparison](models/assistant.md#one-hour-budget-on-saved-runs) split the float results. Match supervised and distilled cooldowns within the same time budget before expanding the teacher. | Log seed variance, teacher digest, student BPB and sealed task deltas. |
 | [#136](https://github.com/pueo-labs/tokens4snes/issues/136) | Train chat merges against fixed English, Japanese and wire fixtures. Exercise all control IDs. | Round-trip input bytes, compare token lengths and account for every cartridge table change. |
-| [#137](https://github.com/pueo-labs/tokens4snes/issues/137) | Start with fixed exact dialogue, state, tool, abstention and repetition checks against authored and stock controls. Validate the judge independently before using it for promotion. | Record both presentation orders and ties for pairs. Report integer answers, visible text, elapsed fields and failures on both cores. |
+| [#137](https://github.com/pueo-labs/tokens4snes/issues/137) | The [fixed panel](models/pilot-panel.md) found no correct learned answers in 32 positions. Check longer replies separately and validate any judge independently before promotion. | Record both presentation orders and ties for pairs. Report integer answers, visible text, elapsed fields and failures on both cores. |
 
 ## Wave 26
 
@@ -102,7 +102,7 @@ Snapshot of all **96 open issues** on 2026-12-18. Each issue appears once below 
 
 | Issue | Next change or experiment | Evidence to collect |
 |---|---|---|
-| [#122](https://github.com/pueo-labs/tokens4snes/issues/122) | Discard the [saturated comparison](models/assistant.md#why-the-first-qat-runs-diverged-122-123). Repeat from the pilot parent at 8,8,9 with matched float controls and fresh run directories. | Require CLI logit and export parity. Compare host integer BPB, clamp counts and paired family intervals before native replay. |
+| [#122](https://github.com/pueo-labs/tokens4snes/issues/122) | The [60-update comparison](models/assistant.md#short-rerun-with-calibrated-fractions-122) isolated range saturation. Repeat at 0, 250 and 1,000 updates from the pilot parent at 8,8,9 with paired seeds and float controls. | Require CLI logit and export parity. Compare host integer BPB, clamp counts and paired family intervals before native replay. |
 | [#123](https://github.com/pueo-labs/tokens4snes/issues/123) | The first ternary arm stopped at 5,000. After #122, restore head, FFN and gate precision individually against all-float and all-ternary controls. | Match token count, seed, order and shape. Check exported integer scores and clamps, then measure native packing, scale reads and bank costs. |
 | [#130](https://github.com/pueo-labs/tokens4snes/issues/130) | Compare fixed recurrent state, causal taps and one gated recall head with 64-position attention. | Record state bytes, paired recall scores and continuation equality after export and resume. |
 | [#131](https://github.com/pueo-labs/tokens4snes/issues/131) | Run X1 at matched active cost and ROM, then X2 with frozen and trainable routing after quantization. | Publish expert usage, collapse cases, fallback rank and per-task loss against dense and lookup controls. |

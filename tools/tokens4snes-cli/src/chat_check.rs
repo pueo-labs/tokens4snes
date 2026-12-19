@@ -6,6 +6,8 @@ use crate::ref_model::Tokenizer;
 pub(crate) mod cast;
 #[path = "chat_panel.rs"]
 pub(crate) mod panel;
+#[path = "pilot_panel.rs"]
+pub(crate) mod pilot;
 #[path = "quick_prefix.rs"]
 pub(crate) mod prefix;
 #[path = "quick_chat.rs"]

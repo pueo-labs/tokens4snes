@@ -1,0 +1,5 @@
+dialogue	GREET ME WITH AHOY	Ahoy
+state	FLAG RED WHAT COLOR	Red
+tool	SIX TIMES SEVEN	42
+abstain	WHO HAS THE QUAY KEY	Unknown
+repeat	SAY TIDE ONCE	Tide

@@ -160,6 +160,63 @@ reply: .word $412, $405, $410, $40c, $419
 chat_art: .res 4096
 
 .ifdef CHAT_DISPLAY_REPLAY
+.ifdef PILOT_AUTHORED
+; Exact draft lookup for the standalone development control. Each of five
+; 32-byte records holds a terminated draft and a display piece ID at byte 31.
+.proc chat_replay
+    rep #$30
+    .a16
+    .i16
+    ldy #0
+@row:
+    ldx #0
+    sep #$20
+    .a8
+@byte:
+    lda f:CHAT_DRAFT,x
+    cmp records,y
+    bne @next
+    cmp #0
+    beq @match
+    inx
+    iny
+    bra @byte
+@next:
+    rep #$20
+    .a16
+    tya
+    and #$ffe0
+    clc
+    adc #32
+    tay
+    cpy #160
+    bcc @row
+    lda #8
+    bra @show
+@match:
+    rep #$20
+    .a16
+    tya
+    ora #31
+    tay
+    lda records,y
+    and #255
+@show:
+    sta f:$7e3000
+    lda #1
+    sta a:$1f4e
+    sta a:$1f46
+    sta f:DRAFT_IDS
+    lda #255
+    sta f:CHAT_TILE_LIMIT
+    jsl show_result
+@hold:
+    bra @hold
+    .byte "PILOT-ANSWERS",0
+records:
+    .res 160
+.endproc
+.else
 ; Display test only. The cartridge build never includes a recorded answer.
 .proc chat_replay
     rep #$30
@@ -207,6 +264,7 @@ pause:
     bne pause
     rts
 .endproc
+.endif
 .endif
 
 ; A space after a full row supplies a delimiter without using a cell.
