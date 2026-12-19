@@ -261,3 +261,24 @@ tokens4snes-cli console-bench --suite inference --emu --model runs/stock-s1/step
 ```
 
 The converter refuses a checkpoint whose bytes differ from the recorded digest and writes no output. A unit test covers one flipped bit, one added byte and one removed byte (`damaged_checkpoint_is_rejected_and_writes_nothing`).
+
+### Integer calibration on the pilot checkpoints (#121)
+
+The [fraction counts](../math.md#candidate-int8-study-v1) chosen on the earlier chat students were repeated on the two pilot-corpus checkpoints, which those settings were not tuned on. `eval-int` scored the first 64 development documents (609,445 targets) at sequence length 256. Every row is a host diagnostic with no native parity. Intervals are a provisional paired 95% document bootstrap.
+
+| Checkpoint | Setting | Residual clamps | Float bits per byte | Integer bits per byte | Integer minus float | Top-1 agreement |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1.1M | 11,11,11 | 1,942,249 | 1.1516 | 1.2465 | 0.0949 [0.0865, 0.1033] | 0.8504 |
+| 1.1M | 11,11,11 with the residual guard | 0 | 1.1516 | 1.1749 | 0.0233 [0.0214, 0.0253] | 0.9234 |
+| 1.1M | 8,8,9 | 0 | 1.1516 | 1.1599 | 0.0083 [0.0077, 0.0089] | 0.9504 |
+| 3.5M | 11,11,11 | 30,342,807 | 0.9700 | 1.6297 | 0.6597 [0.6215, 0.6986] | 0.6682 |
+| 3.5M | 11,11,11 with the residual guard | 0 | 0.9700 | 1.0247 | 0.0547 [0.0519, 0.0581] | 0.9004 |
+| 3.5M | 9,9,9 | 869,898 | 0.9700 | 1.0921 | 0.1222 [0.1067, 0.1391] | 0.8492 |
+| 3.5M | 8,8,8 | 285,443 | 0.9700 | 1.0295 | 0.0595 [0.0558, 0.0631] | 0.8947 |
+| 3.5M | 6,6,9 | 0 | 0.9700 | 0.9845 | 0.0145 [0.0140, 0.0151] | 0.9396 |
+
+The settings carried over: 8,8,9 and 6,6,9 leave no i16 clamp of any kind and cost 0.008 and 0.015 bits per byte. The default 11,11,11 saturates both shapes, and the residual guard removes the residual clamps but not the others. No row overflowed a signed 24-bit partial sum (largest bound 3,464,941 for the 3.5M shape). The checkpoints are `b6a3e62006af58cd5dd5f40eadd0634245debb964d4a3badc15669d5190735ae` (1.1M) and `55a10842f3ccf768f95905011db8f11e29357902aac722dd45ed82189d18ce5d` (3.5M).
+
+### Loader equality on the pilot corpus (#126)
+
+Three CPU runs of a tiny shape (`8,16,1,2,1`, context 64, seed 7, 400 updates, batch 16) on the pilot corpus used the memory-mapped loader, the in-memory loader, and the memory-mapped loader paused at update 150 and resumed. All three wrote the same checkpoint SHA-256 at updates 100, 200, 300 and 400 (the last is `6e01f39a557731b83d8d9732b9683126efc19bd663b71fc02c486fe561357544`). The pause falls between two evaluations, so the resume restarts partway through an interval. Resident memory on the 3.5B-token mix was not measured.
