@@ -1017,7 +1017,68 @@ pub(crate) struct IntForwardOutput {
 }
 
 /// Pure integer forward pass matching the cartridge arithmetic for any `Shape` and `QatMode`.
+///
+/// Rows of a batch do not share state unless static activation scales are
+/// being observed, so without them the rows are split across threads. The
+/// result is the same as the sequential pass: logits are joined in row order,
+/// clamp and overflow counts are summed and the peak is the largest seen.
 pub(crate) fn forward_int_batch(
+    qm: &QuantizedModel,
+    luts: &RomLuts,
+    tokens: &[i32],
+    batch: usize,
+    seq: usize,
+    static_scales: Option<&mut StaticActScales>,
+    scales_frozen: bool,
+) -> Result<IntForwardOutput, String> {
+    if tokens.len() != batch * seq {
+        return Err("token batch length mismatch".into());
+    }
+    let threads = std::thread::available_parallelism().map_or(1, std::num::NonZero::get).min(batch);
+    if static_scales.is_some() || threads < 2 || seq == 0 {
+        return forward_int_rows(qm, luts, tokens, batch, seq, static_scales, scales_frozen);
+    }
+    forward_int_split(qm, luts, tokens, batch, seq, threads)
+}
+
+/// Run `forward_int_rows` on contiguous groups of rows, one group per thread.
+fn forward_int_split(
+    qm: &QuantizedModel,
+    luts: &RomLuts,
+    tokens: &[i32],
+    batch: usize,
+    seq: usize,
+    threads: usize,
+) -> Result<IntForwardOutput, String> {
+    let rows_per = batch.div_ceil(threads);
+    let parts: Vec<Result<IntForwardOutput, String>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = tokens
+            .chunks(rows_per * seq)
+            .map(|chunk| scope.spawn(move || forward_int_rows(qm, luts, chunk, chunk.len() / seq, seq, None, false)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or_else(|_| Err("integer forward thread panicked".into())))
+            .collect()
+    });
+    let mut out = IntForwardOutput {
+        logits_q9: Vec::with_capacity(batch * seq * qm.shape.vocab),
+        clamps: ClampCounts::default(),
+        peak_abs_dot: 0,
+        acc24_overflows: 0,
+    };
+    // The first failing group in row order is reported, as the sequential pass would.
+    for part in parts {
+        let part = part?;
+        out.logits_q9.extend_from_slice(&part.logits_q9);
+        out.clamps.add(part.clamps);
+        out.peak_abs_dot = out.peak_abs_dot.max(part.peak_abs_dot);
+        out.acc24_overflows += part.acc24_overflows;
+    }
+    Ok(out)
+}
+
+fn forward_int_rows(
     qm: &QuantizedModel,
     luts: &RomLuts,
     tokens: &[i32],
@@ -1561,6 +1622,47 @@ mod tests {
         assert_eq!(sc.shifts[0], frozen_val);
         cfg.freeze_frac = 0.15;
         assert!(cfg.is_scale_frozen(13, 14));
+    }
+
+    #[test]
+    fn split_integer_forward_equals_the_sequential_pass_in_every_mode() {
+        let shape = Shape { dim: 16, hidden: 32, layers: 2, heads: 4, kv_heads: 2, vocab: 64, context: 12 };
+        let luts = RomLuts::build(&shape);
+        let (batch, seq) = (7usize, 12usize);
+        let tokens: Vec<i32> = (0..batch * seq).map(|i| ((i * 37 + i / 5 * 11 + 3) % shape.vocab) as i32).collect();
+        for mode in [
+            QatMode::Int8,
+            QatMode::Ternary,
+            QatMode::TernaryQ2Gate,
+            QatMode::TernaryQ2GateHead,
+            QatMode::Q2,
+            QatMode::TernaryActQ2,
+        ] {
+            // Large weights so that clamp counts and the peak are not all zero.
+            let fams: Vec<Vec<f32>> =
+                synthetic_families(&shape, 11).into_iter().map(|f| f.into_iter().map(|v| v * 6.0).collect()).collect();
+            let qm = QuantizedModel::from_families(&fams, shape, mode, None).unwrap();
+            let whole = forward_int_rows(&qm, &luts, &tokens, batch, seq, None, false).unwrap();
+            assert!(whole.peak_abs_dot > 0, "{mode:?}");
+            for threads in [2, 3, 7] {
+                let split = forward_int_split(&qm, &luts, &tokens, batch, seq, threads).unwrap();
+                assert_eq!(split.logits_q9, whole.logits_q9, "{mode:?} with {threads} threads");
+                assert_eq!(
+                    (split.clamps.residual, split.clamps.norm, split.clamps.other),
+                    (whole.clamps.residual, whole.clamps.norm, whole.clamps.other),
+                    "{mode:?} with {threads} threads"
+                );
+                assert_eq!(split.peak_abs_dot, whole.peak_abs_dot, "{mode:?} with {threads} threads");
+                assert_eq!(split.acc24_overflows, whole.acc24_overflows, "{mode:?} with {threads} threads");
+            }
+            let public = forward_int_batch(&qm, &luts, &tokens, batch, seq, None, false).unwrap();
+            assert_eq!(public.logits_q9, whole.logits_q9, "{mode:?}");
+        }
+        // A bad token in a later group is still an error.
+        let qm = QuantizedModel::from_families(&synthetic_families(&shape, 11), shape, QatMode::Int8, None).unwrap();
+        let mut bad = tokens.clone();
+        *bad.last_mut().unwrap() = shape.vocab as i32;
+        assert!(forward_int_split(&qm, &luts, &bad, batch, seq, 3).unwrap_err().contains("out of vocab"));
     }
 
     #[test]
