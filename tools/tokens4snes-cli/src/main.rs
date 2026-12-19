@@ -28,6 +28,9 @@ mod corpus_eval;
 #[path = "../../corpus_reader.rs"]
 mod corpus_reader;
 mod int_eval;
+#[cfg(test)]
+#[path = "../../qat_fixture.rs"]
+mod qat_fixture;
 #[path = "../../assistant_cases.rs"]
 mod assistant_cases;
 #[path = "../../assistant_decode.rs"]

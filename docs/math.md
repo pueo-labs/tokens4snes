@@ -118,14 +118,18 @@ See the [assistant calibration](models/assistant.md#integer-calibration) for mea
 
 ### Bit-exact int8, ternary, and 2-bit QAT formats (#122, #123)
 
-`tokens4snes-train` implements the bit-exact QAT contract in `tools/tokens4snes-train/src/qat.rs` (`qat-check` and `train --qat-mode ...`). It shares the exact ROM lookup tables (`sq256`, `rsqrt`, `exp`, `sigmoid`, Q14 RoPE, `scale_m128`) and single-rounding activation rule (`SingleTiesAwayV1`, #94) with the cartridge integer reference:
+`tokens4snes-train` implements the host QAT graph in `tools/tokens4snes-train/src/qat.rs`. Graph version 2 follows the [candidate int8 study](#candidate-int8-study-v1) with single rounding and no residual guard. The independent CLI and trainer tests check the same eight inputs, all 4,096 signed Q9 logits and three clamp totals at each of 11,11,11, 8,8,9 and 6,6,9. This is a synthetic host check. Native parity requires a separate replay.
+
+For a normalized peak `n` in 128 through 255, the mantissa comes from the rounded reciprocal `r = round(127 * 256 / n)`, then `clamp(round(128 * 256 / r), 128, 255)`. RMSNorm shifts the peak into 64 through 127, rounds each signed lane with ties away from zero and limits its magnitude to 127. For width at most 4,096 the sum of squares fits 66,064,384. The normalized intermediate stays wide until after multiplication by the Q11 gain. Only the final i16 saturation counts as a norm clamp. The sigmoid table rounds `255 / (1 + exp(-x))` to nearest even. Its signed index rounds ties away and clips to -128 through 127.
+
+The three fraction counts R, G and A follow the same bounds as the candidate graph. Embeddings, Wo and W2 target R. Values, attention mixtures, W1 and W3 target A. SwiGLU rounds by `2*A - G` (5 through 16) before packing at G. The signed i16 residual sum uses a wide intermediate in -65,536 through 65,534. Norm outputs remain Q11, Q/K and logits remain Q9. These settings leave weight and KV storage unchanged.
 
 - **Per-row weight formats.**
   - `int8`: identical to `convert.rs` (`s = max|w|/127`, `m in [128, 255]`, `e in [0, 31]`, codes in `-127..=127`). L1 partial-sum bound per row is `127 * sum(|q|) <= 127^2 * n_in`.
   - `ternary`: per-row abs-mean scale `alpha = max(mean(|w|), max|w|/127)` encoded as block-float `(m, e)`, codes in `{-1, 0, +1}`. L1 partial-sum bound per row is `127 * n_in` (so width 688 gives `87,376 <= 8,388,607`, well inside signed 24-bit).
   - `q2` (2-bit symmetric): per-row `s = max|w|/3` encoded as block-float `(m, e)`, nonzero rows quantized to symmetric 2-bit odd codes `{-3, -1, +1, +3}` (all-zero rows store `m = 0, e = 0` and codes `0`). L1 partial-sum bound per row is `3 * 127 * n_in` (width 688 gives `262,128 <= 8,388,607`).
 - **Activation formats.** Dynamic single-rounding (#94), learned static power-of-two shift (`int8-static`, `m = 128`, frozen in the tail), or the four-level Q2 lookup codebook `{-96, -32, +32, +96}` (`ternary-act-q2`, #184).
-- **Direct export (`T4SQAT1`).** Every QAT evaluation writes the exact trained weight codes, scales, static shifts, and Q4.11 norm gains from the last forward pass with a trailing SHA-256 digest and zero re-quantization. `qat-check` verifies 0 Q9 logit mismatches between Burn's STE forward and the pure integer graph across all seven modes, exact positive and negative tie rounding, byte-for-byte export reload parity, and `stories260K` BOS continuation agreement.
+- **Direct export (`T4SQAT1`, version 2).** Three unsigned bytes R, G and A follow the static-scale flag. The last training forward supplies the weight codes, scales, static shifts and Q4.11 norm gains. A trailing SHA-256 covers the header and payload. Version 1 had different arithmetic and is rejected. The run configuration binds the graph version and fractions on resume. `qat-check` compares Burn's straight-through logits with the trainer integer graph in seven modes and checks export reload and rounding ties. A separate conditional test checks eight stock BOS decisions. The [development receipt](models/training-playbook.md#stage-7-quantization) scores the reloaded export with scales frozen.
 
 ### Text-only escape study
 

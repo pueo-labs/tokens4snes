@@ -21,6 +21,7 @@
 mod objective;
 mod replay;
 mod journal;
+mod qat_eval;
 
 use crate::assist::TurnTarget;
 use crate::ckpt::{Checkpoint, Shape, TRAINABLE_FAMILIES, sha256_hex};
@@ -133,6 +134,7 @@ pub(crate) fn format_config_line(
         kd_entropy_gate: None,
         qat: crate::qat::QatConfig {
             mode: crate::qat::QatMode::None,
+            fractions: crate::qat::Fractions::STOCK,
             from_step: 0,
             lr_mult: 1.0,
             freeze_frac: 0.15,
@@ -293,13 +295,15 @@ impl Config {
             }
         }
         if self.qat.mode != crate::qat::QatMode::None {
+            let [r, g, a] = self.qat.fractions.0;
             write!(
                 line,
-                " qat_mode={} qat_from={} qat_lr_mult={} qat_freeze_frac={}",
+                " qat_mode={} qat_from={} qat_lr_mult={} qat_freeze_frac={} qat_graph={} qat_fraction_bits={r},{g},{a}",
                 self.qat.mode.label(),
                 self.qat.from_step,
                 self.qat.lr_mult,
-                self.qat.freeze_frac
+                self.qat.freeze_frac,
+                crate::qat::EXPORT_VERSION
             )
             .unwrap();
         }
@@ -1411,12 +1415,14 @@ fn train_until(
     let qat_from_opt = numeric_option::<usize>(args, "--qat-from")?;
     let qat_lr_mult_opt = numeric_option::<f64>(args, "--qat-lr-mult")?;
     let qat_freeze_opt = numeric_option::<f64>(args, "--qat-freeze-frac")?;
+    let qat_bits = numeric_option::<crate::qat::Fractions>(args, "--qat-fraction-bits")?;
     let qat_cfg = if qat_mode == crate::qat::QatMode::None {
-        if qat_from_opt.is_some() || qat_lr_mult_opt.is_some() || qat_freeze_opt.is_some() {
-            return Err("--qat-from, --qat-lr-mult, and --qat-freeze-frac require --qat-mode".into());
+        if qat_from_opt.is_some() || qat_lr_mult_opt.is_some() || qat_freeze_opt.is_some() || qat_bits.is_some() {
+            return Err("--qat-from, --qat-lr-mult, --qat-freeze-frac and --qat-fraction-bits require --qat-mode".into());
         }
         crate::qat::QatConfig {
             mode: crate::qat::QatMode::None,
+            fractions: crate::qat::Fractions::STOCK,
             from_step: 0,
             lr_mult: 1.0,
             freeze_frac: 0.15,
@@ -1436,6 +1442,7 @@ fn train_until(
         }
         crate::qat::QatConfig {
             mode: qat_mode,
+            fractions: qat_bits.unwrap_or_else(|| crate::qat::Fractions::calibrated(shape)),
             from_step,
             lr_mult,
             freeze_frac,
@@ -1797,6 +1804,7 @@ fn train_until(
                             &rope,
                             qat_luts.as_ref().unwrap(),
                             config.qat.mode,
+                            config.qat.fractions,
                             qat_scales.as_mut(),
                             config.qat.is_scale_frozen(step, config.steps),
                             &dev,
@@ -1890,6 +1898,7 @@ fn train_until(
                             &rope,
                             qat_luts.as_ref().unwrap(),
                             config.qat.mode,
+                            config.qat.fractions,
                             qat_scales.as_mut(),
                             config.qat.is_scale_frozen(step, config.steps),
                             &dev,
@@ -2007,19 +2016,17 @@ fn train_until(
                 if let Some(r) = replies {
                     write!(row, "\t{:.5}\t{:.5}", r.nats_per_token(), r.bits_per_byte()).unwrap();
                 }
+                if let Some(ref qm) = last_qat_model {
+                    let receipt = qat_eval::publish(
+                        qm, qat_luts.as_ref().unwrap(), &dev_split, &dev_w, dev_mask.as_ref(),
+                        vocab, &run_dir, state.step,
+                    )?;
+                    println!("{receipt}");
+                }
                 previous = Some(journal.commit(&line, &state, previous.as_deref(), &bin, &row)?);
                 if let Some(ref sc) = qat_scales {
                     save_scales(&scales_path, sc)?;
                     journal::sync_dir(&run_dir)?;
-                }
-                if let Some(ref qm) = last_qat_model {
-                    let exported = qm.export_t4sq();
-                    let verified = crate::qat::QuantizedModel::import_t4sq(&exported)?;
-                    if verified != *qm {
-                        return Err("QAT direct export differed from last forward codes".into());
-                    }
-                    let qat_path = run_dir.join(format!("qat-step{:07}.t4sq", state.step));
-                    publish_checkpoint(&qat_path, &exported)?;
                 }
                 println!("{row}");
                 summary = row;
@@ -2276,6 +2283,7 @@ pub(crate) mod tests {
             kd_entropy_gate: None,
             qat: crate::qat::QatConfig {
                 mode: crate::qat::QatMode::None,
+                fractions: crate::qat::Fractions::STOCK,
                 from_step: 0,
                 lr_mult: 1.0,
                 freeze_frac: 0.15,
@@ -2953,6 +2961,11 @@ pub(crate) mod tests {
         let parsed = crate::qat::QuantizedModel::import_t4sq(&t4sq_full).unwrap();
         assert_eq!(parsed.mode, crate::qat::QatMode::Int8);
         assert!(parsed.fits_acc24());
+        let receipt = fs::read_to_string(i8_full.join("qat-step0000004.txt")).unwrap();
+        assert_eq!(receipt, fs::read_to_string(i8_split.join("qat-step0000004.txt")).unwrap());
+        assert!(receipt.contains(&format!("export_sha256={}", sha256_hex(&t4sq_full))));
+        assert!(receipt.contains("integer_bpb="));
+        assert!(!receipt.contains("reply_integer_bpb="));
         crate::runs::run(&["--verify".into(), i8_full.to_string_lossy().into_owned()]).unwrap();
 
         // 2. ternary-q2-gate-head warm start with stage-2 LR multiplier 3.0 + flat AdamW layout.
@@ -2966,6 +2979,10 @@ pub(crate) mod tests {
                 "1",
                 "--qat-lr-mult",
                 "3.0",
+                "--qat-fraction-bits",
+                "8,8,9",
+                "--loss-on",
+                "replies",
                 "--opt-layout",
                 "flat",
             ],
@@ -2977,6 +2994,12 @@ pub(crate) mod tests {
         let t_raw = fs::read(t_dir.join("qat-step0000004.t4sq")).unwrap();
         let t_parsed = crate::qat::QuantizedModel::import_t4sq(&t_raw).unwrap();
         assert_eq!(t_parsed.mode, crate::qat::QatMode::TernaryQ2GateHead);
+        assert_eq!(t_parsed.fractions.0, [8, 8, 9]);
+        let config = fs::read_to_string(t_dir.join("config.txt")).unwrap();
+        assert!(config.contains("qat_graph=2 qat_fraction_bits=8,8,9"));
+        let receipt = fs::read_to_string(t_dir.join("qat-step0000004.txt")).unwrap();
+        assert!(receipt.contains("fractions=8,8,9"));
+        assert!(receipt.contains("reply_integer_bpb="));
         assert_eq!(t_parsed.emb.mode, crate::qat::WeightMode::Int2);
         assert_eq!(t_parsed.layers[0].w1.mode, crate::qat::WeightMode::Int2);
         assert_eq!(t_parsed.layers[0].wq.mode, crate::qat::WeightMode::Ternary);
