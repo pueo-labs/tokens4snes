@@ -48,6 +48,19 @@ The cartridges use stock 128 KiB WRAM and no SRAM. The KV column counts packed k
 
 For the flag prompt the lookup showed `Bot: Red`. The stock model began a greeting, Chat v1 displayed `Bot: Your varia` and the stock-shape pilot displayed `The best answer is`. The two larger students began `ii) Derive the col` and `The passage states`. None provided a colour. A lower development loss alone would not justify replacing the lookup.
 
+### Turn fields on both cores
+
+Each cell gives **Snes9x / Mesen-S** video fields from Start through completion. The three learned cartridges passed T1/T2 on both cores for all five requests. Each matched the integer reference and the expected transcript pixels. The first complete useful text appeared at field 2 on both cores for each authored lookup, with the five answers listed above. None of the learned replies reached that milestone. The two shorter pilot turns are empty line breaks.
+
+| Arm | Dialogue | State | Arithmetic | Abstention | Repetition |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Lookup | 2 / 2 | 2 / 2 | 2 / 2 | 2 / 2 | 2 / 2 |
+| Published stories260K | 19,435 / 19,435 | 19,184 / 19,184 | 19,563 / 19,563 | 19,305 / 19,305 | 19,605 / 19,606 |
+| Stock-shape pilot | 9,494 / 9,494 | 19,566 / 19,566 | 8,226 / 8,227 | 19,669 / 19,670 | 19,881 / 19,882 |
+| Chat v1 | 21,760 / 21,761 | 21,402 / 21,403 | 21,865 / 21,865 | 21,469 / 21,469 | 21,938 / 21,938 |
+
+The lookup tests the controller and display only. It has no model parity tier. These observations come from the Linux libretro cores with SHA-256 prefixes `29d3df5ab3f5` for Snes9x and `8083168bc455` for Mesen-S. The largest difference was one field.
+
 ### Controls and reproducibility
 
 The authored check also requires `SAY TIDE ONCE A` to miss the lookup. This extra input is outside the score. A scorer test compares a plain correct reply to a fluent false one, abstention to an unsupported guess and a repeated word to a single correct word. The correct reply wins in both presentation orders for all three pairs. The two correct greetings tie and the two incorrect numbers tie in both orders.

@@ -347,7 +347,23 @@ The corrected trainer (`c52f466`) ran 60 CUDA updates from the original 1.1M par
 
 Changing just the fractions on the corrected graph reproduced the divergence. The 11,11,11 arm recorded 16,439,934 residual and 10,025,310 other training clamps. Both QAT runs had zero sampled straight-through logit mismatches and zero observed signed 24-bit overflows on development. This isolates the range problem even with the table and rounding defects removed.
 
-The calibrated arm had zero training clamps as well. The integer difference of 0.0000335 BPB gives no reason to prefer QAT. The float control uses `eval-int` on the updated master, while the QAT column uses the actual last-forward export immediately before the final optimizer update. A trained advantage needs a longer comparison, matched update boundaries and paired intervals. The 8,8,9 export SHA-256 is `26967341d58355de666e1a2150252ddb2f9baf1f2b41463b6dc362fbec415d9e`. The float control checkpoint is `c5e30c1d93ba2ee046403bb1a786536009bc9063cf3132f97f86302ab065ed15`.
+The calibrated arm had zero training clamps as well. The float control uses `eval-int` on the updated master. The QAT rows use the actual last-forward export immediately before the final optimizer update. The 8,8,9 export SHA-256 is `26967341d58355de666e1a2150252ddb2f9baf1f2b41463b6dc362fbec415d9e`. The float control checkpoint is `c5e30c1d93ba2ee046403bb1a786536009bc9063cf3132f97f86302ab065ed15`.
+
+To match update boundaries, `eval-int` also converted the calibrated QAT master after update 60 (`720a0c1012414659014d0034ab4ea89618a568a3f79a8ef44dfcacf681caa86a`). It scored **1.1629914 host integer BPB** with zero clamps. The difference from the converted float control was just 0.0002941 BPB. Top-1 agreement with each arm's float master was 94.94% for QAT and 95.01% for the control. Mean KL from float to integer was 0.00930 and 0.00902 nats respectively. Neither this short comparison nor the last-forward scores establish a QAT advantage. Longer paired runs and family intervals remain open.
+
+### Ternary controls for the next study (#123)
+
+The transformer ties its output head to its input embedding. Changing family 0 would change both. The feed-forward network also contains the gate. Use disjoint interventions so each row answers one question. These full-precision arms require a diagnostic trainer path and have no cartridge timing.
+
+| Arm | Full-precision weights | Ternary weights |
+| --- | --- | --- |
+| Float reference | All, with float forward | None |
+| Ternary control | None of the projection or embedding matrices | Embedding, head, attention and all three FFN projections |
+| Output only | Read the original master for the final vocabulary projection | Keep the input lookup and all other projections ternary |
+| FFN value path | W3 and W2 in every layer | Keep W1, attention, input and output ternary |
+| Gate only | W1 in every layer | Keep W2, W3, attention, input and output ternary |
+
+Keep the same master parameters, seed, examples, tokens and activation ranges across the four low-bit arms. Retain the same normalization and report clamps at every boundary. Test a cold start and a shared warm start separately, with the second-stage rate tuned on development data. A 2-bit gate plus head changes two projections and the input lookup. It cannot stand in for the output-only row. Only after the range and parity checks pass should one mixed integer candidate face a wider ternary control at matched measured cost, including packed reads, scale loads, bank changes and requantization.
 
 ### Distillation pilot (#135)
 
@@ -369,4 +385,13 @@ For a retrospective check, take the last saved checkpoint inside one hour of loc
 | 1 | 3,416.2 | 3,510.1 | 1.13556 | 1.12951 | 0.00605 |
 | 2 | 3,466.1 | 3,540.8 | 1.13411 | 1.13729 | -0.00318 |
 
-The direction changes between seeds. The supervised learning rate was still decaying at the cutoff while distillation completed its cosine schedule. This screen cannot isolate the teacher's effect. Match the cooldown endpoints in a prospective timed comparison before considering a larger teacher.
+The host integer comparison uses the same first 64 development documents, 609,445 targets, 8,8,9 fractions and single rounding as the equal-token test. Neither supervised checkpoint clamped or overflowed a signed 24-bit accumulator. Positive gain favours distillation.
+
+| Seed | Supervised integer BPB | Distilled integer BPB | Integer gain |
+| ---: | ---: | ---: | ---: |
+| 1 | 1.20398 | 1.19656 | 0.00742 |
+| 2 | 1.19919 | 1.20165 | -0.00246 |
+
+The direction changes between seeds in both comparisons. The supervised learning rate was still decaying at the cutoff while distillation completed its cosine schedule. This screen cannot isolate the teacher's effect. Match the cooldown endpoints in a prospective timed comparison before considering a larger teacher.
+
+The step 8,000 supervised checkpoint digests are `46abd801e9631ab585126b8585f99eaf9feafb1965d341964334caa81bb75542` and `74ad0b96d6b71291e6e5e8ed141e31c31e05733d623a93c3fe6956d958b48cce`.

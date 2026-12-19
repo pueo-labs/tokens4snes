@@ -70,7 +70,7 @@ Snapshot of all **96 open issues** on 2026-12-18. Each issue appears once below 
 | Issue | Next change or experiment | Evidence to collect |
 |---|---|---|
 | [#134](https://github.com/pueo-labs/tokens4snes/issues/134) | Deduplicate eligible sources before assigning split, quality weight and rewrite status. | Publish split overlap audit, source licenses, per-source ablations and held-out loss. |
-| [#135](https://github.com/pueo-labs/tokens4snes/issues/135) | The [one-hour comparison](models/assistant.md#one-hour-budget-on-saved-runs) split the float results. Match supervised and distilled cooldowns within the same time budget before expanding the teacher. | Log seed variance, teacher digest, student BPB and sealed task deltas. |
+| [#135](https://github.com/pueo-labs/tokens4snes/issues/135) | The [one-hour comparison](models/assistant.md#one-hour-budget-on-saved-runs) favoured distillation on only one of two seeds in both float and host integer scores. Match supervised and distilled cooldowns within the same time budget before expanding the teacher. | Log seed variance, teacher digest, student BPB and sealed task deltas. |
 | [#136](https://github.com/pueo-labs/tokens4snes/issues/136) | Train chat merges against fixed English, Japanese and wire fixtures. Exercise all control IDs. | Round-trip input bytes, compare token lengths and account for every cartridge table change. |
 | [#137](https://github.com/pueo-labs/tokens4snes/issues/137) | The [fixed panel](models/pilot-panel.md) found no correct learned answers in 32 positions. Check longer replies separately and validate any judge independently before promotion. | Record both presentation orders and ties for pairs. Report integer answers, visible text, elapsed fields and failures on both cores. |
 
