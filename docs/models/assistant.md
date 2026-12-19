@@ -310,3 +310,14 @@ Those two CUDA segments ended in different checkpoints (development scores 1.350
 ### Quantization-aware training rate (#122)
 
 An int8 quantization-aware run from the 1.1M pilot checkpoint logged 1,548 tokens per second over its first 510 updates, against 143,838 for the float control on the same machine (host training rates, no parity tier). The exact integer forward that each update needs ran on one processor thread for the whole batch. It now runs one group of rows per thread when no static activation scales are observed, with a test that holds the threaded result to the sequential pass in six modes. The rate after that change is not measured yet. After those 510 updates the run's development score was 1.57033 against 1.08910 for the float control. That is one evaluation of an unfinished run with residuals fixed at 11 fraction bits, the setting the table above shows saturating this checkpoint, and it is not a result for #122.
+
+### Distillation pilot (#135)
+
+Two 1.1M students trained for 6,000 updates on the pilot corpus with online forward-KL distillation from the 3.5M pilot checkpoint (`--teacher-ckpt`, `--kd-alpha 0.5`, `--kd-temp 1`). Each is paired with the cosine control of the same seed, schedule and token count. Development scores are float over 2,000 documents. Integer scores use the host reference at fraction counts 8,8,9 on the first 64 development documents, with no i16 clamp in any of the four checkpoints and no native parity.
+
+| Seed | Control float | Distilled float | Gain | Control integer | Distilled integer | Gain |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1.14261 | 1.12951 | 0.01310 | 1.21101 | 1.19656 | 0.01445 |
+| 2 | 1.14883 | 1.13729 | 0.01154 | 1.21441 | 1.20165 | 0.01276 |
+
+Distillation helps on both seeds, by about 0.012 to 0.014 bits per byte. That is below the 0.02 line that the plan in [pretraining-and-distillation.md](pretraining-and-distillation.md) uses to falsify a teacher, so this 3.5M teacher does not justify itself at this budget. The comparison matches tokens, not compute: the teacher forward pass lowered the logged rate from about 144,000 to 104,000 tokens per second (host training rates, no parity tier). The issue's 10M and 30M teachers are not trained. Distilled checkpoint SHA-256 digests: `4641576033fdd703e847a4a37002ce0e52718e2b7e48b3258955fb85cd56f4f7` and `91540503be9fcc2ba43a82d23888a912c6da9a62dfaf0ad6366cf4a5e8c4c01d`.
