@@ -104,6 +104,7 @@ fn paired_float_study(
     let mut bits = [0.0; 2];
     let (mut included, mut byte_count, mut positions) = (0, 0, 0);
     let mut candidate_wins = 0;
+    let mut units = Vec::new();
     for record in records {
         let ids = tokenizer.encode(record, true, false);
         if ids.len() > context + 1 || ids.len() < 2 {
@@ -127,6 +128,16 @@ fn paired_float_study(
             }
         }
         candidate_wins += usize::from(loss[1] < loss[0]);
+        units.push(crate::stats::PairedUnit {
+            split: "held-out".into(),
+            family: format!("excerpt-{}", units.len()),
+            a_num: loss[0],
+            b_num: loss[1],
+            denominator: record.len() as f64,
+            positions: ids.len() - 1,
+            matches: 0,
+            kl: 0.0,
+        });
         for (sum, part) in bits.iter_mut().zip(loss) {
             *sum += part;
         }
@@ -134,11 +145,20 @@ fn paired_float_study(
     if byte_count == 0 {
         return Err("no complete excerpts fit the common candidate context".into());
     }
+    // Resample whole excerpts so both models are scored on the same draw.
+    let boot = crate::stats::bootstrap_paired_95(&units, crate::stats::BOOTSTRAP_SEED, crate::stats::BOOTSTRAP_DRAWS)?;
+    let span = |i: Option<crate::stats::Interval>| i.map_or_else(|| "unavailable".to_owned(), |i| format!("[{:.6}, {:.6}]", i.lo, i.hi));
     Ok(format!(
-        "Float teacher forcing on {included}/{} complete held-out excerpts fitting {context} positions, {byte_count} bytes, {positions} positions. Stock {:.6} BPB, {candidate_label} {:.6} BPB, candidate lower loss on {candidate_wins} excerpts.",
+        "Float teacher forcing on {included}/{} complete held-out excerpts fitting {context} positions, {byte_count} bytes, {positions} positions. Stock {:.6} BPB, {candidate_label} {:.6} BPB, candidate lower loss on {candidate_wins} excerpts.\nPaired 95% excerpt bootstrap, {} draws, {} excerpts: stock {}, candidate {}, candidate minus stock {:.6} {}.",
         records.len(),
         bits[0] / byte_count as f64,
-        bits[1] / byte_count as f64
+        bits[1] / byte_count as f64,
+        crate::stats::BOOTSTRAP_DRAWS,
+        boot.families,
+        span(boot.a_ratio),
+        span(boot.b_ratio),
+        (bits[1] - bits[0]) / byte_count as f64,
+        span(boot.delta_ratio)
     ))
 }
 
