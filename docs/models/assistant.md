@@ -305,11 +305,35 @@ Three CPU runs of a tiny shape (`8,16,1,2,1`, context 64, seed 7, 400 updates, b
 
 The spread within each shape is under 0.4%, so neither the synchronous loss read nor the optimizer layout limits the update rate here. A real 1,000 update segment of the 1.1M shape logged 428.4 seconds with readback every update and 423.2 seconds with readback every 16.
 
-Those two CUDA segments ended in different checkpoints (development scores 1.35079 and 1.35176). On the CPU backend the same pair of settings on a tiny shape wrote the same checkpoint SHA-256 after 200 updates, so the cadence does not change the arithmetic there. Whether the CUDA difference comes from the cadence or from run-to-run variation is not separated yet: a repeat of each segment is queued. Peak memory and per-update timing distributions were not measured.
+Repeating both CUDA segments reproduced the same final checkpoint bytes within each pair. Every update gave 1.35079 float dev BPB twice (SHA-256 `1c94a97a5e17d7e9a20dbc80aaecd559fa069e47e3fd9797735593add78f472f`). Every 16 updates gave 1.35176 twice (`44bcbfd799b91738a6eb3a6fcf7fdd57b1ca86ec0ea4a4e56c58d90f09596480`). Both scored 61,489,068 training targets. The setting changes more than synchronization. The trainer computes the clip factor on the host in f64 for every-update readback and on the device in tensor precision for deferred readback. Isolate clipping from synchronization before assigning the difference to either. On the tiny CPU control both cadences wrote identical bytes after 200 updates. Peak memory and per-update timing distributions remain open.
 
 ### Quantization-aware training rate (#122)
 
-An int8 quantization-aware run from the 1.1M pilot checkpoint logged 1,548 tokens per second over its first 510 updates, against 143,838 for the float control on the same machine (host training rates, no parity tier). The exact integer forward that each update needs ran on one processor thread for the whole batch. It now runs one group of rows per thread when no static activation scales are observed, with a test that holds the threaded result to the sequential pass in six modes. The rate after that change is not measured yet. After those 510 updates the run's development score was 1.57033 against 1.08910 for the float control. That is one evaluation of an unfinished run with residuals fixed at 11 fraction bits, the setting the table above shows saturating this checkpoint, and it is not a result for #122.
+At update 510 the sequential and threaded seed 1 runs wrote the same checkpoint (SHA-256 `807f7c6821e66ac71aed5f22c6d9d1229ea9b6597d0c13493d0bd3561a483e71`). The first interval logged 1,548 and 16,178 tokens per second respectively, against 142,016 for the matched float control. These are host training rates for the original graph with no native parity. They exclude the new integer development pass.
+
+### Why the first QAT runs diverged (#122, #123)
+
+All six runs started from the 1.1M pilot parent above, batch 256, sequence 256, peak learning rate 0.0005. **Every score in this table is float dev BPB** over 2,000 documents. The QAT training loss used integer logits. For seed 1 its interval mean fell from 1.20595 to 1.19084 nats per target even as the float master deteriorated.
+
+| Seed | Float control at 1,530 | QAT at 510 | QAT at 1,020 | QAT at 1,530 | QAT training clamps, residual / norm / other |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | 1.08910 | 1.57033 | 1.63242 | 1.64760 | 387,771,116 / 0 / 339,978,344 |
+| 2 | 1.08888 | 1.58560 | 1.63253 | 1.65030 | 386,950,935 / 0 / 338,962,813 |
+| 3 | 1.08881 | 1.58829 | 1.64636 | 1.64976 | 386,627,078 / 0 / 338,577,418 |
+
+The original trainer forced 11,11,11 on a parent already known to saturate there. Its RMSNorm shifts, sigmoid table and index, and activation mantissa also differed from the independent CLI. Matching the training tensor to its own integer logits missed that defect. The new [cross-check](../math.md#bit-exact-int8-ternary-and-2-bit-qat-formats-122-123) failed on the old graph even at 11,11,11.
+
+For a matched diagnostic, `eval-int` repacked the final seed 1 float master (`5a00ce81d2f659ff73d679992681bf5d9eac7d7d24cb53d9cf1639a9cc7e88ff`) on the same first 64 documents as the parent calibration. Single rounding, 609,445 targets, 949,992 bytes, **host only**. This tests the saved master separately from the original last-forward export. The largest row bound was 1,913,255 and no signed 24-bit overflow occurred.
+
+| Setting | Float BPB | Host integer BPB | Residual / norm / other clamps |
+| --- | ---: | ---: | --- |
+| 11,11,11 | 1.60890 | 1.17447 | 2,166,432 / 0 / 2,086,507 |
+| 11,11,11 with residual guard | 1.60890 | 1.27522 | 0 / 0 / 1,793,438 |
+| 8,8,9 | 1.60890 | 1.58797 | 157,037 / 0 / 130,772 |
+
+At 11,11,11 the six layers had 0, 0, 87, 17,627, 165,934 and 1,982,784 residual clamps. At 8,8,9 all remaining residual clamps came from the final FFN. The old model depends on clipping. Changing the scale after training does not recover the parent's 1.1599 integer BPB. Start again from that parent, score the exported codes directly and retain matched float controls. No QAT advantage or cartridge result follows from these runs.
+
+The first ternary arm switched at update 4,800 with multiplier 1. Float dev BPB went from 1.18294 at 4,000 to 2.67970 at 5,000. The chain stopped with that checkpoint saved. The other four arms and the two #129 sweeps did not run. Repeat the precision study only after checking the corrected graph and clamps. Compare all-float and all-ternary controls with head, FFN and gate precision restored separately at matched data order and token count.
 
 ### Distillation pilot (#135)
 

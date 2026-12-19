@@ -24,9 +24,45 @@ pub(crate) const Q_QK: i32 = 9;
 pub(crate) const NATIVE_ACC24_LIMIT: u32 = 8_388_607;
 /// Binary magic for direct zero-requantization code exports (`#122`).
 pub(crate) const EXPORT_MAGIC: &[u8; 8] = b"T4SQAT1\0";
-pub(crate) const EXPORT_VERSION: u32 = 1;
+// Version 1 used different tables and rounding. Never replay it as version 2.
+pub(crate) const EXPORT_VERSION: u32 = 2;
 /// Versioned rounding rule identifier: single-rounding ties away from zero (#94).
 pub(crate) const ROUNDING_RULE_V1: u8 = 1;
+
+/// Residual, gated output and inner projection fraction bits, as in CLI eval-int.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Fractions(pub [i32; 3]);
+
+impl Fractions {
+    pub(crate) const STOCK: Self = Self([11; 3]);
+
+    pub(crate) fn calibrated(shape: Shape) -> Self {
+        match (shape.dim, shape.hidden, shape.layers, shape.heads, shape.kv_heads) {
+            (128, 344, 6, 8, 2) => Self([8, 8, 9]),
+            (256, 688, 5, 8, 1) => Self([6, 6, 9]),
+            _ => Self::STOCK,
+        }
+    }
+
+    fn checked(bits: [i32; 3]) -> Result<Self, String> {
+        match bits {
+            [6..=11, 6..=11, 8..=11] => Ok(Self(bits)),
+            _ => Err("expected residual 6..11, gated 6..11, inner 8..11 fraction bits".into()),
+        }
+    }
+}
+
+impl std::str::FromStr for Fractions {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, String> {
+        let mut fields = s.split(',').map(str::parse::<i32>);
+        match (fields.next(), fields.next(), fields.next(), fields.next()) {
+            (Some(Ok(r)), Some(Ok(g)), Some(Ok(a)), None) => Self::checked([r, g, a]),
+            _ => Err("expected three comma-separated fraction counts".into()),
+        }
+    }
+}
 
 /// Per-tensor weight quantization format.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +181,7 @@ impl QatMode {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct QatConfig {
     pub(crate) mode: QatMode,
+    pub(crate) fractions: Fractions,
     /// First step at which QAT activates (float warm start for `step < from_step`).
     pub(crate) from_step: usize,
     /// Multiplier applied to the learning rate once `step >= from_step` (#123 E3).
@@ -260,7 +297,7 @@ impl RomLuts {
                 let b = raw as i8;
                 let x = f64::from(b) / 128.0 * scale;
                 let s = 1.0 / (1.0 + (-x).exp());
-                let q = (s * 256.0).round_ties_even().clamp(0.0, 255.0) as u8;
+                let q = (s * 255.0).round_ties_even() as u8;
                 sig_lut.push(q);
             }
         }
@@ -279,7 +316,9 @@ impl RomLuts {
         let mut scale_m128 = [0u8; 128];
         for (i, slot) in scale_m128.iter_mut().enumerate() {
             let norm = (128 + i) as f64;
-            *slot = (norm * 128.0 / 127.0).round_ties_even() as u8;
+            // The ROM stores the mantissa derived from the rounded reciprocal.
+            let reciprocal = (127.0 * 256.0 / norm).round();
+            *slot = (128.0 * 256.0 / reciprocal).round().clamp(128.0, 255.0) as u8;
         }
         let qk_factor = (512.0 / (head as f64).sqrt()).round_ties_even() as i64;
         Self {
@@ -326,26 +365,23 @@ pub(crate) fn clamp_i16(v: i64, counter: &mut usize) -> i16 {
 }
 
 /// Per-row block-float scale encoding identical to `convert::quantize_matrix`.
-fn encode_block_scale(s: f64) -> (u8, u8, f64) {
-    if s <= 0.0 || !s.is_finite() {
-        return (0, 0, 0.0);
-    }
+fn encode_block_scale(s: f64) -> Result<(u8, u8, f64), String> {
     let mut e = (8.0 - s.log2()).floor().clamp(0.0, 31.0) as i32;
     let mut m = (s * 2.0_f64.powi(e)).round_ties_even() as i32;
     if m > 255 {
-        if e > 0 {
-            e -= 1;
-            m = (s * 2.0_f64.powi(e)).round_ties_even() as i32;
+        if e == 0 {
+            return Err(format!("weight scale {s} exceeds block format"));
         }
-        m = m.min(255);
+        e -= 1;
+        m = 128;
     } else if m < 128 && e < 31 {
         e += 1;
         m = (s * 2.0_f64.powi(e)).round_ties_even().clamp(128.0, 255.0) as i32;
     }
-    let m = m.clamp(1, 255) as u8;
+    let m = m.clamp(128, 255) as u8;
     let e = e.clamp(0, 31) as u8;
     let s_eff = f64::from(m) * 2.0_f64.powi(-i32::from(e));
-    (m, e, s_eff)
+    Ok((m, e, s_eff))
 }
 
 /// Quantized matrix with exact codes, per-row block-float scales, and L1 accumulator bound.
@@ -376,6 +412,9 @@ impl QMatrix {
         let mut max_bound = 0u64;
         for r in 0..n_out {
             let row = &src[r * n_in..(r + 1) * n_in];
+            if row.iter().any(|v| !v.is_finite()) {
+                return Err(format!("nonfinite weight in row {r}"));
+            }
             let max_abs = row.iter().map(|&v| f64::from(v).abs()).fold(0.0_f64, f64::max);
             if max_abs == 0.0 {
                 continue;
@@ -389,7 +428,7 @@ impl QMatrix {
                 }
                 WeightMode::Int2 => max_abs / 3.0,
             };
-            let (m, e, s_eff) = encode_block_scale(raw_scale);
+            let (m, e, s_eff) = encode_block_scale(raw_scale)?;
             sm[r] = m;
             se[r] = e;
             let dst = &mut w[r * n_in..(r + 1) * n_in];
@@ -491,6 +530,7 @@ pub(crate) struct QuantizedLayer {
 pub(crate) struct QuantizedModel {
     pub(crate) shape: Shape,
     pub(crate) mode: QatMode,
+    pub(crate) fractions: Fractions,
     pub(crate) emb: QMatrix,
     pub(crate) layers: Vec<QuantizedLayer>,
     pub(crate) rms_final: Vec<i16>,
@@ -503,6 +543,7 @@ impl QuantizedModel {
         families: &[Vec<f32>],
         shape: Shape,
         mode: QatMode,
+        fractions: Fractions,
         static_scales: Option<StaticActScales>,
     ) -> Result<Self, String> {
         if families.len() != 11 {
@@ -552,6 +593,7 @@ impl QuantizedModel {
         Ok(Self {
             shape,
             mode,
+            fractions,
             emb,
             layers,
             rms_final,
@@ -593,6 +635,7 @@ impl QuantizedModel {
         buf.push(self.mode.code_id());
         buf.push(self.mode.act_mode() as u8);
         buf.push(u8::from(self.static_scales.is_some()));
+        buf.extend(self.fractions.0.map(|v| v as u8));
         for val in [
             self.shape.dim,
             self.shape.hidden,
@@ -686,8 +729,15 @@ impl QuantizedModel {
             7 => QatMode::TernaryActQ2,
             other => return Err(format!("unsupported QatMode code {other}")),
         };
-        let _act_mode = read_u8(&mut at)?;
+        if read_u8(&mut at)? != mode.act_mode() as u8 {
+            return Err("inconsistent QAT activation mode".into());
+        }
         let has_static = read_u8(&mut at)? != 0;
+        let fractions = Fractions::checked([
+            i32::from(read_u8(&mut at)?),
+            i32::from(read_u8(&mut at)?),
+            i32::from(read_u8(&mut at)?),
+        ])?;
         let shape = Shape {
             dim: read_u32(&mut at)? as usize,
             hidden: read_u32(&mut at)? as usize,
@@ -785,6 +835,7 @@ impl QuantizedModel {
         Ok(Self {
             shape,
             mode,
+            fractions,
             emb,
             layers,
             rms_final,
@@ -911,10 +962,14 @@ fn rmsnorm_q11(x: &[i16], gain: &[i16], luts: &RomLuts, clamps: &mut ClampCounts
         tmp >>= 1;
         sh += 1;
     }
+    while tmp < 64 && sh > -8 {
+        tmp <<= 1;
+        sh -= 1;
+    }
     let mut u = Vec::with_capacity(n);
     let mut ss = 0u64;
     for &v in x {
-        let ui = (i32::from(v) >> sh).clamp(-127, 127);
+        let ui = rshift_round_signed(i64::from(v), sh).clamp(-127, 127);
         u.push(ui);
         ss += u64::from(luts.sq256[ui.unsigned_abs() as usize]);
     }
@@ -935,14 +990,9 @@ fn rmsnorm_q11(x: &[i16], gain: &[i16], luts: &RomLuts, clamps: &mut ClampCounts
     let rshift = k + 1;
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
-        let xn = clamp_i16(rshift_round_signed(i64::from(u[i]) * r, rshift), &mut clamps.other);
-        let prod = i64::from(xn) * i64::from(gain[i]);
-        let before = clamps.norm;
-        let val = clamp_i16(rshift_round_signed(prod, 11), &mut clamps.norm);
-        if clamps.norm > before {
-            clamps.other += 1;
-        }
-        out.push(val);
+        let xn = rshift_round_signed(u[i] * r, rshift);
+        let prod = xn * i64::from(gain[i]);
+        out.push(clamp_i16(rshift_round_signed(prod, 11), &mut clamps.norm));
     }
     out
 }
@@ -982,24 +1032,24 @@ fn av_pw(p: i64, mv: u8, ev: u8, min_e: u8) -> i64 {
     }
 }
 
-fn swiglu_q11(a: &[i16], b: &[i16], luts: &RomLuts, clamps: &mut ClampCounts) -> Vec<i16> {
+fn swiglu_fixed(a: &[i16], b: &[i16], inner: i32, gated: i32, luts: &RomLuts, clamps: &mut ClampCounts) -> Vec<i16> {
     let max_abs = a.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0);
     let mut e_idx = 7usize;
     for e in 0..8 {
-        if (i32::from(max_abs) >> (e + 4)) <= 127 {
+        if (i32::from(max_abs) >> (e as i32 + inner - 7)) <= 127 {
             e_idx = e;
             break;
         }
     }
-    let shift = e_idx + 4;
+    let shift = e_idx as i32 + inner - 7;
     let table = &luts.sig_lut[e_idx * 256..(e_idx + 1) * 256];
     let mut out = Vec::with_capacity(a.len());
     for (&av, &bv) in a.iter().zip(b) {
-        let idx = (i32::from(av) >> shift).clamp(-128, 127) as i8 as u8;
+        let idx = rshift_round_signed(i64::from(av), shift).clamp(-128, 127) as i8 as u8;
         let sig = i64::from(table[idx as usize]);
         let silu = rshift_round_signed(i64::from(av) * sig, 8);
         out.push(clamp_i16(
-            rshift_round_signed(silu * i64::from(bv), Q_RES),
+            rshift_round_signed(silu * i64::from(bv), 2 * inner - gated),
             &mut clamps.other,
         ));
     }
@@ -1094,6 +1144,7 @@ fn forward_int_rows(
         return Err(format!("seq {seq} exceeds LUT context {}", luts.context));
     }
     let s = qm.shape;
+    let [res, gated_bits, inner] = qm.fractions.0;
     let act_mode = qm.mode.act_mode();
     let group = s.heads / s.kv_heads;
     let head = luts.head;
@@ -1111,7 +1162,7 @@ fn forward_int_rows(
             if tok >= s.vocab {
                 return Err(format!("token id {tok} out of vocab {}", s.vocab));
             }
-            let mut x = qm.emb.embedding_fixed(tok, Q_RES, &mut clamps.residual);
+            let mut x = qm.emb.embedding_fixed(tok, res, &mut clamps.residual);
             for (l, (layer, cache)) in qm.layers.iter().zip(&mut caches).enumerate() {
                 let norm_vec = rmsnorm_q11(&x, &layer.rms_att, luts, &mut clamps);
                 let slot_base = l * 7;
@@ -1139,7 +1190,7 @@ fn forward_int_rows(
 
                 let mut q = project(&layer.wq, &inp, Q_QK, &mut clamps, &mut peak_abs_dot, &mut acc24_overflows);
                 let mut k = project(&layer.wk, &inp, Q_QK, &mut clamps, &mut peak_abs_dot, &mut acc24_overflows);
-                let v = project(&layer.wv, &inp, Q_RES, &mut clamps, &mut peak_abs_dot, &mut acc24_overflows);
+                let v = project(&layer.wv, &inp, inner, &mut clamps, &mut peak_abs_dot, &mut acc24_overflows);
 
                 // Adjacent-pair RoPE at Q14.
                 let rotate = |vec: &mut [i16], cl: &mut ClampCounts| {
@@ -1178,7 +1229,7 @@ fn forward_int_rows(
                 );
                 let v_blk = quantize_activation(
                     &v,
-                    Q_RES,
+                    inner,
                     luts,
                     act_mode,
                     sc_opt.as_ref().map(|sc| sc.shifts[slot_base + 3]),
@@ -1215,7 +1266,7 @@ fn forward_int_rows(
                     }
                     for (lane, acc) in sum.into_iter().enumerate() {
                         mix[h_idx * head + lane] =
-                            clamp_i16(rshift_round_signed(acc, i32::from(min_e) - Q_RES), &mut clamps.other);
+                            clamp_i16(rshift_round_signed(acc, i32::from(min_e) - inner), &mut clamps.other);
                     }
                 }
                 if let Some(ref mut sc) = sc_opt {
@@ -1223,12 +1274,12 @@ fn forward_int_rows(
                 }
                 let mix_blk = quantize_activation(
                     &mix,
-                    Q_RES,
+                    inner,
                     luts,
                     act_mode,
                     sc_opt.as_ref().map(|sc| sc.shifts[slot_base + 4]),
                 );
-                let wo_out = project(&layer.wo, &mix_blk, Q_RES, &mut clamps, &mut peak_abs_dot, &mut acc24_overflows);
+                let wo_out = project(&layer.wo, &mix_blk, res, &mut clamps, &mut peak_abs_dot, &mut acc24_overflows);
                 for (dst, src) in x.iter_mut().zip(wo_out) {
                     *dst = clamp_i16(i64::from(*dst) + i64::from(src), &mut clamps.residual);
                 }
@@ -1244,20 +1295,20 @@ fn forward_int_rows(
                     act_mode,
                     sc_opt.as_ref().map(|sc| sc.shifts[slot_base + 5]),
                 );
-                let hb1 = project(&layer.w1, &ffn_blk, Q_RES, &mut clamps, &mut peak_abs_dot, &mut acc24_overflows);
-                let hb3 = project(&layer.w3, &ffn_blk, Q_RES, &mut clamps, &mut peak_abs_dot, &mut acc24_overflows);
-                let gated = swiglu_q11(&hb1, &hb3, luts, &mut clamps);
+                let hb1 = project(&layer.w1, &ffn_blk, inner, &mut clamps, &mut peak_abs_dot, &mut acc24_overflows);
+                let hb3 = project(&layer.w3, &ffn_blk, inner, &mut clamps, &mut peak_abs_dot, &mut acc24_overflows);
+                let gated = swiglu_fixed(&hb1, &hb3, inner, gated_bits, luts, &mut clamps);
                 if let Some(ref mut sc) = sc_opt {
                     sc.observe(slot_base + 6, &gated, scales_frozen);
                 }
                 let g_blk = quantize_activation(
                     &gated,
-                    Q_RES,
+                    gated_bits,
                     luts,
                     act_mode,
                     sc_opt.as_ref().map(|sc| sc.shifts[slot_base + 6]),
                 );
-                let w2_out = project(&layer.w2, &g_blk, Q_RES, &mut clamps, &mut peak_abs_dot, &mut acc24_overflows);
+                let w2_out = project(&layer.w2, &g_blk, res, &mut clamps, &mut peak_abs_dot, &mut acc24_overflows);
                 for (dst, src) in x.iter_mut().zip(w2_out) {
                     *dst = clamp_i16(i64::from(*dst) + i64::from(src), &mut clamps.residual);
                 }
@@ -1294,8 +1345,6 @@ fn forward_int_rows(
     {
         sc.initialized = true;
     }
-    // Keep `other` disjoint from `norm` matching stock T3 accounting.
-    clamps.other = clamps.other.saturating_sub(clamps.norm);
     Ok(IntForwardOutput {
         logits_q9,
         clamps,
@@ -1318,6 +1367,7 @@ pub(crate) fn forward_ste(
     rope: &Rope,
     luts: &RomLuts,
     mode: QatMode,
+    fractions: Fractions,
     mut static_scales: Option<&mut StaticActScales>,
     scales_frozen: bool,
     device: &Device,
@@ -1328,6 +1378,7 @@ pub(crate) fn forward_ste(
         &families_host,
         shape,
         mode,
+        fractions,
         static_scales.as_deref().cloned(),
     )?;
     let int_out = forward_int_batch(
@@ -1438,6 +1489,7 @@ pub(crate) fn run_check(args: &[String]) -> Result<String, String> {
             &rope,
             &luts,
             mode,
+            Fractions::STOCK,
             sc.as_mut(),
             false,
             &dev,
@@ -1558,6 +1610,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn qat_matches_independent_cli_logits_and_clamps() {
+        use crate::qat_fixture::{RECEIPTS, TOKENS, checkpoint};
+        let ckpt = crate::ckpt::Checkpoint::parse(checkpoint()).unwrap();
+        let luts = RomLuts::build(&ckpt.shape);
+        for (bits, digest, counts) in RECEIPTS {
+            let qm = QuantizedModel::from_families(
+                &ckpt.families(), ckpt.shape, QatMode::Int8, Fractions(bits), None,
+            ).unwrap();
+            let reloaded = QuantizedModel::import_t4sq(&qm.export_t4sq()).unwrap();
+            assert_eq!(reloaded, qm);
+            let out = forward_int_batch(&reloaded, &luts, &TOKENS, 1, TOKENS.len(), None, true).unwrap();
+            let bytes: Vec<_> = out.logits_q9.into_iter().flat_map(i16::to_le_bytes).collect();
+            assert_eq!(sha256_hex(&bytes), digest, "{bits:?}");
+            let c = out.clamps;
+            assert_eq!([c.residual, c.norm, c.other], counts);
+        }
+    }
+
+    #[test]
+    fn calibrated_ranges_are_explicit_and_overrides_are_bounded() {
+        assert_eq!(Fractions::calibrated(Shape::STOCK), Fractions::STOCK);
+        for (shape, bits) in [("128,344,6,8,2", "8,8,9"), ("256,688,5,8,1", "6,6,9")] {
+            let shape = Shape::parse(shape, 512).unwrap();
+            assert_eq!(Fractions::calibrated(shape), bits.parse().unwrap());
+        }
+        for bad in ["5,8,8", "6,12,9", "6,7,7", "11,11,12", "8,8", "8,8,9,0", "a,8,9"] {
+            assert!(bad.parse::<Fractions>().is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn int8_tiny_weights_and_out_of_range_scales_follow_the_converter() {
+        let m = QMatrix::quantize(&[1e-12], 1, 1, WeightMode::Int8).unwrap();
+        assert_eq!((m.w[0], m.sm[0], m.se[0]), (0, 128, 31));
+        for v in [f32::NAN, f32::INFINITY, 127.0 * 256.0] {
+            assert!(QMatrix::quantize(&[v], 1, 1, WeightMode::Int8).is_err());
+        }
+    }
+
+    #[test]
     fn qat_check_passes_zero_mismatch_and_export_parity_for_all_modes() {
         let report = run_check(&["qat-check".into(), "--backend".into(), "cpu".into()]).unwrap();
         for mode in [
@@ -1587,7 +1679,7 @@ mod tests {
             context: 8,
         };
         let fams = synthetic_families(&shape, 99);
-        let qm = QuantizedModel::from_families(&fams, shape, QatMode::TernaryQ2GateHead, None).unwrap();
+        let qm = QuantizedModel::from_families(&fams, shape, QatMode::TernaryQ2GateHead, Fractions::STOCK, None).unwrap();
         assert_eq!(qm.emb.mode, WeightMode::Int2);
         assert_eq!(qm.layers[0].w1.mode, WeightMode::Int2);
         assert_eq!(qm.layers[0].wq.mode, WeightMode::Ternary);
@@ -1607,6 +1699,7 @@ mod tests {
         let mut sc = StaticActScales::new(1);
         let mut cfg = QatConfig {
             mode: QatMode::Int8Static,
+            fractions: Fractions::STOCK,
             from_step: 4,
             lr_mult: 1.0,
             freeze_frac: 0.2,
@@ -1641,7 +1734,7 @@ mod tests {
             // Large weights so that clamp counts and the peak are not all zero.
             let fams: Vec<Vec<f32>> =
                 synthetic_families(&shape, 11).into_iter().map(|f| f.into_iter().map(|v| v * 6.0).collect()).collect();
-            let qm = QuantizedModel::from_families(&fams, shape, mode, None).unwrap();
+            let qm = QuantizedModel::from_families(&fams, shape, mode, Fractions::STOCK, None).unwrap();
             let whole = forward_int_rows(&qm, &luts, &tokens, batch, seq, None, false).unwrap();
             assert!(whole.peak_abs_dot > 0, "{mode:?}");
             for threads in [2, 3, 7] {
@@ -1659,7 +1752,7 @@ mod tests {
             assert_eq!(public.logits_q9, whole.logits_q9, "{mode:?}");
         }
         // A bad token in a later group is still an error.
-        let qm = QuantizedModel::from_families(&synthetic_families(&shape, 11), shape, QatMode::Int8, None).unwrap();
+        let qm = QuantizedModel::from_families(&synthetic_families(&shape, 11), shape, QatMode::Int8, Fractions::STOCK, None).unwrap();
         let mut bad = tokens.clone();
         *bad.last_mut().unwrap() = shape.vocab as i32;
         assert!(forward_int_split(&qm, &luts, &bad, batch, seq, 3).unwrap_err().contains("out of vocab"));
@@ -1679,11 +1772,11 @@ mod tests {
         let mut fams = synthetic_families(&shape, 7);
         // Set row 0 of w2 (family 8, [dim, hidden]) to all 1.0 so int8 gives 688 * 127^2 = 11,096,752.
         fams[8][..688].fill(1.0);
-        let qm_i8 = QuantizedModel::from_families(&fams, shape, QatMode::Int8, None).unwrap();
+        let qm_i8 = QuantizedModel::from_families(&fams, shape, QatMode::Int8, Fractions::STOCK, None).unwrap();
         assert_eq!(qm_i8.max_l1_bound, 688 * 127 * 127);
         assert!(!qm_i8.fits_acc24());
         // Same shape in ternary has max code 1 -> 688 * 127 = 87,376 <= 8,388,607.
-        let qm_t = QuantizedModel::from_families(&fams, shape, QatMode::Ternary, None).unwrap();
+        let qm_t = QuantizedModel::from_families(&fams, shape, QatMode::Ternary, Fractions::STOCK, None).unwrap();
         assert!(qm_t.fits_acc24());
     }
 
@@ -1696,7 +1789,7 @@ mod tests {
         }
         let raw = std::fs::read(&ckpt_path).unwrap();
         let ckpt = crate::ckpt::Checkpoint::parse(raw).unwrap();
-        let qm = QuantizedModel::from_families(&ckpt.families(), ckpt.shape, QatMode::Int8, None).unwrap();
+        let qm = QuantizedModel::from_families(&ckpt.families(), ckpt.shape, QatMode::Int8, Fractions::STOCK, None).unwrap();
         let luts = RomLuts::build(&ckpt.shape);
         let tokens = vec![1i32, 403, 407, 261, 378, 432, 383, 286];
         let out = forward_int_batch(&qm, &luts, &tokens, 1, tokens.len(), None, true).unwrap();
@@ -1721,7 +1814,7 @@ mod tests {
         let tok_t = Tensor::<2, Int>::from_data(TensorData::new(tokens.clone(), [1, tokens.len()]), &dev);
         let rope = Rope::new(tokens.len(), &ckpt.shape, &dev);
         let (ste_logits, _, int_out) =
-            forward_ste(&flat, ckpt.shape, tok_t, &tokens, &rope, &luts, QatMode::Int8, None, true, &dev)
+            forward_ste(&flat, ckpt.shape, tok_t, &tokens, &rope, &luts, QatMode::Int8, Fractions::STOCK, None, true, &dev)
                 .unwrap();
         assert_eq!(count_q9_mismatches(&ste_logits, &int_out.logits_q9).unwrap(), 0);
     }

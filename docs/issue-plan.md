@@ -60,10 +60,10 @@ Snapshot of all **96 open issues** on 2026-12-18. Each issue appears once below 
 | [#71](https://github.com/pueo-labs/tokens4snes/issues/71) | Repeat a fixed training step and checkpoint restart across GPU engines and a second vendor. | Report device, memory, loss tolerance, restart differences and fallback behavior. |
 | [#86](https://github.com/pueo-labs/tokens4snes/issues/86) | Pick one small export and one failing input per model family and link them to the product test. | Every promoted family has an owner decision, data provenance and a reproduced integer score. |
 | [#121](https://github.com/pueo-labs/tokens4snes/issues/121) | Run shape and activation extremes through the generic integer reference and exporter. | Layer and logit digest agreement for every supported shape, with saturations counted. |
-| [#125](https://github.com/pueo-labs/tokens4snes/issues/125) | The [bench matrix](models/assistant.md#loss-readback-and-optimizer-layout-125) shows no rate difference. Repeat the 1,000 update CUDA segment to separate readback cadence from run-to-run variation, and record peak memory. | Compare per-step distributions and peak memory with identical weights and optimizer state. |
+| [#125](https://github.com/pueo-labs/tokens4snes/issues/125) | [CUDA repeats](models/assistant.md#loss-readback-and-optimizer-layout-125) match within each cadence. Hold clipping arithmetic fixed and vary synchronization alone. | Compare checkpoint hashes, per-step distributions and peak memory with identical weights and optimizer state. |
 | [#126](https://github.com/pueo-labs/tokens4snes/issues/126) | Stream mapped windows across shard ends and resume partway through a batch. | Match sample order and hashes to an eager loader. Reject truncated and stale indices. |
 | [#128](https://github.com/pueo-labs/tokens4snes/issues/128) | Branch cooldowns from the same warmup-stable checkpoint at several budgets. | Compare predicted ranking to completed runs and reproduce the optimizer trace after resume. |
-| [#129](https://github.com/pueo-labs/tokens4snes/issues/129) | Run successive halving and a full-run control on the same seeded small candidates. | Record eliminated winners, shared process memory and final rank correlation. |
+| [#129](https://github.com/pueo-labs/tokens4snes/issues/129) | The overnight queue stopped before either sweep. Run successive halving with a 375-update first rung and a full 3,000-update control on the same seeded candidates. | Record eliminated winners, shared process memory and final rank correlation. |
 
 ### Corpus and tokenizer
 
@@ -72,7 +72,7 @@ Snapshot of all **96 open issues** on 2026-12-18. Each issue appears once below 
 | [#134](https://github.com/pueo-labs/tokens4snes/issues/134) | Deduplicate eligible sources before assigning split, quality weight and rewrite status. | Publish split overlap audit, source licenses, per-source ablations and held-out loss. |
 | [#135](https://github.com/pueo-labs/tokens4snes/issues/135) | The [3.5M teacher](models/assistant.md#distillation-pilot-135) gained 0.012 to 0.014 on two seeds, under the 0.02 bar. Train a 10M or 30M teacher and compare at equal compute, not only equal tokens. | Log seed variance, teacher digest, student BPB and sealed task deltas. |
 | [#136](https://github.com/pueo-labs/tokens4snes/issues/136) | Train chat merges against fixed English, Japanese and wire fixtures. Exercise all control IDs. | Round-trip input bytes, compare token lengths and account for every cartridge table change. |
-| [#137](https://github.com/pueo-labs/tokens4snes/issues/137) | Freeze the local judge and score blinded pairs after the owner labels the same pairs independently. | Publish agreement, ties and error classes. Withhold promotion when labels are absent. |
+| [#137](https://github.com/pueo-labs/tokens4snes/issues/137) | Start with fixed exact dialogue, state, tool, abstention and repetition checks against authored and stock controls. Validate the judge independently before using it for promotion. | Record both presentation orders and ties for pairs. Report integer answers, visible text, elapsed fields and failures on both cores. |
 
 ## Wave 26
 
@@ -102,8 +102,8 @@ Snapshot of all **96 open issues** on 2026-12-18. Each issue appears once below 
 
 | Issue | Next change or experiment | Evidence to collect |
 |---|---|---|
-| [#122](https://github.com/pueo-labs/tokens4snes/issues/122) | Run the 100M-token scale comparison over three seeds from the same float warm starts. | Zero logit and exported-code mismatches on the fixed suite. Report clamp counts and loss. |
-| [#123](https://github.com/pueo-labs/tokens4snes/issues/123) | Switch a warm model to ternary or selected two-bit tensors while preserving optimizer state. | Compare switch point, learning rate and cooldown sweeps with exact exported integer replay. |
+| [#122](https://github.com/pueo-labs/tokens4snes/issues/122) | Discard the [saturated comparison](models/assistant.md#why-the-first-qat-runs-diverged-122-123). Repeat from the pilot parent at 8,8,9 with matched float controls and fresh run directories. | Require CLI logit and export parity. Compare host integer BPB, clamp counts and paired family intervals before native replay. |
+| [#123](https://github.com/pueo-labs/tokens4snes/issues/123) | The first ternary arm stopped at 5,000. After #122, restore head, FFN and gate precision individually against all-float and all-ternary controls. | Match token count, seed, order and shape. Check exported integer scores and clamps, then measure native packing, scale reads and bank costs. |
 | [#130](https://github.com/pueo-labs/tokens4snes/issues/130) | Compare fixed recurrent state, causal taps and one gated recall head with 64-position attention. | Record state bytes, paired recall scores and continuation equality after export and resume. |
 | [#131](https://github.com/pueo-labs/tokens4snes/issues/131) | Run X1 at matched active cost and ROM, then X2 with frozen and trainable routing after quantization. | Publish expert usage, collapse cases, fallback rank and per-task loss against dense and lookup controls. |
 | [#132](https://github.com/pueo-labs/tokens4snes/issues/132) | At fixed training budget exchange expert bytes for projections, lookup experts or n-gram tables. | Give per-family intervals and choose memory allocations from measured accuracy and read costs. |

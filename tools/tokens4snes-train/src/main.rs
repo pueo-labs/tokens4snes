@@ -29,6 +29,9 @@ mod model_pkg;
 mod packed;
 mod planner;
 mod qat;
+#[cfg(test)]
+#[path = "../../qat_fixture.rs"]
+mod qat_fixture;
 mod quality;
 mod queue;
 mod termination;

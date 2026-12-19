@@ -546,6 +546,24 @@ mod tests {
     }
 
     #[test]
+    fn qat_reference_logits_and_clamps() {
+        use crate::qat_fixture::{TOKENS, checkpoint};
+        let model = FloatTransformer::decode_trainer_candidate(&checkpoint()).unwrap();
+        for (fractions, digest, clamps) in crate::qat_fixture::RECEIPTS {
+            let mut net = Candidate::build(&model, Format {
+                fractions,
+                ..standard(Rounding::Single)
+            }).unwrap();
+            let mut bytes = Vec::new();
+            for token in TOKENS {
+                bytes.extend(net.forward(token as usize).unwrap().into_iter().flat_map(i16::to_le_bytes));
+            }
+            assert_eq!(crate::sfc::sha256_hex(&bytes), digest, "{fractions:?}");
+            assert_eq!(net.clamps(), clamps);
+        }
+    }
+
+    #[test]
     fn residual_guard_rounds_the_whole_vector_and_stops_at_the_floor() {
         let mut kernel = Kernel::new(fixture().shape, Rounding::Legacy).unwrap();
         let sums = [32767, -32768, 3, -3];
