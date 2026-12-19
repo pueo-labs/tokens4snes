@@ -505,12 +505,35 @@ CL_S2 = $07c4
     lda #$17
     sta TM
     ; Optional colour math experiment (#263). The registers are written
-    ; once, inside this vertical blank. No HDMA channel is added and the
-    ; default build assembles none of this.
+    ; once, inside this vertical blank. Only the banded glow adds an HDMA
+    ; channel, and the default build assembles none of this.
 .ifdef COLOR_MATH_GLOW
     ; Glow: add a fixed warm colour to the far layer and the backdrop.
     ; The near layer, sprites and text stay out of the blend.
+  .ifdef COLOR_MATH_BAND
+    ; Banded glow: the colour window switches the math off inside it.
+    ; HDMA channel 6 moves window 1 by scanline: empty over the scene,
+    ; the signature box for nine lines, then the full width of the panel.
+    lda #$20                   ; no colour math inside the colour window
+    sta CGWSEL
+    sta WOBJSEL                ; window 1 feeds the colour window
+    lda #$01                   ; two registers, one byte each
+    sta a:$4360
+    lda #<WH0
+    sta a:$4361
+    rep #$20
+    .a16
+    lda #.loword(cm_band)
+    sta a:$4362
+    sep #$20
+    .a8
+    lda #^cm_band
+    sta a:$4364
+    lda #$c0
+    sta HDMAEN
+  .else
     stz CGWSEL
+  .endif
   .ifdef COLOR_MATH_FAR_ONLY
     lda #$02                   ; add, BG2 only
   .else
@@ -573,6 +596,17 @@ CL_S2 = $07c4
 .endproc
 
 ; Caption, timer frame and the painter; then the display comes on.
+.ifdef COLOR_MATH_BAND
+; Window 1 by scanline for the banded glow: count, left, right. A left edge
+; past the right edge is an empty window.
+cm_band:
+    .byte 127, 1, 0
+    .byte CM_BAND_TOP - 127, 1, 0
+    .byte CM_BAND_ROWS, CM_BAND_LEFT, CM_BAND_RIGHT
+    .byte 1, 0, 255
+    .byte 0
+.endif
+
 .proc panel_start
     .a16
     .i16

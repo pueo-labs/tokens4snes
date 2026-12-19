@@ -81,7 +81,7 @@ Snapshot of all **96 open issues** on 2026-12-18. Each issue appears once below 
 | Issue | Next change or experiment | Evidence to collect |
 |---|---|---|
 | [#68](https://github.com/pueo-labs/tokens4snes/issues/68) | Replay DMA, speech, busy input and overscan at both timings, then repeat on identified regional consoles. | Per-region video, language and save results with board, console and capture setup. |
-| [#263](https://github.com/pueo-labs/tokens4snes/issues/263) | Enable stock color math on one scene with no inference running: a fixed-color glow, then a subscreen sheen. Keep text out of the blend. | Before and after captures on both cores, the dark-floor guard result and unchanged timing outside the scene. |
+| [#263](https://github.com/pueo-labs/tokens4snes/issues/263) | The [banded glow](verification.md#colour-math-experiment-on-the-finished-scene-263) keeps text out of the blend. Next, try subtraction with a dark floor for drying ink, and reuse the band on a picture scene with inference running. | Before and after captures on both cores, the dark-floor guard result and the field cost beside the stock build. |
 | [#82](https://github.com/pueo-labs/tokens4snes/issues/82) | Move a picture, song, text and pitch between supported slots and across language builds. | Per-store cut recovery, stale version rejection, no cross-slot writes and physical SRAM receipts. |
 
 ## Wave 27
