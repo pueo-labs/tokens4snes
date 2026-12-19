@@ -287,3 +287,26 @@ The settings carried over: 8,8,9 and 6,6,9 leave no i16 clamp of any kind and co
 ### Loader equality on the pilot corpus (#126)
 
 Three CPU runs of a tiny shape (`8,16,1,2,1`, context 64, seed 7, 400 updates, batch 16) on the pilot corpus used the memory-mapped loader, the in-memory loader, and the memory-mapped loader paused at update 150 and resumed. All three wrote the same checkpoint SHA-256 at updates 100, 200, 300 and 400 (the last is `6e01f39a557731b83d8d9732b9683126efc19bd663b71fc02c486fe561357544`). The pause falls between two evaluations, so the resume restarts partway through an interval. Resident memory on the 3.5B-token mix was not measured.
+
+### Loss readback and optimizer layout (#125)
+
+`bench --adamw` ran 200 updates at batch 256 and sequence 256 on the local CUDA device for each combination of optimizer layout and loss readback cadence. The figures are host training rates on one machine. They are not console speeds and carry no parity tier.
+
+| Shape | Layout | Readback every | Milliseconds per update | Scored tokens per second |
+| --- | --- | ---: | ---: | ---: |
+| 128, 344, 6, 8, 2 | flat | 1 | 417.1 | 156,497 |
+| 128, 344, 6, 8, 2 | flat | 16 | 416.1 | 156,885 |
+| 128, 344, 6, 8, 2 | families | 1 | 418.3 | 156,044 |
+| 128, 344, 6, 8, 2 | families | 16 | 417.5 | 156,354 |
+| 256, 688, 5, 8, 1 | flat | 1 | 462.9 | 141,027 |
+| 256, 688, 5, 8, 1 | flat | 16 | 461.9 | 141,325 |
+| 256, 688, 5, 8, 1 | families | 1 | 464.5 | 140,552 |
+| 256, 688, 5, 8, 1 | families | 16 | 463.6 | 140,813 |
+
+The spread within each shape is under 0.4%, so neither the synchronous loss read nor the optimizer layout limits the update rate here. A real 1,000 update segment of the 1.1M shape logged 428.4 seconds with readback every update and 423.2 seconds with readback every 16.
+
+Those two CUDA segments ended in different checkpoints (development scores 1.35079 and 1.35176). On the CPU backend the same pair of settings on a tiny shape wrote the same checkpoint SHA-256 after 200 updates, so the cadence does not change the arithmetic there. Whether the CUDA difference comes from the cadence or from run-to-run variation is not separated yet: a repeat of each segment is queued. Peak memory and per-update timing distributions were not measured.
+
+### Quantization-aware training rate (#122)
+
+An int8 quantization-aware run from the 1.1M pilot checkpoint logged 1,548 tokens per second over its first 510 updates, against 143,838 for the float control on the same machine (host training rates, no parity tier). The exact integer forward that each update needs ran on one processor thread for the whole batch. It now runs one group of rows per thread when no static activation scales are observed, with a test that holds the threaded result to the sequential pass in six modes. The rate after that change is not measured yet. After those 510 updates the run's development score was 1.57033 against 1.08910 for the float control. That is one evaluation of an unfinished run with residuals fixed at 11 fraction bits, the setting the table above shows saturating this checkpoint, and it is not a result for #122.
