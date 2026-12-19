@@ -28,6 +28,8 @@ CM_MIST_B = 4
 ; The banded glow keeps colour math off the signature box and the panel.
 ; The box is the signature's text pixels and the pixels beside them.
 CM_BAND_TOP = 143
+; CM_BAND_TOP less the 127 lines of the first table entry.
+CM_BAND_TOP_REST = 16
 CM_BAND_ROWS = 9
 CM_BAND_LEFT = 207
 CM_BAND_RIGHT = 237

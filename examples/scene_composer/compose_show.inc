@@ -523,7 +523,7 @@ CL_S2 = $07c4
     sta a:$4361
     rep #$20
     .a16
-    lda #.loword(cm_band)
+    lda #cm_band
     sta a:$4362
     sep #$20
     .a8
@@ -601,7 +601,7 @@ CL_S2 = $07c4
 ; past the right edge is an empty window.
 cm_band:
     .byte 127, 1, 0
-    .byte CM_BAND_TOP - 127, 1, 0
+    .byte CM_BAND_TOP_REST, 1, 0
     .byte CM_BAND_ROWS, CM_BAND_LEFT, CM_BAND_RIGHT
     .byte 1, 0, 255
     .byte 0

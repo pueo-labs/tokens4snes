@@ -434,6 +434,7 @@ mod tests {
             ("CM_MIST_G", MIST[1]),
             ("CM_MIST_B", MIST[2]),
             ("CM_BAND_TOP", BAND_TOP as u16),
+            ("CM_BAND_TOP_REST", BAND_TOP as u16 - 127),
             ("CM_BAND_ROWS", BAND_ROWS as u16),
             ("CM_BAND_LEFT", BAND_LEFT as u16),
             ("CM_BAND_RIGHT", BAND_RIGHT as u16),
