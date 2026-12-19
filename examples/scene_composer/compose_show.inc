@@ -598,10 +598,11 @@ CL_S2 = $07c4
 ; Caption, timer frame and the painter; then the display comes on.
 .ifdef COLOR_MATH_BAND
 ; Window 1 by scanline for the banded glow: count, left, right. A left edge
-; past the right edge is an empty window.
+; past the right edge is an empty window. The first two counts are
+; CM_BAND_TOP split at the 127-line limit of one entry.
 cm_band:
     .byte 127, 1, 0
-    .byte CM_BAND_TOP_REST, 1, 0
+    .byte 16, 1, 0
     .byte CM_BAND_ROWS, CM_BAND_LEFT, CM_BAND_RIGHT
     .byte 1, 0, 255
     .byte 0

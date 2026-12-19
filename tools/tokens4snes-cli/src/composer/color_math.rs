@@ -434,13 +434,19 @@ mod tests {
             ("CM_MIST_G", MIST[1]),
             ("CM_MIST_B", MIST[2]),
             ("CM_BAND_TOP", BAND_TOP as u16),
-            ("CM_BAND_TOP_REST", BAND_TOP as u16 - 127),
             ("CM_BAND_ROWS", BAND_ROWS as u16),
             ("CM_BAND_LEFT", BAND_LEFT as u16),
             ("CM_BAND_RIGHT", BAND_RIGHT as u16),
         ] {
             assert!(src.lines().any(|l| l.trim() == format!("{name} = {value}")), "{name} differs from composer.s");
         }
+        // The table splits BAND_TOP at the 127-line limit of one HDMA entry.
+        let show = std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/scene_composer/compose_show.inc"),
+        )
+        .unwrap();
+        let rest = format!(".byte {}, 1, 0", BAND_TOP - 127);
+        assert!(show.lines().any(|l| l.trim() == rest), "the band table does not start {BAND_TOP} lines down");
     }
 
 }
