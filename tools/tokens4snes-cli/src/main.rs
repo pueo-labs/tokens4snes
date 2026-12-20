@@ -974,7 +974,7 @@ VERBS:
                    [--glass-capture <glass.png>] [--glass-wav <full.wav>] [--quiz-capture <win.png>]
   build     --target pulse-deck [--echo | --jam] [--out <file.sfc>] [--force] [--dry-run]
   pulse-check --core <libretro.so> [--echo | --jam] [--capture <deck.png>] [--wav <performance.wav>]
-  build     --target scene-composer [--out <file.sfc>] [--force] [--dry-run]
+  build     --target scene-composer [--finishes] [--out <file.sfc>] [--force] [--dry-run]
   composer-check --core <libretro.so> [--caption <0-7>] [--frames <dir>] [--sequence <dir>]
   color-math-check --core <libretro.so> [--all] [--frames <dir>]
   build     --target parlor-sketch [--out <file.sfc>] [--force] [--dry-run]

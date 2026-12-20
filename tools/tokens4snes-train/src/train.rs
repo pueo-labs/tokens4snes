@@ -777,27 +777,6 @@ fn evaluate_data(
     (all, replies)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn evaluate(
-    flat: &[Flat],
-    shape: Shape,
-    dev_split: &Split,
-    wins: &[(u32, u32, u16)],
-    mask: Option<&[bool]>,
-    vocab: &[Vec<u8>],
-    rows: usize,
-    seq: usize,
-    device: &burn_tensor::Device,
-) -> (Scored, Option<Scored>) {
-    let data = CorpusData::Memory(Split {
-        tokens: dev_split.tokens.clone(),
-        starts: dev_split.starts.clone(),
-        bytes: dev_split.bytes.clone(),
-    });
-    let bitset = mask.map(ReplyBitset::from_bools);
-    evaluate_data(flat, shape, &data, wins, bitset.as_ref(), vocab, rows, seq, device)
-}
-
 /// The file a run writes into: the parent's header and RoPE block, or for
 /// `--init scratch --shape` a new header and generated RoPE block.
 fn template(args: &[String], init: &str) -> Result<Checkpoint, String> {
@@ -833,7 +812,7 @@ fn replies_requested(args: &[String]) -> Result<bool, String> {
     }
 }
 
-fn numeric_option<T: FromStr>(args: &[String], name: &str) -> Result<Option<T>, String> {
+fn parse_option<T: FromStr>(args: &[String], name: &str) -> Result<Option<T>, String> {
     let mut index = None;
     for (i, arg) in args.iter().enumerate() {
         if arg == name {
@@ -847,6 +826,20 @@ fn numeric_option<T: FromStr>(args: &[String], name: &str) -> Result<Option<T>, 
     index.map(|i| {
         args.get(i + 1).and_then(|arg| arg.parse().ok()).ok_or_else(|| format!("invalid {name}"))
     }).transpose()
+}
+
+// Historically cadence one selected a host f64 norm and all other
+// cadences used the device tensor. Preserve untagged runs on resume.
+fn clipping(args: &[String], cadence: usize) -> Result<(bool, Option<String>), String> {
+    let mode = parse_option::<String>(args, "--clip-mode")?;
+    let device = match mode.as_deref() {
+        None => cadence > 1,
+        Some("device") => true,
+        Some("host") if cadence == 1 => false,
+        Some("host") => return Err("--clip-mode host requires --readback-every 1".into()),
+        _ => return Err("--clip-mode expects host or device".into()),
+    };
+    Ok((device, mode))
 }
 
 struct TrainNumbers {
@@ -864,7 +857,7 @@ struct TrainNumbers {
 
 fn train_numbers(args: &[String]) -> Result<TrainNumbers, String> {
     let positive = |name: &str, default: usize| -> Result<usize, String> {
-        let value = numeric_option(args, name)?.unwrap_or(default);
+        let value = parse_option(args, name)?.unwrap_or(default);
         if value == 0 {
             return Err(format!("{name} must be at least 1"));
         }
@@ -875,16 +868,16 @@ fn train_numbers(args: &[String]) -> Result<TrainNumbers, String> {
         return Err(format!("--steps must be at most {} for AdamW bias correction", i32::MAX));
     }
     let (seq, eval_docs) = window_limits(args, 2000)?;
-    let lr: f64 = numeric_option(args, "--lr")?.unwrap_or(0.001);
+    let lr: f64 = parse_option(args, "--lr")?.unwrap_or(0.001);
     if !lr.is_finite() || lr <= 0.0 {
         return Err("--lr must be finite and positive".into());
     }
-    let wd: f64 = numeric_option(args, "--wd")?.unwrap_or(0.01);
+    let wd: f64 = parse_option(args, "--wd")?.unwrap_or(0.01);
     if !wd.is_finite() || wd < 0.0 {
         return Err("--wd must be finite and nonnegative".into());
     }
-    let pause = numeric_option(args, "--pause-after")?;
-    let checkpoint_every = numeric_option(args, "--checkpoint-every")?;
+    let pause = parse_option(args, "--pause-after")?;
+    let checkpoint_every = parse_option(args, "--checkpoint-every")?;
     if checkpoint_every == Some(0) {
         return Err("--checkpoint-every must be at least 1".into());
     }
@@ -892,7 +885,7 @@ fn train_numbers(args: &[String]) -> Result<TrainNumbers, String> {
         return Err("--pause-after cannot exceed --steps".into());
     }
     Ok(TrainNumbers {
-        seed: numeric_option(args, "--seed")?.unwrap_or(1),
+        seed: parse_option(args, "--seed")?.unwrap_or(1),
         steps,
         batch: positive("--batch", 256)?,
         seq,
@@ -1281,11 +1274,12 @@ fn train_until(
     let replies = replies_requested(args)?;
     let prompt_weight = objective::prompt_weight(args, replies)?;
     let numbers = train_numbers(args)?;
-    let readback_every = numeric_option::<usize>(args, "--readback-every")?.unwrap_or(1);
+    let readback_every = parse_option::<usize>(args, "--readback-every")?.unwrap_or(1);
     if readback_every == 0 {
         return Err("--readback-every must be at least 1".into());
     }
-    let prefetch = numeric_option::<usize>(args, "--prefetch")?.unwrap_or(0);
+    let (device_clip, explicit_clip) = clipping(args, readback_every)?;
+    let prefetch = parse_option::<usize>(args, "--prefetch")?.unwrap_or(0);
     let use_flat_opt = match flag(args, "--opt-layout").as_deref() {
         None | Some("families") => false,
         Some("flat") => true,
@@ -1304,8 +1298,8 @@ fn train_until(
             Schedule::Cosine
         }
         Some("wsd") => {
-            let decay_frac = numeric_option::<f64>(args, "--decay-frac")?.unwrap_or(0.2);
-            let decay_beta2 = numeric_option::<f64>(args, "--decay-beta2")?.unwrap_or(0.99);
+            let decay_frac = parse_option::<f64>(args, "--decay-frac")?.unwrap_or(0.2);
+            let decay_beta2 = parse_option::<f64>(args, "--decay-beta2")?.unwrap_or(0.99);
             if !decay_frac.is_finite() || decay_frac <= 0.0 || decay_frac > 1.0 {
                 return Err("--decay-frac must be in (0, 1]".into());
             }
@@ -1336,7 +1330,7 @@ fn train_until(
         None => None,
     };
     let cooldown_corpus_path = flag(args, "--cooldown-corpus").map(PathBuf::from);
-    let cooldown_ratio_opt = numeric_option::<f64>(args, "--cooldown-ratio")?;
+    let cooldown_ratio_opt = parse_option::<f64>(args, "--cooldown-ratio")?;
     let (cooldown_manifest, cooldown_corpus_sha, cooldown_ratio) = match (&cooldown_corpus_path, cooldown_ratio_opt) {
         (None, None) => (None, None, None),
         (None, Some(_)) => return Err("--cooldown-ratio requires --cooldown-corpus DIR".into()),
@@ -1359,9 +1353,9 @@ fn train_until(
     if teacher_ckpt_path.is_some() && kd_cache_path.is_some() {
         return Err("specify either --teacher-ckpt or --kd-cache, not both".into());
     }
-    let kd_alpha_opt = numeric_option::<f64>(args, "--kd-alpha")?;
-    let kd_temp_opt = numeric_option::<f64>(args, "--kd-temp")?;
-    let kd_entropy_gate = numeric_option::<f64>(args, "--kd-entropy-gate")?;
+    let kd_alpha_opt = parse_option::<f64>(args, "--kd-alpha")?;
+    let kd_temp_opt = parse_option::<f64>(args, "--kd-temp")?;
+    let kd_entropy_gate = parse_option::<f64>(args, "--kd-entropy-gate")?;
     let (kd_teacher_sha, kd_cache_sha, kd_alpha, kd_temp) =
         if let Some(ref tp) = teacher_ckpt_path {
             let alpha = kd_alpha_opt.unwrap_or(0.5);
@@ -1412,10 +1406,10 @@ fn train_until(
         None | Some("none") => crate::qat::QatMode::None,
         Some(s) => crate::qat::QatMode::parse(s)?,
     };
-    let qat_from_opt = numeric_option::<usize>(args, "--qat-from")?;
-    let qat_lr_mult_opt = numeric_option::<f64>(args, "--qat-lr-mult")?;
-    let qat_freeze_opt = numeric_option::<f64>(args, "--qat-freeze-frac")?;
-    let qat_bits = numeric_option::<crate::qat::Fractions>(args, "--qat-fraction-bits")?;
+    let qat_from_opt = parse_option::<usize>(args, "--qat-from")?;
+    let qat_lr_mult_opt = parse_option::<f64>(args, "--qat-lr-mult")?;
+    let qat_freeze_opt = parse_option::<f64>(args, "--qat-freeze-frac")?;
+    let qat_bits = parse_option::<crate::qat::Fractions>(args, "--qat-fraction-bits")?;
     let qat_cfg = if qat_mode == crate::qat::QatMode::None {
         if qat_from_opt.is_some() || qat_lr_mult_opt.is_some() || qat_freeze_opt.is_some() || qat_bits.is_some() {
             return Err("--qat-from, --qat-lr-mult, --qat-freeze-frac and --qat-fraction-bits require --qat-mode".into());
@@ -1479,6 +1473,9 @@ fn train_until(
         return Err(format!("--seq must be 2 to {} (the model context)", shape.context));
     }
     let mut line = config.line();
+    if let Some(mode) = explicit_clip {
+        write!(line, " clip_mode={mode} readback_every={readback_every}").unwrap();
+    }
     let run_dir = PathBuf::from(flag(args, "--run").ok_or("missing --run directory")?);
     std::fs::create_dir_all(&run_dir).map_err(|e| e.to_string())?;
     let _run_lock = lock_run(&run_dir)?;
@@ -1828,7 +1825,7 @@ fn train_until(
                     let sq = g.iter().map(|x| x.clone().powf_scalar(2.0).sum()).reduce(|a, b| a + b).unwrap();
                     let mut next = Vec::with_capacity(TRAINABLE_FAMILIES);
                     let li = loss.inner();
-                    if readback_every == 1 {
+                    if !device_clip {
                         let both = Tensor::cat(vec![li.clone(), sq.clone()], 0)
                             .into_data()
                             .iter::<f32>()
@@ -1921,7 +1918,7 @@ fn train_until(
                     let g = fb.flat.grad(&grads).unwrap();
                     let sq = g.clone().powf_scalar(2.0).sum();
                     let li = loss.inner();
-                    let next_flat = if readback_every == 1 {
+                    let next_flat = if !device_clip {
                         let both = Tensor::cat(vec![li.clone(), sq.clone()], 0)
                             .into_data()
                             .iter::<f32>()
@@ -1954,7 +1951,7 @@ fn train_until(
                     (li, sq)
                 }
             };
-            if readback_every > 1 {
+            if device_clip {
                 dev_loss_acc = Some(match dev_loss_acc {
                     Some(a) => a + loss_inner,
                     None => loss_inner,
@@ -2082,8 +2079,8 @@ fn log_header(replies: bool) -> String {
 /// any checkpoints on one corpus, the same metric `train` logs, so a parent
 /// and its students compare on identical windows. With `--loss-on replies`
 /// each line also gives the score on reply tokens alone (the model's own
-/// turns), independent of the prompt weight used in training. Float only: the integer path
-/// is judged by `tokens4snes-cli` and the emulator replay.
+/// turns), independent of the prompt weight used in training. The optional
+/// frozen ternary probe is diagnostic. Deployment needs CLI and core replay.
 pub fn score(args: &[String]) -> Result<String, String> {
     if objective::has_prompt_weight(args) {
         return Err("--prompt-weight is a train option; score reports unweighted dev metrics".into());
@@ -2097,24 +2094,32 @@ pub fn score(args: &[String]) -> Result<String, String> {
     if models.is_empty() {
         return Err("--models <checkpoint>... is required".into());
     }
+    let probe = args.iter().any(|arg| arg == "--ternary-ablation");
+    let expected = parse_option::<String>(args, "--model-sha256")?;
+    if probe && expected.is_none() {
+        return Err("--ternary-ablation needs --model-sha256".into());
+    }
+    if expected.is_some() && models.len() != 1 {
+        return Err("--model-sha256 requires exactly one checkpoint".into());
+    }
     let tok = crate::corpus::tokenizer(args)?;
     let dev_split = Split::read(&corpus, "dev")?;
     let wins = windows(&dev_split, seq, docs)?;
     if wins.is_empty() {
         return Err("no dev windows to score".into());
     }
-    let mask = replies.then(|| split_mask(&dev_split, &tok.vocab));
+    let mask = replies.then(|| ReplyBitset::from_bools(&split_mask(&dev_split, &tok.vocab)));
+    let data = CorpusData::Memory(dev_split);
     let mut out = format!("corpus {} dev windows {} seq {seq} backend {backend}\n", corpus.display(), wins.len());
     for path in models {
-        let raw = std::fs::read(path).map_err(|e| format!("read {path}: {e}"))?;
-        let sha = sha256_hex(&raw);
-        let ckpt = Checkpoint::parse(raw)?;
+        let (ckpt, sha) = scoring_checkpoint(Path::new(path), expected.as_deref())?;
         if seq > ckpt.shape.context {
             return Err(format!("{path}: --seq {seq} exceeds the model context {}", ckpt.shape.context));
         }
-        let flat = model::upload(&ckpt.families(), &dev).into_iter().map(|t| t.require_grad()).collect::<Vec<_>>();
+        let master = ckpt.families();
+        let flat = model::upload(&master, &dev).into_iter().map(|t| t.require_grad()).collect::<Vec<_>>();
         let (all, replies) =
-            evaluate(&flat, ckpt.shape, &dev_split, &wins, mask.as_deref(), &tok.vocab, 64, seq, &dev);
+            evaluate_data(&flat, ckpt.shape, &data, &wins, mask.as_ref(), &tok.vocab, 64, seq, &dev);
         all.validate("all-token")?;
         write!(out, "{path}\tsha256 {sha}\tnats/token {:.5}\tfloat BPB {:.5}", all.nats_per_token(), all.bits_per_byte())
             .unwrap();
@@ -2130,16 +2135,39 @@ pub fn score(args: &[String]) -> Result<String, String> {
             .unwrap();
         }
         out.push('\n');
+        if probe {
+            out.push_str(&qat_eval::ternary_ablation(ckpt.shape, &master, &data, &wins, mask.as_ref(), &tok.vocab)?);
+        }
     }
     Ok(out)
 }
 
+fn scoring_checkpoint(path: &Path, expected: Option<&str>) -> Result<(Checkpoint, String), String> {
+    let mut raw = Vec::new();
+    let file = File::open(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    // Cap the new digest-pinned study at 32M f32 words including the header.
+    let limit = if expected.is_some() { 128 * 1024 * 1024 } else { u64::MAX - 1 };
+    file.take(limit + 1).read_to_end(&mut raw).map_err(|e| e.to_string())?;
+    if raw.len() as u64 > limit {
+        return Err("pinned scoring checkpoint exceeds 128 MiB".into());
+    }
+    let sha = sha256_hex(&raw);
+    if expected.is_some_and(|digest| !digest.eq_ignore_ascii_case(&sha)) {
+        return Err(format!("wrong model SHA-256 for {}", path.display()));
+    }
+    let model = Checkpoint::parse(raw)?;
+    if expected.is_some() && model.floats().iter().any(|v| !v.is_finite()) {
+        return Err("non-finite scoring checkpoint".into());
+    }
+    Ok((model, sha))
+}
+
 fn window_limits(args: &[String], default_docs: usize) -> Result<(usize, usize), String> {
-    let seq = numeric_option(args, "--seq")?.unwrap_or(256);
+    let seq = parse_option(args, "--seq")?.unwrap_or(256);
     if !(2..=usize::from(u16::MAX)).contains(&seq) {
         return Err(format!("--seq must be 2 to {}", u16::MAX));
     }
-    let docs = numeric_option(args, "--eval-docs")?.unwrap_or(default_docs);
+    let docs = parse_option(args, "--eval-docs")?.unwrap_or(default_docs);
     if docs == 0 {
         return Err("--eval-docs must be at least 1".into());
     }
@@ -2596,6 +2624,43 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn frozen_ternary_probe_checks_model_and_scores_the_same_targets() {
+        let root = TempRun::new();
+        let tok = crate::assist::tests::synthetic();
+        write_tiny_corpus(&root.0, &tok);
+        let shape = Shape::parse("8,16,2,2,1", 16).unwrap();
+        let mut raw = Checkpoint::blank(shape).with_families(&init_scratch(&shape, 2)).unwrap();
+        let file = root.0.join("master.bin");
+        fs::write(&file, &raw).unwrap();
+        assert!(scoring_checkpoint(&file, Some("wrong")).is_err());
+        let (ckpt, _) = scoring_checkpoint(&file, Some(&sha256_hex(&raw))).unwrap();
+        let split = Split::read(&root.0, "dev").unwrap();
+        let mask = ReplyBitset::from_bools(&split_mask(&split, &tok.vocab));
+        let wins = windows(&split, 8, 2).unwrap();
+        let count: usize = wins.iter().map(|w| w.2 as usize - 1).sum();
+        let text = qat_eval::ternary_ablation(shape, &ckpt.families(), &CorpusData::Memory(split),
+            &wins, Some(&mask), &tok.vocab).unwrap();
+        for arm in ["ternary", "output", "ffn-value", "gate"] {
+            assert!(text.contains(&format!("arm={arm} targets={count} ")));
+        }
+        assert_eq!(text.matches("reply_bpb=").count(), 4);
+        raw[28..32].copy_from_slice(&f32::NAN.to_le_bytes());
+        fs::write(&file, &raw).unwrap();
+        assert!(scoring_checkpoint(&file, Some(&sha256_hex(&raw))).is_err());
+    }
+
+    #[test]
+    fn clipping_selection_is_explicit_or_legacy() {
+        assert_eq!(clipping(&[], 1).unwrap(), (false, None));
+        assert_eq!(clipping(&[], 16).unwrap(), (true, None));
+        for bad in ["--clip-mode", "--clip-mode=device", "--clip-mode auto",
+                    "--clip-mode device --clip-mode host", "--clip-mode host"] {
+            let args = bad.split_whitespace().map(String::from).collect::<Vec<_>>();
+            assert!(clipping(&args, 16).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn mmap_and_memory_loaders_and_wsd_cooldown_branch_match_and_verify() {
         let root = TempRun::new();
         let corpus = root.0.join("corpus");
@@ -2653,8 +2718,25 @@ pub(crate) mod tests {
 
         // 2. Device-side clip with --readback-every 2 matches host-clip closely and pauses/resumes cleanly.
         let rb_full = run_case("rb-full", &["--readback-every", "2"]);
+        for layout in ["families", "flat"] {
+            let run = |mode: &str, every: &str| {
+                let dir = run_case(&format!("{layout}-{mode}-{every}"), &[
+                    "--opt-layout", layout, "--readback-every", every, "--clip-mode", mode,
+                ]);
+                let line = fs::read_to_string(dir.join("config.txt")).unwrap();
+                assert!(line.contains(&format!("clip_mode={mode} readback_every={every}")));
+                crate::runs::run(&["--verify".into(), dir.to_string_lossy().into_owned()]).unwrap();
+                fs::read(dir.join("step0000004.bin")).unwrap()
+            };
+            let device = run("device", "1");
+            assert_eq!(device, run("device", "2"));
+            if layout == "families" {
+                assert_eq!(device, fs::read(rb_full.join("step0000004.bin")).unwrap());
+                assert_eq!(run("host", "1"), fs::read(mem_dir.join("step0000004.bin")).unwrap());
+            }
+        }
         let rb_split_dir = root.0.join("rb-split");
-        let base_rb = |pause: Option<&str>| {
+        let base_rb = |dir: &Path, pause: Option<&str>, mode: Option<&str>, every: &str| {
             let mut argv = vec![
                 "train".to_string(),
                 "--backend".into(),
@@ -2662,7 +2744,7 @@ pub(crate) mod tests {
                 "--corpus".into(),
                 corpus_s.clone(),
                 "--run".into(),
-                rb_split_dir.to_string_lossy().into_owned(),
+                dir.to_string_lossy().into_owned(),
                 "--init".into(),
                 "scratch".into(),
                 "--shape".into(),
@@ -2686,16 +2768,29 @@ pub(crate) mod tests {
                 "--loss-on".into(),
                 "replies".into(),
                 "--readback-every".into(),
-                "2".into(),
+                every.into(),
             ];
+            if let Some(m) = mode {
+                argv.extend(["--clip-mode".into(), m.into()]);
+            }
             if let Some(p) = pause {
                 argv.push("--pause-after".into());
                 argv.push(p.into());
             }
-            train_with_vocab(&argv, || Ok(tok.vocab.clone())).unwrap();
+            train_with_vocab(&argv, || Ok(tok.vocab.clone()))
         };
-        base_rb(Some("2"));
-        base_rb(None);
+        let tagged = root.0.join("rb-tagged");
+        base_rb(&tagged, Some("2"), Some("device"), "1").unwrap();
+        for (mode, every) in [(Some("host"), "1"), (None, "1"), (Some("device"), "2")] {
+            assert!(base_rb(&tagged, None, mode, every).unwrap_err().contains("different configuration"));
+        }
+        base_rb(&tagged, None, Some("device"), "1").unwrap();
+        assert_eq!(
+            fs::read(rb_full.join("step0000004.bin")).unwrap(),
+            fs::read(tagged.join("step0000004.bin")).unwrap()
+        );
+        base_rb(&rb_split_dir, Some("2"), None, "2").unwrap();
+        base_rb(&rb_split_dir, None, None, "2").unwrap();
         assert_eq!(
             fs::read(rb_full.join("step0000004.bin")).unwrap(),
             fs::read(rb_split_dir.join("step0000004.bin")).unwrap()

@@ -1,7 +1,7 @@
 //! Score the exact last-forward codes. The journal's dev columns still describe
 //! the float master after AdamW, which is a different model and update boundary.
 use super::{CorpusData, ReplyBitset, Scored, piece_bytes, publish_checkpoint, sha256_hex};
-use crate::qat::{ClampCounts, QuantizedModel, RomLuts, forward_int_batch};
+use crate::qat::{ClampCounts, Fractions, QatMode, QuantizedModel, RomLuts, forward_rows, probe::Restore};
 use std::fmt::Write;
 use std::path::Path;
 
@@ -26,6 +26,7 @@ fn evaluate(
     windows: &[(u32, u32, u16)],
     mask: Option<&ReplyBitset>,
     vocab: &[Vec<u8>],
+    restore: Restore<'_>,
 ) -> Result<Metrics, String> {
     // Keep the reduction in window order across machines. Each worker uses a
     // fresh cache per window, no padding and a frozen copy of the exported scales.
@@ -42,7 +43,7 @@ fn evaluate(
                 mask.read_window(split.doc_start(d) as usize, start, len, &mut flags);
             }
             let tokens: Vec<_> = ids[..len - 1].iter().copied().map(i32::from).collect();
-            let out = forward_int_batch(qm, luts, &tokens, 1, len - 1, shifts.as_mut(), true)?;
+            let out = forward_rows(qm, luts, &tokens, 1, len - 1, shifts.as_mut(), true, restore)?;
             let mut row = Metrics {
                 clamps: out.clamps,
                 overflows: out.acc24_overflows,
@@ -106,7 +107,7 @@ pub(super) fn publish(
     if verified != *qm {
         return Err("QAT direct export differed from last forward codes".into());
     }
-    let m = evaluate(&verified, luts, split, windows, mask, vocab)?;
+    let m = evaluate(&verified, luts, split, windows, mask, vocab, Restore::None)?;
     let [r, g, a] = qm.fractions.0;
     let mut receipt = format!(
         "qat-dev step={step} mode={} fractions={r},{g},{a} export_sha256={} targets={} bytes={} integer_bpb={:.7} clamps=[{},{},{}] acc24_overflows={}",
@@ -120,6 +121,35 @@ pub(super) fn publish(
     publish_checkpoint(&dir.join(format!("qat-step{step:07}.t4sq")), &exported)?;
     publish_checkpoint(&dir.join(format!("qat-step{step:07}.txt")), format!("{receipt}\n").as_bytes())?;
     Ok(receipt)
+}
+
+pub(super) fn ternary_ablation(
+    shape: super::Shape,
+    master: &[Vec<f32>],
+    split: &CorpusData,
+    windows: &[(u32, u32, u16)],
+    mask: Option<&ReplyBitset>,
+    vocab: &[Vec<u8>],
+) -> Result<String, String> {
+    let fractions = Fractions::calibrated(shape);
+    let qm = QuantizedModel::from_families(master, shape, QatMode::Ternary, fractions, None)?;
+    let luts = RomLuts::build(&shape);
+    let mut out = format!(
+        "Frozen ternary probe, fractions {:?}, host only. Restored projections use master weights. No native parity.\n",
+        fractions.0,
+    );
+    for (label, restore) in Restore::arms(master) {
+        let m = evaluate(&qm, &luts, split, windows, mask, vocab, restore)?;
+        write!(out, "arm={label} targets={} bytes={} bpb={:.7} clamps=[{},{},{}] acc24_overflows={}",
+            m.all.count, m.all.bytes, m.all.bits_per_byte(), m.clamps.residual,
+            m.clamps.norm, m.clamps.other, m.overflows).unwrap();
+        if mask.is_some() {
+            write!(out, " reply_targets={} reply_bytes={} reply_bpb={:.7}",
+                m.replies.count, m.replies.bytes, m.replies.bits_per_byte()).unwrap();
+        }
+        out.push('\n');
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

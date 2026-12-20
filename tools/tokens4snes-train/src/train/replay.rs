@@ -1,11 +1,11 @@
 //! Fixed numbers of primary and general windows per optimizer update.
 //! Each independently shuffled stream is addressed by the absolute step.
-use super::{Checkpoint, Config, Rng, Split, numeric_option, sha256_hex};
+use super::{Checkpoint, Config, Rng, Split, parse_option, sha256_hex};
 use std::collections::HashSet;
 use std::path::Path;
 
 fn options(args: &[String], batch: usize) -> Result<Option<(&Path, usize)>, String> {
-    let rows = numeric_option::<usize>(args, "--replay-rows")?;
+    let rows = parse_option::<usize>(args, "--replay-rows")?;
     let mut dirs = args
         .iter()
         .enumerate()

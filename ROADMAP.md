@@ -207,6 +207,14 @@ The [context replay](docs/verification.md#context-policy-512-position-sram-lane-
 - **Wave 36 trainer checks.** [Readback repeats](docs/models/assistant.md#loss-readback-and-optimizer-layout-125) reproduced both CUDA checkpoints exactly within each cadence (`#125`). The threaded and sequential QAT runs agreed at update 510, but [all three int8 runs](docs/models/assistant.md#why-the-first-qat-runs-diverged-122-123) saturated. The trainer now checks the CLI's logits and scores the exported integer codes separately. A [60-update rerun](docs/models/assistant.md#short-rerun-with-calibrated-fractions-122) reproduced saturation at 11,11,11 and removed it at 8,8,9. Check longer paired runs before the ternary study (`#122`, `#123`). Both `#129` sweeps remain pending.
 - **Wave 36 assistant replay.** The [fixed panel](docs/models/pilot-panel.md) covers dialogue, state, arithmetic, abstention and repetition. The authored lookup scored 5/5 on both cores. The three learned cartridges matched the integer reference and transcript pixels at T1/T2 on both cores but scored 0/5 at 32 positions. The 1.1M and 3.5M students each scored 0/5 on the host integer path only (`#86`, `#137`).
 
+### Wave 37
+
+- **Calibrated training.** [Three paired int8 runs](docs/models/assistant.md#three-calibrated-pairs-at-250-updates-122) cleared the clamp check at 250 updates. Only one beat ordinary conversion (#122). In the [frozen ternary comparison](docs/models/assistant.md#frozen-development-scores), restoring the FFN value path helped both float checkpoints and hurt the checkpoint already exposed to ternary training. Train matched arms before selecting a format (#123).
+- **Readback controls.** The trainer can [hold clipping fixed](docs/models/assistant.md#loss-readback-and-optimizer-layout-125) while varying the read interval. Explicit settings are checked on resume. The [compute plan](docs/models/training-playbook.md) budgets from measured corpus rates (#125).
+
+- **Recall and lookup.** [Window state](docs/verification.md#recall-at-the-window-boundary) survives a split across eviction. The short recall controls always abstained, including when a correct answer was available (#130, #145). Packed scoring now applies learned normalization and compares both routers at the same input (#131, #133). Neither late [lookup interval](docs/verification.md#paired-lookup-cooldowns) excludes zero (#132).
+- **Scene Composer.** The optional [finishes build](docs/games.md#scene-composer) switches between the original painting, drying ink and coastal reflections after the signature. The ordinary cartridge is unchanged (#263).
+
 ## How a wave lands
 
 1. Its acceptance checks run in CI, and CI is green. New tests are judged by CI, not by the author.

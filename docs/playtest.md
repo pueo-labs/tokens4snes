@@ -295,6 +295,8 @@ Image 38. A menu of eight captions. The cartridge plays a short painting show ho
 
 **Controls:** Up and Down choose a caption and A or Start builds it. After the final panel, B or Start returns to the menu.
 
+In the optional [finishes build](games.md#scene-composer), release A after choosing a caption. When TOTAL stops, tap A to darken the paint. Hold it and check that the picture stays put. Tap again for a reflection on coast scenes or the original picture elsewhere. The lettering, signature, subjects and score should stay unchanged. Return to the menu with B and check that a new picture starts with the original colours.
+
 **What to check:** each caption gives the same picture, score and step count every time. The painter never jumps, and narration stays inside the panel. The timer stops at TOTAL.
 
 **Battery** none. **Waits** about 27 to 52 seconds per caption.

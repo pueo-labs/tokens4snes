@@ -568,10 +568,12 @@ pub(crate) fn layers(k: &kit::CartKit, p: &Ppu, time: usize) -> Vec<LayerPx> {
 
 /// `build --target scene-composer` and `composer-check --core <libretro.so>`.
 pub(crate) fn run(repo: &Path, args: &[String], check: bool) -> Result<String, String> {
-    let img = image(repo)?;
+    let finishes = args.iter().any(|s| s == "--finishes");
+    let img = if finishes { color_math::finish_image(repo)? } else { image(repo)? };
     let digest = sfc::sha256_hex(&img.rom);
     if !check {
-        let file = flag_path(args, "--out").unwrap_or_else(|| repo.join("build/scene-composer.sfc"));
+        let default = if finishes { "build/scene-finishes.sfc" } else { "build/scene-composer.sfc" };
+        let file = flag_path(args, "--out").unwrap_or_else(|| repo.join(default));
         if file.extension().and_then(|s| s.to_str()) != Some("sfc") {
             return Err("expected .sfc output".into());
         }
@@ -616,6 +618,7 @@ pub(crate) fn caption_pad(caption: usize) -> impl Fn(u32) -> u16 {
 
 struct Run {
     frames: u16,
+    completed: u32,
     steps: Vec<(reference::Step, u16)>,
     wram: Vec<u8>,
     image: Option<emu::RgbImage>,
@@ -646,7 +649,7 @@ fn replay(core: &Path, rom: &[u8], caption: usize) -> Result<Run, String> {
         steps.push((step, u16::from_le_bytes([r[8], r[9]])));
     }
     let image = run.frame.as_ref().map(emu::crop_black);
-    Ok(Run { frames: word(W_FRAMES), steps, wram: w, image, raw: run.frame })
+    Ok(Run { frames: word(W_FRAMES), completed: run.frames, steps, wram: w, image, raw: run.frame })
 }
 
 /// Save a frame every half second of the build, from the menu press to the

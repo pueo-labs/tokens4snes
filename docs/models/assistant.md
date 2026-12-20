@@ -307,6 +307,8 @@ The spread within each shape is under 0.4%, so neither the synchronous loss read
 
 Repeating both CUDA segments reproduced the same final checkpoint bytes within each pair. Every update gave 1.35079 float dev BPB twice (SHA-256 `1c94a97a5e17d7e9a20dbc80aaecd559fa069e47e3fd9797735593add78f472f`). Every 16 updates gave 1.35176 twice (`44bcbfd799b91738a6eb3a6fcf7fdd57b1ca86ec0ea4a4e56c58d90f09596480`). Both scored 61,489,068 training targets. The setting changes more than synchronization. The trainer computes the clip factor on the host in f64 for every-update readback and on the device in tensor precision for deferred readback. Isolate clipping from synchronization before assigning the difference to either. On the tiny CPU control both cadences wrote identical bytes after 200 updates. Peak memory and per-update timing distributions remain open.
 
+For a controlled comparison, use `train --clip-mode device --readback-every 1` and repeat with `--readback-every 16`. The tensor clip factor in both cases is `1 / max(sqrt(sum(g^2)), 1)`. The host control `--clip-mode host` requires a read every update and computes the square root and reciprocal in f64. Explicit configurations record both fields and reject a change on resume. Omitting the mode keeps the historical selection and configuration format. The CPU fixture compares final bytes with the device factor held fixed across two cadences on both optimizer layouts.
+
 ### Quantization-aware training rate (#122)
 
 At update 510 the sequential and threaded seed 1 runs wrote the same checkpoint (SHA-256 `807f7c6821e66ac71aed5f22c6d9d1229ea9b6597d0c13493d0bd3561a483e71`). The first interval logged 1,548 and 16,178 tokens per second respectively, against 142,016 for the matched float control. These are host training rates for the original graph with no native parity. They exclude the new integer development pass.
@@ -351,9 +353,29 @@ The calibrated arm had zero training clamps as well. The float control uses `eva
 
 To match update boundaries, `eval-int` also converted the calibrated QAT master after update 60 (`720a0c1012414659014d0034ab4ea89618a568a3f79a8ef44dfcacf681caa86a`). It scored **1.1629914 host integer BPB** with zero clamps. The difference from the converted float control was just 0.0002941 BPB. Top-1 agreement with each arm's float master was 94.94% for QAT and 95.01% for the control. Mean KL from float to integer was 0.00930 and 0.00902 nats respectively. Neither this short comparison nor the last-forward scores establish a QAT advantage. Longer paired runs and family intervals remain open.
 
+### Three calibrated pairs at 250 updates (#122)
+
+All six runs started from the same 1.1M pilot parent (`b6a3e62006af58cd5dd5f40eadd0634245debb964d4a3badc15669d5190735ae`). Use the 60-update setup above with `--steps 250 --eval-every 250 --eval-docs 64`, varying only seed and training mode. The int8 arm adds `--qat-mode int8 --qat-from 0 --qat-fraction-bits 8,8,9`. Both arms in each pair saw the same training targets. Independent `eval-int` runs with single rounding and fractions 8,8,9 converted both updated masters and scored the same 609,445 development targets across 949,992 bytes. The final column instead scores the exact QAT codes used just **before** update 250.
+
+| Seed | Train targets | Control float | QAT float | Control converted | QAT converted | QAT minus control, converted | QAT last forward |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 15,379,134 | 1.1493841 | 1.1509822 | 1.1572646 | 1.1573984 | +0.0001338 | 1.1575442 |
+| 2 | 15,391,311 | 1.1498025 | 1.1511958 | 1.1584227 | 1.1577323 | -0.0006904 | 1.1577378 |
+| 3 | 15,387,152 | 1.1503299 | 1.1520376 | 1.1581882 | 1.1585013 | +0.0003131 | 1.1581929 |
+
+All scores are host BPB. Only seed 2 favoured QAT after conversion. The mean paired difference was -0.0000812 BPB. QAT reduced the cost of conversion in each pair but the float masters scored worse in every pair. No training clamps or sampled logit mismatches occurred in the calibrated QAT runs. All six conversions and all three last-forward exports recorded zero i16 clamps and zero observed signed 24-bit overflows. This clears the short saturation check. It gives no reason to adopt QAT over conversion. The longer schedule, paired family intervals and native verification remain open.
+
+| Seed | Updated control SHA-256 | Updated QAT SHA-256 |
+| ---: | --- | --- |
+| 1 | `22d7f1050280ce4c1d7d9af577987891edd65ced038124c2dabcaf7000437e6c` | `5fa12308111f83874255eb56b9438d99a04f8a80e03de708aa80199c0b15d0cf` |
+| 2 | `7f4bd6f91779292520e73ab09e0cc70a487e524595f0ecfd2fe8a782b2ee7888` | `8869080bc52779f8b9b1b2cc2efb133b86b6020f6f948308fcea1229847f693d` |
+| 3 | `2bd04a570f177f88ce63156c64ef2136f3eef12f740eaf422cccd89b19338eb2` | `e9404819203cbce925502ac2f8e7da658545d141baa8c51dc931ef90745b7c2d` |
+
 ### Ternary controls for the next study (#123)
 
-The transformer ties its output head to its input embedding. Changing family 0 would change both. The feed-forward network also contains the gate. Use disjoint interventions so each row answers one question. These full-precision arms require a diagnostic trainer path and have no cartridge timing.
+The transformer ties its output head to its input embedding. Changing family 0 would change both. The feed-forward network also contains the gate. The frozen probe restores disjoint projections at their point of use. It leaves all model files untouched.
+
+Run `tokens4snes-train score --backend cpu --corpus <prepared-directory> --seq 256 --eval-docs 8 --models <checkpoint> --model-sha256 <digest> --ternary-ablation` from the repo root. The probe requires one digest-checked checkpoint up to 128 MiB. It reports ordinary float BPB followed by four scores on the same development windows. The [restored projections](../math.md#restoring-one-ternary-projection-family) use the original master weights with the existing quantized activations and output ranges. Clamp counts cover residual, normalization and other i16 boundaries in that order. These mixed paths are host diagnostics with no cartridge timing or parity.
 
 | Arm | Full-precision weights | Ternary weights |
 | --- | --- | --- |
@@ -363,7 +385,21 @@ The transformer ties its output head to its input embedding. Changing family 0 w
 | FFN value path | W3 and W2 in every layer | Keep W1, attention, input and output ternary |
 | Gate only | W1 in every layer | Keep W2, W3, attention, input and output ternary |
 
-Keep the same master parameters, seed, examples, tokens and activation ranges across the four low-bit arms. Retain the same normalization and report clamps at every boundary. Test a cold start and a shared warm start separately, with the second-stage rate tuned on development data. A 2-bit gate plus head changes two projections and the input lookup. It cannot stand in for the output-only row. Only after the range and parity checks pass should one mixed integer candidate face a wider ternary control at matched measured cost, including packed reads, scale loads, bank changes and requantization.
+#### Frozen development scores
+
+The CPU probe at `f56dcac` read the first eight pilot development documents (257 windows, 64,529 targets, 99,461 bytes) at 8,8,9. Compare columns **within** each row. All values are host BPB. No arm recorded an i16 clamp or an observed integer dot outside signed 24-bit range.
+
+| Frozen 1.1M checkpoint | Float | Ternary | Restore output | Restore W3 and W2 | Restore W1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Float pilot at 15,000 | 1.04299 | 5.1403921 | 6.2958124 | 4.3212564 | 4.7992833 |
+| Before switch at 4,000 | 1.13921 | 4.0094254 | 4.3614335 | 3.5204706 | 3.7528365 |
+| Legacy run at 5,000 | 2.73779 | 1.7679825 | 2.1619063 | 2.5871159 | 2.0910660 |
+
+Restoring W3 and W2 helped most on both purely float checkpoints, followed by W1. Restoring the output alone made all three rows worse. In the old run the switch was at 4,800, so the last row has already adapted for 200 updates on the earlier graph. There every restoration hurt. This reversal makes the starting checkpoint important. Rescoring the old master at a safer range cannot undo its training history.
+
+The pilot parent digest is above. The two checkpoints bracketing the switch have SHA-256 `761d2101931930ca6260b6e9acf55e8e968ba023373306889b6f4b1c673a6754` and `7dd5bc11cb05267887ee9bfd6fef9bec76192c5deb657e55a8a1ee864e22c993`. This small frozen probe does not compare retrained arms.
+
+Next test a cold start and a shared warm start separately, matching seed, data order, token counts and ranges and tuning the second-stage rate on development data. A 2-bit gate plus head also changes the input lookup. Keep that arm separate. After the range and parity checks pass, compare one mixed integer candidate with a wider ternary control at matched measured cost, including packed reads, scale loads, bank changes and requantization.
 
 ### Distillation pilot (#135)
 

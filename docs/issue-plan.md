@@ -81,7 +81,7 @@ Snapshot of all **96 open issues** on 2026-12-18. Each issue appears once below 
 | Issue | Next change or experiment | Evidence to collect |
 |---|---|---|
 | [#68](https://github.com/pueo-labs/tokens4snes/issues/68) | Replay DMA, speech, busy input and overscan at both timings, then repeat on identified regional consoles. | Per-region video, language and save results with board, console and capture setup. |
-| [#263](https://github.com/pueo-labs/tokens4snes/issues/263) | The [banded glow](verification.md#colour-math-experiment-on-the-finished-scene-263) keeps text out of the blend. Next, try subtraction with a dark floor for drying ink, and reuse the band on a picture scene with inference running. | Before and after captures on both cores, the dark-floor guard result and the field cost beside the stock build. |
+| [#263](https://github.com/pueo-labs/tokens4snes/issues/263) | [Finished pictures](verification.md#colour-math-experiment-on-the-finished-scene-263) now have a dark-floor guard for ink and water-only reflections. Try the band during active picture inference. | Check inference parity, field cost and legibility on both cores. Collect blind preferences before adoption. |
 | [#82](https://github.com/pueo-labs/tokens4snes/issues/82) | Move a picture, song, text and pitch between supported slots and across language builds. | Per-store cut recovery, stale version rejection, no cross-slot writes and physical SRAM receipts. |
 
 ## Wave 27
@@ -102,11 +102,11 @@ Snapshot of all **96 open issues** on 2026-12-18. Each issue appears once below 
 
 | Issue | Next change or experiment | Evidence to collect |
 |---|---|---|
-| [#122](https://github.com/pueo-labs/tokens4snes/issues/122) | The [60-update comparison](models/assistant.md#short-rerun-with-calibrated-fractions-122) isolated range saturation. Repeat at 0, 250 and 1,000 updates from the pilot parent at 8,8,9 with paired seeds and float controls. | Require CLI logit and export parity. Compare host integer BPB, clamp counts and paired family intervals before native replay. |
-| [#123](https://github.com/pueo-labs/tokens4snes/issues/123) | The first ternary arm stopped at 5,000. After #122, restore head, FFN and gate precision individually against all-float and all-ternary controls. | Match token count, seed, order and shape. Check exported integer scores and clamps, then measure native packing, scale reads and bank costs. |
-| [#130](https://github.com/pueo-labs/tokens4snes/issues/130) | Compare fixed recurrent state, causal taps and one gated recall head with 64-position attention. | Record state bytes, paired recall scores and continuation equality after export and resume. |
+| [#122](https://github.com/pueo-labs/tokens4snes/issues/122) | [Three 250-update pairs](models/assistant.md#three-calibrated-pairs-at-250-updates-122) cleared the clamp check. Only one favoured QAT. Complete the 0 and 1,000 update controls at 8,8,9. | Require CLI logit and export parity. Compare host integer BPB, clamp counts and paired family intervals before native replay. |
+| [#123](https://github.com/pueo-labs/tokens4snes/issues/123) | The [frozen controls](models/assistant.md#ternary-controls-for-the-next-study-123) isolate the output, FFN value path and gate. Follow with matched cold and warm training after #122. | Match token count, seed, order and shape. Check exported integer scores and clamps, then measure native packing, scale reads and bank costs. |
+| [#130](https://github.com/pueo-labs/tokens4snes/issues/130) | [Boundary tests](verification.md#recall-at-the-window-boundary) cover split state and 16 or 64 slots. All short-run arms abstained. Train longer and add a cleared game dialogue. | Compare exact, stale and unseen answers, fixed-point saturation, native cost and continuation equality. |
 | [#131](https://github.com/pueo-labs/tokens4snes/issues/131) | Run X1 at matched active cost and ROM, then X2 with frozen and trainable routing after quantization. | Publish expert usage, collapse cases, fallback rank and per-task loss against dense and lookup controls. |
-| [#132](https://github.com/pueo-labs/tokens4snes/issues/132) | At fixed training budget exchange expert bytes for projections, lookup experts or n-gram tables. | Give per-family intervals and choose memory allocations from measured accuracy and read costs. |
+| [#132](https://github.com/pueo-labs/tokens4snes/issues/132) | Both late [toy cooldown intervals](verification.md#paired-lookup-cooldowns) include zero. At fixed training budget exchange expert bytes for projections, lookup experts or n-gram tables. | Give per-family intervals and choose memory allocations from measured accuracy and read costs. |
 | [#133](https://github.com/pueo-labs/tokens4snes/issues/133) | Run P1 and P2 for four and five trits per byte at equal ROM, including constrained accumulator training. | Show T0 table setup and per-row costs on both cores, slow-bank reads, quality and the owner's choice. |
 
 ## Wave 28

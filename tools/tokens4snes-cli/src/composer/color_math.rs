@@ -19,7 +19,16 @@
 //!   builds without HDMA. The banded glow must take the same steps, and its
 //!   extra fields are reported.
 //!
+//! A separate controller replay cycles the finishes after composition.
 //! Nothing here measures whether the result looks better. That needs people.
+
+mod finishes;
+
+pub(super) fn finish_image(repo: &Path) -> Result<super::Image, String> {
+    let image = image_with(repo, &["COLOR_MATH_STUDY"])?;
+    finishes::guard(&image)?;
+    Ok(image)
+}
 
 use super::reference::{self, Composer, CAPTIONS};
 use super::{image_with, layers, ppu, replay, Layer, LayerPx, W_LOG, W_READ, W_STATE};
@@ -56,8 +65,8 @@ const PARITY_REGIONS: [(&str, usize, usize); 6] = [
     ("state", W_STATE, reference::STATE_BYTES),
 ];
 
-/// Captions checked by default: one per kit time of day keeps the run short.
-const DEFAULT_CAPTIONS: [usize; 3] = [0, 3, 6];
+/// Keep the original coast cases and cover pond and interior in both CI jobs.
+const DEFAULT_CAPTIONS: [usize; 5] = [0, 2, 3, 4, 6];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Variant {
@@ -131,7 +140,11 @@ pub(crate) fn blend_at(px: LayerPx, variant: Variant, x: usize, y: usize) -> [u1
 
 /// Reduce an emulator frame to 256 x 224 pixels of five bits per channel.
 /// Cores differ in how they widen five bits to eight, and some pad rows.
-fn five_bit(frame: &emu::EmuFrame, want: &[[u16; 3]]) -> Result<Vec<[u16; 3]>, String> {
+fn five_bit(
+    frame: &emu::EmuFrame,
+    want: &[[u16; 3]],
+    crop: &mut Option<usize>,
+) -> Result<Vec<[u16; 3]>, String> {
     let (w, h) = (frame.width as usize, frame.height as usize);
     let (sx, sy) = (w / 256, if h >= 448 { 2 } else { 1 });
     if sx == 0 || w % 256 != 0 || frame.rgb.len() != w * h {
@@ -142,10 +155,16 @@ fn five_bit(frame: &emu::EmuFrame, want: &[[u16; 3]]) -> Result<Vec<[u16; 3]>, S
         return Err(format!("frame has {rows} rows, expected at least 224"));
     }
     let at = |x: usize, y: usize| frame.rgb[y * sy * w + x * sx].map(|v| u16::from(v >> 3));
-    // Choose the row offset where the top row agrees with the expected frame.
-    let offset = (0..=rows - 224)
-        .find(|&o| (0..256).all(|x| at(x, o) == want[x]) && (0..256).all(|x| at(x, o + 223) == want[223 * 256 + x]))
-        .unwrap_or(0);
+    // Locate padding on the first picture only. Ink can darken the very
+    // first row of an interior, so deriving the offset again would lose it.
+    let offset = *crop.get_or_insert_with(|| {
+        (0..=rows - 224)
+            .find(|&o| (0..256).all(|x| at(x, o) == want[x]) && (0..256).all(|x| at(x, o + 223) == want[223 * 256 + x]))
+            .unwrap_or(0)
+    });
+    if offset > rows - 224 {
+        return Err("frame no longer contains the original picture area".into());
+    }
     Ok((0..224).flat_map(|y| (0..256).map(move |x| (x, y))).map(|(x, y)| at(x, y + offset)).collect())
 }
 
@@ -202,6 +221,8 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         }
     }
     let mut report = String::new();
+    let interactive = finish_image(repo)?;
+    let mut study = finishes::Results::default();
     let mut changed_px = [0usize; 5];
     let mut lows = [f64::MAX; 5];
     let mut lowered = [0usize; 5];
@@ -277,7 +298,7 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
             let want: Vec<[u16; 3]> =
                 px.iter().enumerate().map(|(k, &q)| blend_at(q, variant, k % 256, k / 256)).collect();
             let frame = run.raw.as_ref().ok_or("the core returned no frame")?;
-            let got = five_bit(frame, &want)?;
+            let got = five_bit(frame, &want, &mut None)?;
             // Only the halving variant may deviate, only in green and only
             // by one step. A core that keeps six bits of green rounds the
             // average differently in its low bit. Anything else fails.
@@ -326,6 +347,8 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
                 std::fs::write(&path, emu::encode_png(&widen(&got))?).map_err(|e| e.to_string())?;
             }
         }
+        study.check(&core, &interactive, caption, &stock, &px, flag_path(args, "--frames").as_deref())
+            .map_err(|e| format!("{} finishes: {e}", CAPTIONS[caption]))?;
         let _ = writeln!(report, "{line}");
     }
     // Readability is reported, not gated: for each variant, the number of
@@ -348,6 +371,7 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         lowered[4],
         changed_px[4]
     );
+    write!(report, "\n{}", study.summary(&interactive)).unwrap();
     Ok(report)
 }
 
