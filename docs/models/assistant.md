@@ -355,7 +355,9 @@ To match update boundaries, `eval-int` also converted the calibrated QAT master 
 
 ### Ternary controls for the next study (#123)
 
-The transformer ties its output head to its input embedding. Changing family 0 would change both. The feed-forward network also contains the gate. Use disjoint interventions so each row answers one question. These full-precision arms require a diagnostic trainer path and have no cartridge timing.
+The transformer ties its output head to its input embedding. Changing family 0 would change both. The feed-forward network also contains the gate. The frozen probe restores disjoint projections at their point of use. It leaves all model files untouched.
+
+Run `tokens4snes-train score --backend cpu --corpus <prepared-directory> --seq 256 --eval-docs 8 --models <checkpoint> --model-sha256 <digest> --ternary-ablation` from the repo root. The probe requires one digest-checked checkpoint up to 128 MiB. It reports ordinary float BPB followed by four scores on the same development windows. The [restored projections](../math.md#restoring-one-ternary-projection-family) use the original master weights with the existing quantized activations and output ranges. Clamp counts cover residual, normalization and other i16 boundaries in that order. These mixed paths are host diagnostics with no cartridge timing or parity.
 
 | Arm | Full-precision weights | Ternary weights |
 | --- | --- | --- |

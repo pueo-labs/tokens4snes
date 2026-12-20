@@ -777,27 +777,6 @@ fn evaluate_data(
     (all, replies)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn evaluate(
-    flat: &[Flat],
-    shape: Shape,
-    dev_split: &Split,
-    wins: &[(u32, u32, u16)],
-    mask: Option<&[bool]>,
-    vocab: &[Vec<u8>],
-    rows: usize,
-    seq: usize,
-    device: &burn_tensor::Device,
-) -> (Scored, Option<Scored>) {
-    let data = CorpusData::Memory(Split {
-        tokens: dev_split.tokens.clone(),
-        starts: dev_split.starts.clone(),
-        bytes: dev_split.bytes.clone(),
-    });
-    let bitset = mask.map(ReplyBitset::from_bools);
-    evaluate_data(flat, shape, &data, wins, bitset.as_ref(), vocab, rows, seq, device)
-}
-
 /// The file a run writes into: the parent's header and RoPE block, or for
 /// `--init scratch --shape` a new header and generated RoPE block.
 fn template(args: &[String], init: &str) -> Result<Checkpoint, String> {
@@ -2100,8 +2079,8 @@ fn log_header(replies: bool) -> String {
 /// any checkpoints on one corpus, the same metric `train` logs, so a parent
 /// and its students compare on identical windows. With `--loss-on replies`
 /// each line also gives the score on reply tokens alone (the model's own
-/// turns), independent of the prompt weight used in training. Float only: the integer path
-/// is judged by `tokens4snes-cli` and the emulator replay.
+/// turns), independent of the prompt weight used in training. The optional
+/// frozen ternary probe is diagnostic. Deployment needs CLI and core replay.
 pub fn score(args: &[String]) -> Result<String, String> {
     if objective::has_prompt_weight(args) {
         return Err("--prompt-weight is a train option; score reports unweighted dev metrics".into());
@@ -2115,24 +2094,32 @@ pub fn score(args: &[String]) -> Result<String, String> {
     if models.is_empty() {
         return Err("--models <checkpoint>... is required".into());
     }
+    let probe = args.iter().any(|arg| arg == "--ternary-ablation");
+    let expected = parse_option::<String>(args, "--model-sha256")?;
+    if probe && expected.is_none() {
+        return Err("--ternary-ablation needs --model-sha256".into());
+    }
+    if expected.is_some() && models.len() != 1 {
+        return Err("--model-sha256 requires exactly one checkpoint".into());
+    }
     let tok = crate::corpus::tokenizer(args)?;
     let dev_split = Split::read(&corpus, "dev")?;
     let wins = windows(&dev_split, seq, docs)?;
     if wins.is_empty() {
         return Err("no dev windows to score".into());
     }
-    let mask = replies.then(|| split_mask(&dev_split, &tok.vocab));
+    let mask = replies.then(|| ReplyBitset::from_bools(&split_mask(&dev_split, &tok.vocab)));
+    let data = CorpusData::Memory(dev_split);
     let mut out = format!("corpus {} dev windows {} seq {seq} backend {backend}\n", corpus.display(), wins.len());
     for path in models {
-        let raw = std::fs::read(path).map_err(|e| format!("read {path}: {e}"))?;
-        let sha = sha256_hex(&raw);
-        let ckpt = Checkpoint::parse(raw)?;
+        let (ckpt, sha) = scoring_checkpoint(Path::new(path), expected.as_deref())?;
         if seq > ckpt.shape.context {
             return Err(format!("{path}: --seq {seq} exceeds the model context {}", ckpt.shape.context));
         }
-        let flat = model::upload(&ckpt.families(), &dev).into_iter().map(|t| t.require_grad()).collect::<Vec<_>>();
+        let master = ckpt.families();
+        let flat = model::upload(&master, &dev).into_iter().map(|t| t.require_grad()).collect::<Vec<_>>();
         let (all, replies) =
-            evaluate(&flat, ckpt.shape, &dev_split, &wins, mask.as_deref(), &tok.vocab, 64, seq, &dev);
+            evaluate_data(&flat, ckpt.shape, &data, &wins, mask.as_ref(), &tok.vocab, 64, seq, &dev);
         all.validate("all-token")?;
         write!(out, "{path}\tsha256 {sha}\tnats/token {:.5}\tfloat BPB {:.5}", all.nats_per_token(), all.bits_per_byte())
             .unwrap();
@@ -2148,8 +2135,31 @@ pub fn score(args: &[String]) -> Result<String, String> {
             .unwrap();
         }
         out.push('\n');
+        if probe {
+            out.push_str(&qat_eval::ternary_ablation(ckpt.shape, &master, &data, &wins, mask.as_ref(), &tok.vocab)?);
+        }
     }
     Ok(out)
+}
+
+fn scoring_checkpoint(path: &Path, expected: Option<&str>) -> Result<(Checkpoint, String), String> {
+    let mut raw = Vec::new();
+    let file = File::open(path).map_err(|e| format!("read {}: {e}", path.display()))?;
+    // Cap the new digest-pinned study at 32M f32 words including the header.
+    let limit = if expected.is_some() { 128 * 1024 * 1024 } else { u64::MAX - 1 };
+    file.take(limit + 1).read_to_end(&mut raw).map_err(|e| e.to_string())?;
+    if raw.len() as u64 > limit {
+        return Err("pinned scoring checkpoint exceeds 128 MiB".into());
+    }
+    let sha = sha256_hex(&raw);
+    if expected.is_some_and(|digest| !digest.eq_ignore_ascii_case(&sha)) {
+        return Err(format!("wrong model SHA-256 for {}", path.display()));
+    }
+    let model = Checkpoint::parse(raw)?;
+    if expected.is_some() && model.floats().iter().any(|v| !v.is_finite()) {
+        return Err("non-finite scoring checkpoint".into());
+    }
+    Ok((model, sha))
 }
 
 fn window_limits(args: &[String], default_docs: usize) -> Result<(usize, usize), String> {
@@ -2611,6 +2621,32 @@ pub(crate) mod tests {
     fn evaluation_counts(run: &Path) -> Vec<u64> {
         fs::read_to_string(run.join("log.tsv")).unwrap().lines().skip(1)
             .map(|row| row.split('\t').nth(5).unwrap().parse().unwrap()).collect()
+    }
+
+    #[test]
+    fn frozen_ternary_probe_checks_model_and_scores_the_same_targets() {
+        let root = TempRun::new();
+        let tok = crate::assist::tests::synthetic();
+        write_tiny_corpus(&root.0, &tok);
+        let shape = Shape::parse("8,16,2,2,1", 16).unwrap();
+        let mut raw = Checkpoint::blank(shape).with_families(&init_scratch(&shape, 2)).unwrap();
+        let file = root.0.join("master.bin");
+        fs::write(&file, &raw).unwrap();
+        assert!(scoring_checkpoint(&file, Some("wrong")).is_err());
+        let (ckpt, _) = scoring_checkpoint(&file, Some(&sha256_hex(&raw))).unwrap();
+        let split = Split::read(&root.0, "dev").unwrap();
+        let mask = ReplyBitset::from_bools(&split_mask(&split, &tok.vocab));
+        let wins = windows(&split, 8, 2).unwrap();
+        let count: usize = wins.iter().map(|w| w.2 as usize - 1).sum();
+        let text = qat_eval::ternary_ablation(shape, &ckpt.families(), &CorpusData::Memory(split),
+            &wins, Some(&mask), &tok.vocab).unwrap();
+        for arm in ["ternary", "output", "ffn-value", "gate"] {
+            assert!(text.contains(&format!("arm={arm} targets={count} ")));
+        }
+        assert_eq!(text.matches("reply_bpb=").count(), 4);
+        raw[28..32].copy_from_slice(&f32::NAN.to_le_bytes());
+        fs::write(&file, &raw).unwrap();
+        assert!(scoring_checkpoint(&file, Some(&sha256_hex(&raw))).is_err());
     }
 
     #[test]

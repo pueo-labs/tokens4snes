@@ -12,6 +12,8 @@
 //! - `export_t4sq` writes the exact trained weight codes and scales from the
 //!   last forward pass with zero post-training re-quantization.
 
+pub(crate) mod probe;
+use probe::Restore;
 use crate::ckpt::{Shape, sha256_hex};
 use crate::model::{self, Flat, Params, Rope};
 use burn_tensor::{Device, Int, Tensor, TensorData};
@@ -1137,6 +1139,23 @@ fn forward_int_rows(
     static_scales: Option<&mut StaticActScales>,
     scales_frozen: bool,
 ) -> Result<IntForwardOutput, String> {
+    forward_rows(qm, luts, tokens, batch, seq, static_scales, scales_frozen, Restore::None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn forward_rows(
+    qm: &QuantizedModel,
+    luts: &RomLuts,
+    tokens: &[i32],
+    batch: usize,
+    seq: usize,
+    static_scales: Option<&mut StaticActScales>,
+    scales_frozen: bool,
+    restore: Restore<'_>,
+) -> Result<IntForwardOutput, String> {
+    if !matches!(restore, Restore::None) && qm.mode != QatMode::Ternary {
+        return Err("master restoration requires ternary weights".into());
+    }
     if tokens.len() != batch * seq {
         return Err("token batch length mismatch".into());
     }
@@ -1295,8 +1314,15 @@ fn forward_int_rows(
                     act_mode,
                     sc_opt.as_ref().map(|sc| sc.shifts[slot_base + 5]),
                 );
-                let hb1 = project(&layer.w1, &ffn_blk, inner, &mut clamps, &mut peak_abs_dot, &mut acc24_overflows);
-                let hb3 = project(&layer.w3, &ffn_blk, inner, &mut clamps, &mut peak_abs_dot, &mut acc24_overflows);
+                let mut ffn = |family, m: &QMatrix, blk: &Block, bits, cl: &mut ClampCounts| {
+                    if let Some(w) = restore.ffn(family, l, s.dim * s.hidden) {
+                        probe::project(w, blk, bits, cl)
+                    } else {
+                        project(m, blk, bits, cl, &mut peak_abs_dot, &mut acc24_overflows)
+                    }
+                };
+                let hb1 = ffn(7, &layer.w1, &ffn_blk, inner, &mut clamps);
+                let hb3 = ffn(9, &layer.w3, &ffn_blk, inner, &mut clamps);
                 let gated = swiglu_fixed(&hb1, &hb3, inner, gated_bits, luts, &mut clamps);
                 if let Some(ref mut sc) = sc_opt {
                     sc.observe(slot_base + 6, &gated, scales_frozen);
@@ -1308,7 +1334,7 @@ fn forward_int_rows(
                     act_mode,
                     sc_opt.as_ref().map(|sc| sc.shifts[slot_base + 6]),
                 );
-                let w2_out = project(&layer.w2, &g_blk, res, &mut clamps, &mut peak_abs_dot, &mut acc24_overflows);
+                let w2_out = ffn(8, &layer.w2, &g_blk, res, &mut clamps);
                 for (dst, src) in x.iter_mut().zip(w2_out) {
                     *dst = clamp_i16(i64::from(*dst) + i64::from(src), &mut clamps.residual);
                 }
@@ -1325,6 +1351,10 @@ fn forward_int_rows(
                 act_mode,
                 sc_opt.as_ref().map(|sc| sc.shifts[final_slot]),
             );
+            if let Restore::Output(master) = restore {
+                logits_q9.extend(probe::project(master, &xf_blk, Q_QK, &mut clamps));
+                continue;
+            }
             for r in 0..qm.emb.n_out {
                 let w_row = &qm.emb.w[r * s.dim..(r + 1) * s.dim];
                 let acc = dot(w_row, &xf_blk.0, &mut peak_abs_dot, &mut acc24_overflows);
