@@ -228,7 +228,7 @@ A separate pilot uses three pretraining shards filtered to CC BY 4.0, with 257,7
 
 ### Schedule comparison on the pilot corpus (#128)
 
-A scaled form of experiment E1 in [pretraining-and-distillation.md](pretraining-and-distillation.md) ran on the same CC BY 4.0 pilot corpus with the 1.1M shape, seeds 1 and 2, batch 256, sequence 256 and peak learning rate 0.002. The cosine arm decays to 10% of peak. The warmup-stable-decay arm is one trunk per seed with a linear decay to zero over the last 20% and `--decay-beta2 0.99`. Its 3,000, 6,000 and 12,000 update rows are cooldown branches forked from the trunk's stable phase at updates 2,400, 4,800 and 9,600 with `--decay-from`. Every row is a float development score on the host over 2,000 development documents. None has an integer score or native parity.
+A scaled form of experiment E1 in [pretraining-and-distillation.md](pretraining-and-distillation.md) ran on the same CC BY 4.0 pilot corpus with the 1.1M shape, seeds 1 and 2, batch 256, sequence 256 and peak learning rate 0.002. The cosine arm decays to 10% of peak. The warmup-stable-decay arm is one trunk per seed with a linear decay to zero over the last 20% and `--decay-beta2 0.99`. Its 3,000, 6,000 and 12,000 update rows are cooldown branches forked from the trunk's stable phase at updates 2,400, 4,800 and 9,600 with `--decay-from`. Every row is a float development score on the host over all 1,234 development documents. The 2,000-document option is a cap. None has an integer score or native parity.
 
 | Updates | Tokens seen, seed 1 | Cosine, seed 1 | Cosine, seed 2 | WSD, seed 1 | WSD, seed 2 | Mean difference |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -245,7 +245,7 @@ E1 passes at this scale: 0.92B tokens, not the 2B it specifies, on one corpus an
 
 ### Stock-shape student on the pilot corpus (#39)
 
-A stock-shape student (the `stories260K` shape with `tok512`) trained from scratch on the same corpus for 6,000 updates with the cosine schedule and seed 1. Its checkpoint SHA-256 is `6a084d16f936c4c540d3a2fef9ddf69e147c8b460a1eab0208c739e1d0da6df9`. The trainer logged 1.46455 float development bits per byte over 2,000 documents. `eval-int` then scored the first 256 development documents (1,892,964 targets) through the host int8 reference, with `stories260K` on the same documents as the baseline. Intervals are a provisional paired 95% document bootstrap.
+A stock-shape student (the `stories260K` shape with `tok512`) trained from scratch on the same corpus for 6,000 updates with the cosine schedule and seed 1. Its checkpoint SHA-256 is `6a084d16f936c4c540d3a2fef9ddf69e147c8b460a1eab0208c739e1d0da6df9`. The trainer logged 1.46455 float development bits per byte over all 1,234 development documents. `eval-int` then scored the first 256 development documents (1,892,964 targets) through the host int8 reference, with `stories260K` on the same documents as the baseline. Intervals are a provisional paired 95% document bootstrap.
 
 | Checkpoint | Float bits per byte | Integer bits per byte | Integer minus float | Top-1 agreement |
 | --- | ---: | ---: | ---: | ---: |
@@ -313,7 +313,7 @@ At update 510 the sequential and threaded seed 1 runs wrote the same checkpoint 
 
 ### Why the first QAT runs diverged (#122, #123)
 
-All six runs started from the 1.1M pilot parent above, batch 256, sequence 256, peak learning rate 0.0005. **Every score in this table is float dev BPB** over 2,000 documents. The QAT training loss used integer logits. For seed 1 its interval mean fell from 1.20595 to 1.19084 nats per target even as the float master deteriorated.
+All six runs started from the 1.1M pilot parent above, batch 256, sequence 256, peak learning rate 0.0005. **Every score in this table is float dev BPB** over all 1,234 development documents. The QAT training loss used integer logits. For seed 1 its interval mean fell from 1.20595 to 1.19084 nats per target even as the float master deteriorated.
 
 | Seed | Float control at 1,530 | QAT at 510 | QAT at 1,020 | QAT at 1,530 | QAT training clamps, residual / norm / other |
 | ---: | ---: | ---: | ---: | ---: | --- |
@@ -335,9 +335,39 @@ At 11,11,11 the six layers had 0, 0, 87, 17,627, 165,934 and 1,982,784 residual 
 
 The first ternary arm switched at update 4,800 with multiplier 1. Float dev BPB went from 1.18294 at 4,000 to 2.67970 at 5,000. The chain stopped with that checkpoint saved. The other four arms and the two #129 sweeps did not run. Repeat the precision study only after checking the corrected graph and clamps. Compare all-float and all-ternary controls with head, FFN and gate precision restored separately at matched data order and token count.
 
+### Short rerun with calibrated fractions (#122)
+
+The corrected trainer (`c52f466`) ran 60 CUDA updates from the original 1.1M parent. Each arm used seed 1, peak learning rate 0.0005, batch 256 and sequence 256. Each scored 3,685,272 training targets. The first 64 development documents have 609,445 targets and 949,992 bytes. All scores below are host results. The CUDA fixture matched the trainer integer logits in all seven modes. The independent CLI comparison covers dynamic int8.
+
+| Training | Float master BPB | Host integer BPB | Dev i16 clamps, residual / norm / other |
+| --- | ---: | ---: | --- |
+| Float, converted at 8,8,9 | 1.15516 | 1.1632855 | 0 / 0 / 0 |
+| Int8 QAT at 8,8,9 | 1.15677 | 1.1632520 | 0 / 0 / 0 |
+| Int8 QAT at 11,11,11 | 1.28638 | 1.1829481 | 2,665,909 / 0 / 1,735,089 |
+
+Changing just the fractions on the corrected graph reproduced the divergence. The 11,11,11 arm recorded 16,439,934 residual and 10,025,310 other training clamps. Both QAT runs had zero sampled straight-through logit mismatches and zero observed signed 24-bit overflows on development. This isolates the range problem even with the table and rounding defects removed.
+
+The calibrated arm had zero training clamps as well. The float control uses `eval-int` on the updated master. The QAT rows use the actual last-forward export immediately before the final optimizer update. The 8,8,9 export SHA-256 is `26967341d58355de666e1a2150252ddb2f9baf1f2b41463b6dc362fbec415d9e`. The float control checkpoint is `c5e30c1d93ba2ee046403bb1a786536009bc9063cf3132f97f86302ab065ed15`.
+
+To match update boundaries, `eval-int` also converted the calibrated QAT master after update 60 (`720a0c1012414659014d0034ab4ea89618a568a3f79a8ef44dfcacf681caa86a`). It scored **1.1629914 host integer BPB** with zero clamps. The difference from the converted float control was just 0.0002941 BPB. Top-1 agreement with each arm's float master was 94.94% for QAT and 95.01% for the control. Mean KL from float to integer was 0.00930 and 0.00902 nats respectively. Neither this short comparison nor the last-forward scores establish a QAT advantage. Longer paired runs and family intervals remain open.
+
+### Ternary controls for the next study (#123)
+
+The transformer ties its output head to its input embedding. Changing family 0 would change both. The feed-forward network also contains the gate. Use disjoint interventions so each row answers one question. These full-precision arms require a diagnostic trainer path and have no cartridge timing.
+
+| Arm | Full-precision weights | Ternary weights |
+| --- | --- | --- |
+| Float reference | All, with float forward | None |
+| Ternary control | None of the projection or embedding matrices | Embedding, head, attention and all three FFN projections |
+| Output only | Read the original master for the final vocabulary projection | Keep the input lookup and all other projections ternary |
+| FFN value path | W3 and W2 in every layer | Keep W1, attention, input and output ternary |
+| Gate only | W1 in every layer | Keep W2, W3, attention, input and output ternary |
+
+Keep the same master parameters, seed, examples, tokens and activation ranges across the four low-bit arms. Retain the same normalization and report clamps at every boundary. Test a cold start and a shared warm start separately, with the second-stage rate tuned on development data. A 2-bit gate plus head changes two projections and the input lookup. It cannot stand in for the output-only row. Only after the range and parity checks pass should one mixed integer candidate face a wider ternary control at matched measured cost, including packed reads, scale loads, bank changes and requantization.
+
 ### Distillation pilot (#135)
 
-Two 1.1M students trained for 6,000 updates on the pilot corpus with online forward-KL distillation from the 3.5M pilot checkpoint (`--teacher-ckpt`, `--kd-alpha 0.5`, `--kd-temp 1`). Each is paired with the cosine control of the same seed, schedule and token count. Development scores are float over 2,000 documents. Integer scores use the host reference at fraction counts 8,8,9 on the first 64 development documents, with no i16 clamp in any of the four checkpoints and no native parity.
+Two 1.1M students trained for 6,000 updates on the pilot corpus with online forward-KL distillation from the 3.5M pilot checkpoint (`--teacher-ckpt`, `--kd-alpha 0.5`, `--kd-temp 1`). Each is paired with the cosine control of the same seed, schedule and token count. Development scores are float over all 1,234 development documents. Integer scores use the host reference at fraction counts 8,8,9 on the first 64 development documents, with no i16 clamp in any of the four checkpoints and no native parity.
 
 | Seed | Control float | Distilled float | Gain | Control integer | Distilled integer | Gain |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -345,3 +375,23 @@ Two 1.1M students trained for 6,000 updates on the pilot corpus with online forw
 | 2 | 1.14883 | 1.13729 | 0.01154 | 1.21441 | 1.20165 | 0.01276 |
 
 Distillation helps on both seeds, by about 0.012 to 0.014 bits per byte. That is below the 0.02 line that the plan in [pretraining-and-distillation.md](pretraining-and-distillation.md) uses to falsify a teacher, so this 3.5M teacher does not justify itself at this budget. The comparison matches tokens, not compute: the teacher forward pass lowered the logged rate from about 144,000 to 104,000 tokens per second (host training rates, no parity tier). The issue's 10M and 30M teachers are not trained. Distilled checkpoint SHA-256 digests: `4641576033fdd703e847a4a37002ce0e52718e2b7e48b3258955fb85cd56f4f7` and `91540503be9fcc2ba43a82d23888a912c6da9a62dfaf0ad6366cf4a5e8c4c01d`.
+
+#### One-hour budget on saved runs
+
+For a retrospective check, take the last saved checkpoint inside one hour of local training for each seed. The 12,000-update supervised cosine runs reached step 8,000 inside that budget. Step 9,000 was already past it on both seeds. The distilled runs completed at 6,000. Each pair used the same CUDA trainer binary, GPU, corpus, batch and seed. Times sum the logged training and development intervals. The difference from full segment elapsed time was less than one second on each run. These are host training times with no cartridge parity tier.
+
+| Seed | Supervised seconds | Distilled seconds | Supervised float BPB | Distilled float BPB | Float gain |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 3,416.2 | 3,510.1 | 1.13556 | 1.12951 | 0.00605 |
+| 2 | 3,466.1 | 3,540.8 | 1.13411 | 1.13729 | -0.00318 |
+
+The host integer comparison uses the same first 64 development documents, 609,445 targets, 8,8,9 fractions and single rounding as the equal-token test. Neither supervised checkpoint clamped or overflowed a signed 24-bit accumulator. Positive gain favours distillation.
+
+| Seed | Supervised integer BPB | Distilled integer BPB | Integer gain |
+| ---: | ---: | ---: | ---: |
+| 1 | 1.20398 | 1.19656 | 0.00742 |
+| 2 | 1.19919 | 1.20165 | -0.00246 |
+
+The direction changes between seeds in both comparisons. The supervised learning rate was still decaying at the cutoff while distillation completed its cosine schedule. This screen cannot isolate the teacher's effect. Match the cooldown endpoints in a prospective timed comparison before considering a larger teacher.
+
+The step 8,000 supervised checkpoint digests are `46abd801e9631ab585126b8585f99eaf9feafb1965d341964334caa81bb75542` and `74ad0b96d6b71291e6e5e8ed141e31c31e05733d623a93c3fe6956d958b48cce`.

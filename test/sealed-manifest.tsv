@@ -5,6 +5,7 @@ test/assist/chat-cast-eval.tsv	regression	assistant	exposed-panel	76	f36a0596544
 test/assist/chat-cast-extra.tsv	regression	assistant	exposed-panel	259	f31741ec630d7e88b506c61a98389f2bacaec4e3244ef0caf66001462e425b27	Apache-2.0	Exposed cast extra prompts; regression only
 test/assist/chat-cast.tsv	regression	assistant	exposed-panel	35	e508f49e326d746a1d0fc1b38b093d7851c29bf1e34401a5c701611acb9f914e	Apache-2.0	Cast contact replies fixture; regression only
 test/assist/chat-pad.tsv	regression	assistant	exposed-panel	20	ef82dcb1ad235ebda77946bded067780a0925e7492ae614b24990f25689f10a0	Apache-2.0	Exposed 20-prompt controller panel; regression only
+test/assist/pilot-panel.tsv	regression	assistant	exposed-panel	5	c6c5b0d8c0f52143487361e808c504c32d9fc049d1000f74666b9cb014c98b49	Apache-2.0	Original five-request pilot and authored controller comparison
 test/assist/intent-dev.tsv	dev	assistant	family-dev	60	4404dd3e9ab7f27635fa64c31689a97d84f948479629bbba569b1b42fc5ad46f	Apache-2.0	Development split for tool-intent router
 test/assist/probes.tsv	regression-no-train	assistant	exposed-probe	26	1b7e52779024e0753a5e5950cb2ea5b54b3cde6b5ae6719b28b043fd9080d06e	Apache-2.0	Exposed assistant probes; regression only, excluded from training
 test/assist/quick-cards.tsv	regression	assistant	fixed-deck	64	18eece7c34ceb4f9d6f37f8817f281d1a7bca6c25c95da3615bb4dce64dabfc7	Apache-2.0	Reference 64-card quick deck

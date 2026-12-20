@@ -329,6 +329,7 @@ fn dispatch() -> Result<(), String> {
         "terminal-decode-check" => finish("terminal-decode-check",json,projection::terminal_decode::run(&repo,&args)),
         "chat-check" => finish("chat-check",json,projection::chat_check::run(&repo,&args)),
         "chat-eval" => finish("chat-eval",json,projection::chat_check::panel::run(&repo,&args)),
+        "pilot-panel" => finish("pilot-panel",json,projection::chat_check::pilot::run(&repo,&args)),
         "quick-check" => finish("quick-check",json,projection::chat_check::quick::run(&repo,&args)),
         "cast-check" => finish("cast-check",json,projection::chat_check::cast::run(&repo,&args)),
         "context-ring-check" => finish("context-ring-check",json,projection::context_ring::run(&repo,&args)),
@@ -958,6 +959,7 @@ VERBS:
   build     --target chat [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 18..256] [--quick | --cast] [--slowrom] [--out <file.sfc>]
   chat-check --core <libretro.so> [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 18..256] [--quick [--prefix-miss]] [--request <letters and spaces>] [--slowrom] [--capture <file.png>]
   chat-eval [--probes <chat-pad.tsv>] [--core <libretro.so>] [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 18..256] [--quick] [--slowrom] [--show]
+  pilot-panel --arm authored|stock|chat|pilot|small|large [--model <pinned.bin>] [--core <libretro.so>]
   quick-check --core <libretro.so> [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 40..256] [--slowrom] [--card-probes <tsv> | --request <letters and spaces> [--capture <file.png>]]
   cast-check --core <libretro.so> [--model <chat-v1.bin>] [--model-sha256 <candidate>] [--count 40..256] [--slowrom] [--capture <file.png>]
   build     --target picture --prompt <text> [--prints <training.txt>] [--ordered-features] [--turntable] [--out <file.sfc>] [--force]

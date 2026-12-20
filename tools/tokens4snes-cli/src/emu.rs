@@ -3359,7 +3359,12 @@ fn run_loaded(
 }
 
 fn finish(frames: u32, wram: Vec<u8>) -> EmuRun {
-    let frame = HOST.lock().ok().and_then(|guard| {
+    EmuRun { frames, wram, frame: observed_frame() }
+}
+
+/// Snapshot the just-completed field from inside a replay observer.
+pub(crate) fn observed_frame() -> Option<EmuFrame> {
+    HOST.lock().ok().and_then(|guard| {
         let host = guard.as_ref()?;
         if host.width == 0 || host.pixels.is_empty() {
             return None;
@@ -3369,8 +3374,7 @@ fn finish(frames: u32, wram: Vec<u8>) -> EmuRun {
             height: host.height,
             rgb: decode_pixels(host.format, host.width, host.height, &host.pixels),
         })
-    });
-    EmuRun { frames, wram, frame }
+    })
 }
 
 /// Power-on WRAM is not defined. Mesen-S defaults to random bytes, which
