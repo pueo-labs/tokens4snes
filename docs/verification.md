@@ -1014,6 +1014,8 @@ The banded glow keeps every text edge at its stock contrast on all eight caption
 
 The separate [interactive comparison](games.md#scene-composer) starts in the original colours. After composition, painting and PPU readback finish, a fresh A press changes the colour registers in vertical blank. Ink subtracts (1, 2, 2) from both painted layers outside the signature and panel. The build rejects any affected component that would reach zero. The coastal sheen adds (4, 3, 2) on BG2 inside six narrow reflections. A 40-byte window table selects rows 114 through 146 with gaps. The build checks each exposed background pixel against the water palette. Switching either effect on uses 11 store instructions (12 register bytes) and HDMA channel 6. Returning to the original takes four stores and leaves only the sky channel active.
 
+The default replay includes coast, pond and interior scenes. In the kettle scene the ink reaches the top row. A first replay on Mesen-S misread black padding there because it searched for the original row colour after the change. The checker now locates the picture on the original frame and holds that offset fixed. A padded-frame regression also rejects a later frame that loses part of the picture. The replay holds A across multiple reads, returns to the original and activates the effect again before pressing B to exercise menu cleanup.
+
 No variant is the default. A blind preference test and a comparison during active inference remain open.
 
 ### Commit-frame cancellation and controller regressions

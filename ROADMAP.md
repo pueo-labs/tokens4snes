@@ -209,6 +209,9 @@ The [context replay](docs/verification.md#context-policy-512-position-sram-lane-
 
 ### Wave 37
 
+- **Calibrated training.** [Three paired int8 runs](docs/models/assistant.md#three-calibrated-pairs-at-250-updates-122) cleared the clamp check at 250 updates. Only one beat ordinary conversion (#122). In the [frozen ternary comparison](docs/models/assistant.md#frozen-development-scores), restoring the FFN value path helped both float checkpoints and hurt the checkpoint already exposed to ternary training. Train matched arms before selecting a format (#123).
+- **Readback controls.** The trainer can [hold clipping fixed](docs/models/assistant.md#loss-readback-and-optimizer-layout-125) while varying the read interval. Explicit settings are checked on resume. The [compute plan](docs/models/training-playbook.md) budgets from measured corpus rates (#125).
+
 - **Recall and lookup.** [Window state](docs/verification.md#recall-at-the-window-boundary) survives a split across eviction. The short recall controls always abstained, including when a correct answer was available (#130, #145). Packed scoring now applies learned normalization and compares both routers at the same input (#131, #133). Neither late [lookup interval](docs/verification.md#paired-lookup-cooldowns) excludes zero (#132).
 - **Scene Composer.** The optional [finishes build](docs/games.md#scene-composer) switches between the original painting, drying ink and coastal reflections after the signature. The ordinary cartridge is unchanged (#263).
 

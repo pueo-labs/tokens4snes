@@ -113,7 +113,10 @@ impl Results {
         let want = frames(px, coast)?;
         let count = want.len() as u32;
         let base = stock.completed + 8;
-        let exit = base + count * 10;
+        let returned = base + count * 10;
+        // Cycle back to the original, then leave with an effect still on.
+        // The menu setup itself must clear the extra HDMA channel and blend.
+        let exit = returned + (count - 1) * 10;
         let mut fields = vec![PAD_START - 5, base];
         fields.extend(base + 1..=exit);
         fields.push(exit + 60);
@@ -128,7 +131,8 @@ impl Results {
             }
         };
         let mut menu = None;
-        let mut seen = vec![false; want.len()];
+        let mut crop = None;
+        let mut arrived = None;
         emu::drive_pad_checkpoints(core, &image.rom, pad, &fields, 0x10000, |run| {
             let frame = run.frame.as_ref().ok_or("missing comparison frame")?;
             if run.frames < base {
@@ -144,12 +148,12 @@ impl Results {
             if run.wram[W_DONE] != 1 {
                 return Err("comparison did not reach the finished scene".into());
             }
-            if run.frames == base || run.frames == exit {
+            if [base, returned, exit].contains(&run.frames) {
                 for (name, at, len) in PARITY_REGIONS {
                     compare(name, &run.wram[at..at + len], &stock.wram[at..at + len])?;
                 }
             }
-            let got = five_bit(frame, &want[0])?;
+            let got = five_bit(frame, &want[0], &mut crop)?;
             if run.frames == base {
                 if got != want[0] || run.wram[INDEX] != 0 {
                     return Err("first view differs from stock".into());
@@ -157,21 +161,22 @@ impl Results {
                 return Ok(());
             }
             let elapsed = run.frames - base - 1;
-            let prior = (elapsed / 10) as usize;
+            let turn = elapsed / 10;
+            let prior = (turn % count) as usize;
             let next = (prior + 1) % want.len();
             let latency = elapsed % 10 + 1;
             if got == want[next] {
-                if !seen[next] {
+                if arrived != Some(turn) {
                     self.latest = self.latest.max(latency);
-                    seen[next] = true;
-                    if let Some(dir) = dir.filter(|_| next != 0) {
+                    arrived = Some(turn);
+                    if let Some(dir) = dir.filter(|_| next != 0 && turn < count) {
                         let name = if next == 1 { "ink" } else { "sheen" };
                         let file = dir.join(format!("caption-{:02}-{name}.png", caption + 1));
                         std::fs::write(file, emu::encode_png(&widen(&got))?)
                             .map_err(|e| e.to_string())?;
                     }
                 }
-            } else if seen[next] || got != want[prior] || latency == 10 {
+            } else if arrived == Some(turn) || got != want[prior] || latency == 10 {
                 let at = got
                     .iter()
                     .zip(&want[next])
@@ -208,7 +213,7 @@ impl Results {
 
     pub(super) fn summary(&self, image: &Image) -> String {
         format!(
-            "Finished-picture comparison ROM {}. {} captions, {} coasts. Ink changed {} painted pixels, minimum component {}. Sheen changed {} water pixels. Worst A to full picture {} fields. Text contrast, state, steps and PPU readback match stock. Held A, return to stock and B to menu passed. Emulator frame parity only.",
+            "Finished-picture comparison ROM {}. {} captions, {} coasts. Ink changed {} painted pixels, minimum component {}. Sheen changed {} water pixels. Maximum fields from A to full picture = {}. Text contrast, state, steps and PPU readback match stock. Held A, return to stock and B from an active finish to the menu passed. Emulator frame parity only.",
             crate::sfc::sha256_hex(&image.rom),
             self.captions,
             self.coasts,
@@ -223,6 +228,37 @@ impl Results {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ink_can_change_the_top_row_of_a_padded_picture() {
+        let plain = vec![[15, 10, 9]; 256 * 224];
+        let dark = vec![ink(plain[0]).unwrap(); plain.len()];
+        let padded = |picture: &[Color]| {
+            let mut rgb = vec![[0; 3]; 256 * 8];
+            rgb.extend(widen(picture).rgb);
+            rgb.resize(256 * 240, [0; 3]);
+            emu::EmuFrame {
+                width: 256,
+                height: 240,
+                rgb,
+            }
+        };
+        let mut crop = None;
+        let first = five_bit(&padded(&plain), &plain, &mut crop).unwrap();
+        assert_eq!(crop, Some(8));
+        let next = five_bit(&padded(&dark), &plain, &mut crop).unwrap();
+        assert!(first == plain);
+        assert!(
+            next == dark,
+            "ink started at {:?} instead of {:?}",
+            next[0],
+            dark[0]
+        );
+        let mut shorter = padded(&dark);
+        shorter.height = 224;
+        shorter.rgb.truncate(256 * 224);
+        assert!(five_bit(&shorter, &plain, &mut crop).is_err());
+    }
 
     #[test]
     fn reject_crushed_ink_and_keep_each_distinct_shade() {
