@@ -596,7 +596,7 @@ CL_S2 = $07c4
 .endproc
 
 ; Caption, timer frame and the painter; then the display comes on.
-.ifdef COLOR_MATH_BAND
+.if .defined(COLOR_MATH_BAND) .or .defined(COLOR_MATH_STUDY)
 ; Window 1 by scanline for the banded glow: count, left, right. A left edge
 ; past the right edge is an empty window. The first two counts are
 ; CM_BAND_TOP split at the 127-line limit of one entry.
@@ -1190,8 +1190,15 @@ x9_bits: .word 1, 4, 16, 64
     sta LAST_PAD
     lda #1
     sta DONE
+.ifdef COLOR_MATH_STUDY
+    stz a:FINISH_INDEX
+.endif
 @wait:
+.ifdef COLOR_MATH_STUDY
+    jsr compare_frame
+.else
     jsr next_frame
+.endif
     lda PADE
     and #$9000                 ; B or START
     beq @wait

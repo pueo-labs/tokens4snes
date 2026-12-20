@@ -25,6 +25,12 @@ CM_GLOW_B = 0
 CM_MIST_R = 2
 CM_MIST_G = 3
 CM_MIST_B = 4
+CM_INK_R = 1
+CM_INK_G = 2
+CM_INK_B = 2
+CM_SHEEN_R = 4
+CM_SHEEN_G = 3
+CM_SHEEN_B = 2
 ; The banded glow keeps colour math off the signature box and the panel.
 ; The box is the signature's text pixels and the pixels beside them.
 CM_BAND_TOP = 143
@@ -149,6 +155,7 @@ EV_TAIL = $0126               ; next for the solver
 SN_ISSUE = $0128              ; snapshot fields the solver fills in
 SN_KEPT = $012a
 SN_T = $012c
+FINISH_INDEX = $012e          ; one byte, only used after the signature
 P_DP = $0d00                  ; the show's direct page
 P_STACK = $0eff               ; the show's stack, $0E00 to $0EFF
 EV_META = $7f0380             ; 32 snapshot slots of 1 KiB in bank $7F
@@ -837,6 +844,9 @@ nmi_dma:
 .include "compose_critic.inc"
 .include "compose_show.inc"
 .include "compose_paint.inc"
+.ifdef COLOR_MATH_STUDY
+.include "compose_finishes.inc"
+.endif
 
 .segment "HEADER"
 .byte "SCENE COMPOSER       "

@@ -19,7 +19,16 @@
 //!   builds without HDMA. The banded glow must take the same steps, and its
 //!   extra fields are reported.
 //!
+//! A separate controller replay cycles the finishes after composition.
 //! Nothing here measures whether the result looks better. That needs people.
+
+mod finishes;
+
+pub(super) fn finish_image(repo: &Path) -> Result<super::Image, String> {
+    let image = image_with(repo, &["COLOR_MATH_STUDY"])?;
+    finishes::guard(&image)?;
+    Ok(image)
+}
 
 use super::reference::{self, Composer, CAPTIONS};
 use super::{image_with, layers, ppu, replay, Layer, LayerPx, W_LOG, W_READ, W_STATE};
@@ -202,6 +211,8 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         }
     }
     let mut report = String::new();
+    let interactive = finish_image(repo)?;
+    let mut study = finishes::Results::default();
     let mut changed_px = [0usize; 5];
     let mut lows = [f64::MAX; 5];
     let mut lowered = [0usize; 5];
@@ -326,6 +337,8 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
                 std::fs::write(&path, emu::encode_png(&widen(&got))?).map_err(|e| e.to_string())?;
             }
         }
+        study.check(&core, &interactive, caption, &stock, &px, flag_path(args, "--frames").as_deref())
+            .map_err(|e| format!("{} finishes: {e}", CAPTIONS[caption]))?;
         let _ = writeln!(report, "{line}");
     }
     // Readability is reported, not gated: for each variant, the number of
@@ -348,6 +361,7 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         lowered[4],
         changed_px[4]
     );
+    write!(report, "\n{}", study.summary(&interactive)).unwrap();
     Ok(report)
 }
 

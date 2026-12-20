@@ -1012,7 +1012,9 @@ The text edge figure is the lowest WCAG contrast ratio between a text pixel and 
 
 The banded glow keeps every text edge at its stock contrast on all eight captions and both cores, and both cores match the model on every pixel. Its eight runs took 55 more fields than the stock build's 19,533 on Snes9x and 53 more than 18,760 on Mesen-S, with the same steps (parity tier: emulator frame count, both cores passed, not a hardware time). It leaves the 131 non-text pixels of the signature box without the glow.
 
-No variant is adopted as the default. Additive math needs no dark floor, and subtraction was not tried. Whether any variant looks better is not measured: that needs a blind side-by-side comparison with people. A game that wants the glow can reuse the banded form, which costs one HDMA channel and leaves the text as legible as the stock frame by this measure.
+The separate [interactive comparison](games.md#scene-composer) starts in the original colours. After composition, painting and PPU readback finish, a fresh A press changes the colour registers in vertical blank. Ink subtracts (1, 2, 2) from both painted layers outside the signature and panel. The build rejects any affected component that would reach zero. The coastal sheen adds (4, 3, 2) on BG2 inside six narrow reflections. A 40-byte window table selects rows 114 through 146 with gaps. The build checks each exposed background pixel against the water palette. Switching either effect on uses 11 store instructions (12 register bytes) and HDMA channel 6. Returning to the original takes four stores and leaves only the sky channel active.
+
+No variant is the default. A blind preference test and a comparison during active inference remain open.
 
 ### Commit-frame cancellation and controller regressions
 
