@@ -4,7 +4,7 @@
 //!
 //! Includes Burn autodiff training, finite-difference gradient check, exact
 //! checkpoint resume, fixed-size recurrent state export/import (#145), exact
-//! integer evaluation with packing bound assertions, `t4s-pkg-v1` package
+//! packed integer projections with float state and explicit bounds, `t4s-pkg-v1` package
 //! export (#104), and reproducible experiment runners for E4, X1/X2, E5, and P1/P2.
 
 use crate::ckpt::sha256_hex;
@@ -20,6 +20,8 @@ use std::fs;
 use std::path::Path;
 
 const STATE_BLOB_MAGIC: &[u8; 8] = b"T4SRST01";
+// A legacy window blob had no keys or values and cannot resume correctly.
+const WINDOW_BLOB_MAGIC: &[u8; 8] = b"T4SRST02";
 const CKPT_MAGIC: &[u8; 8] = b"T4SRCK01";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -284,7 +286,15 @@ pub fn init_params_host(cfg: &RecurrentConfig, seed: u64) -> Vec<Vec<f32>> {
             } else if name.ends_with("_mu") {
                 vec![0.0f32; len] // sigmoid(0) = 0.5 token-shift mixing
             } else if name.contains("canon") {
-                (0..len).map(|i| if i % cfg.canon_taps.max(1) == 0 { 0.25 } else { rng.next_f32(0.08) }).collect()
+                (0..len)
+                    .map(|i| {
+                        if i % cfg.canon_taps.max(1) == 0 {
+                            0.25
+                        } else {
+                            rng.next_f32(0.08)
+                        }
+                    })
+                    .collect()
             } else {
                 (0..len).map(|_| rng.next_f32(scale)).collect()
             }
@@ -292,7 +302,12 @@ pub fn init_params_host(cfg: &RecurrentConfig, seed: u64) -> Vec<Vec<f32>> {
         .collect()
 }
 
-pub fn save_checkpoint(path: &Path, cfg: &RecurrentConfig, step: u64, params: &[Vec<f32>]) -> Result<String, String> {
+pub fn save_checkpoint(
+    path: &Path,
+    cfg: &RecurrentConfig,
+    step: u64,
+    params: &[Vec<f32>],
+) -> Result<String, String> {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(CKPT_MAGIC);
     bytes.extend_from_slice(&step.to_le_bytes());
@@ -318,12 +333,17 @@ pub fn load_checkpoint(path: &Path, cfg: &RecurrentConfig) -> Result<(u64, Vec<V
     let got_digest = std::str::from_utf8(&bytes[16..80]).map_err(|_| "bad digest utf8")?;
     let want_digest = cfg.config_digest();
     if got_digest != want_digest {
-        return Err(format!("checkpoint config digest mismatch: {got_digest} != {want_digest}"));
+        return Err(format!(
+            "checkpoint config digest mismatch: {got_digest} != {want_digest}"
+        ));
     }
     let count = u32::from_le_bytes(bytes[80..84].try_into().unwrap()) as usize;
     let specs = cfg.param_specs();
     if count != specs.len() {
-        return Err(format!("checkpoint tensor count {count} != {}", specs.len()));
+        return Err(format!(
+            "checkpoint tensor count {count} != {}",
+            specs.len()
+        ));
     }
     let mut at = 84usize;
     let mut out = Vec::with_capacity(count);
@@ -356,18 +376,20 @@ pub fn load_checkpoint(path: &Path, cfg: &RecurrentConfig) -> Result<(u64, Vec<V
 #[derive(Clone, Debug)]
 pub struct RecurrentStateBlob {
     pub config_digest: String,
-    pub h: Vec<Vec<f32>>,           // [layers][dim]
-    pub x_prev: Vec<Vec<f32>>,      // [layers][dim]
-    pub canon_mix: Vec<Vec<f32>>,   // [layers][canon_taps * dim]
-    pub canon_ffn: Vec<Vec<f32>>,   // [layers][canon_taps * dim]
-    pub recall_mem: Vec<f32>,       // [hd * hd] if GatedDelta, else empty
-    pub prev_tokens: [usize; 2],    // [t-2, t-1] for n-gram / bigram routing
+    pub h: Vec<Vec<f32>>,         // [layers][dim]
+    pub x_prev: Vec<Vec<f32>>,    // [layers][dim]
+    pub canon_mix: Vec<Vec<f32>>, // [layers][canon_taps * dim]
+    pub canon_ffn: Vec<Vec<f32>>, // [layers][canon_taps * dim]
+    pub recall_mem: Vec<f32>,     // delta matrix or oldest-first [window][key then value]
+    window_rows: Option<usize>,   // number of live rows, excluding zero padding
+    pub prev_tokens: [usize; 2],  // [t-2, t-1] for n-gram / bigram routing
 }
 
 impl RecurrentStateBlob {
     pub fn zeros(cfg: &RecurrentConfig) -> Self {
         let mem_len = match cfg.recall {
             RecallMode::GatedDelta(hd) => hd * hd,
+            RecallMode::WindowAttn(win) => win * 2 * cfg.dim,
             _ => 0,
         };
         Self {
@@ -377,13 +399,18 @@ impl RecurrentStateBlob {
             canon_mix: vec![vec![0.0; cfg.canon_taps * cfg.dim]; cfg.layers],
             canon_ffn: vec![vec![0.0; cfg.canon_taps * cfg.dim]; cfg.layers],
             recall_mem: vec![0.0; mem_len],
+            window_rows: matches!(cfg.recall, RecallMode::WindowAttn(_)).then_some(0),
             prev_tokens: [0, 0],
         }
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Vec::new();
-        out.extend_from_slice(STATE_BLOB_MAGIC);
+        out.extend_from_slice(if self.window_rows.is_some() {
+            WINDOW_BLOB_MAGIC
+        } else {
+            STATE_BLOB_MAGIC
+        });
         out.extend_from_slice(self.config_digest.as_bytes());
         out.extend_from_slice(&(self.prev_tokens[0] as u32).to_le_bytes());
         out.extend_from_slice(&(self.prev_tokens[1] as u32).to_le_bytes());
@@ -404,59 +431,81 @@ impl RecurrentStateBlob {
         for &x in &self.recall_mem {
             out.extend_from_slice(&x.to_le_bytes());
         }
+        if let Some(count) = self.window_rows {
+            out.extend_from_slice(&(count as u32).to_le_bytes());
+        }
         out
     }
 
     pub fn from_bytes(raw: &[u8], cfg: &RecurrentConfig) -> Result<Self, String> {
-        if raw.len() < 8 + 64 + 8 || &raw[0..8] != STATE_BLOB_MAGIC {
+        // Size and shape come exclusively from the trusted configuration.
+        // Loading into a zeroed state also keeps short old window blobs invalid.
+        let mut state = Self::zeros(cfg);
+        let magic = if state.window_rows.is_some() {
+            WINDOW_BLOB_MAGIC
+        } else {
+            STATE_BLOB_MAGIC
+        };
+        if raw.get(..8) != Some(&magic[..]) {
             return Err("invalid recurrent state blob magic".into());
         }
-        let digest = std::str::from_utf8(&raw[8..72]).map_err(|_| "bad state digest utf8")?;
-        if digest != cfg.config_digest() {
+        if raw.get(8..72) != Some(state.config_digest.as_bytes()) {
             return Err("state blob config digest mismatch".into());
         }
-        let t2 = u32::from_le_bytes(raw[72..76].try_into().unwrap()) as usize;
-        let t1 = u32::from_le_bytes(raw[76..80].try_into().unwrap()) as usize;
-        let mut at = 80usize;
-        let read_vecs = |at: &mut usize| -> Result<Vec<Vec<f32>>, String> {
-            let n = u32::from_le_bytes(raw[*at..*at + 4].try_into().unwrap()) as usize;
-            *at += 4;
-            let mut out = Vec::with_capacity(n);
-            for _ in 0..n {
-                let len = u32::from_le_bytes(raw[*at..*at + 4].try_into().unwrap()) as usize;
-                *at += 4;
-                let vals: Vec<f32> = raw[*at..*at + len * 4]
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .map(|&b| f32::from_le_bytes(b))
-                    .collect();
-                *at += len * 4;
-                out.push(vals);
-            }
-            Ok(out)
+        let (words, partial) = raw[72..].as_chunks::<4>();
+        if !partial.is_empty() {
+            return Err("partial word in recurrent state".into());
+        }
+        let mut words = words.iter().copied();
+        let mut word = || {
+            words
+                .next()
+                .map(u32::from_le_bytes)
+                .ok_or("truncated recurrent state")
         };
-        let h = read_vecs(&mut at)?;
-        let x_prev = read_vecs(&mut at)?;
-        let canon_mix = read_vecs(&mut at)?;
-        let canon_ffn = read_vecs(&mut at)?;
-        let mlen = u32::from_le_bytes(raw[at..at + 4].try_into().unwrap()) as usize;
-        at += 4;
-        let recall_mem: Vec<f32> = raw[at..at + mlen * 4]
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|&b| f32::from_le_bytes(b))
-            .collect();
-        Ok(Self {
-            config_digest: digest.to_string(),
-            h,
-            x_prev,
-            canon_mix,
-            canon_ffn,
-            recall_mem,
-            prev_tokens: [t2, t1],
-        })
+        for token in &mut state.prev_tokens {
+            *token = word()? as usize;
+            if *token >= cfg.vocab {
+                return Err("invalid previous token in recurrent state".into());
+            }
+        }
+        let mut read = |rows: &mut [Vec<f32>], header: bool| -> Result<(), String> {
+            if header && word()? as usize != rows.len() {
+                return Err("wrong layer count in recurrent state".into());
+            }
+            for row in rows {
+                if word()? as usize != row.len() {
+                    return Err("wrong row length in recurrent state".into());
+                }
+                for x in row {
+                    *x = f32::from_bits(word()?);
+                    if !x.is_finite() {
+                        return Err("non-finite recurrent state".into());
+                    }
+                }
+            }
+            Ok(())
+        };
+        read(&mut state.h, true)?;
+        read(&mut state.x_prev, true)?;
+        read(&mut state.canon_mix, true)?;
+        read(&mut state.canon_ffn, true)?;
+        read(std::slice::from_mut(&mut state.recall_mem), false)?;
+        if let RecallMode::WindowAttn(win) = cfg.recall {
+            let count = word()? as usize;
+            if count > win
+                || state.recall_mem[2 * cfg.dim * count..]
+                    .iter()
+                    .any(|x| x.to_bits() != 0)
+            {
+                return Err("invalid attention window length or padding".into());
+            }
+            state.window_rows = Some(count);
+        }
+        if words.next().is_some() {
+            return Err("trailing recurrent state data".into());
+        }
+        Ok(state)
     }
 }
 
@@ -557,6 +606,18 @@ pub fn forward_sequence(
     };
     let mut win_k: Vec<Tensor<2>> = Vec::new();
     let mut win_v: Vec<Tensor<2>> = Vec::new();
+    if let Some(count) = init.window_rows {
+        for row in init.recall_mem.chunks_exact(2 * d).take(count) {
+            win_k.push(Tensor::from_data(
+                TensorData::new(row[..d].to_vec(), [1, d]),
+                dev,
+            ));
+            win_v.push(Tensor::from_data(
+                TensorData::new(row[d..].to_vec(), [1, d]),
+                dev,
+            ));
+        }
+    }
 
     let mut prev2 = init.prev_tokens[0];
     let mut prev1 = init.prev_tokens[1];
@@ -581,8 +642,7 @@ pub fn forward_sequence(
                 let mut conv = x.clone() * taps.clone().slice([0..1, 0..d]);
                 for k in 1..cfg.canon_taps {
                     conv = conv
-                        + canon_mix_hist[li][k - 1].clone()
-                            * taps.clone().slice([k..k + 1, 0..d]);
+                        + canon_mix_hist[li][k - 1].clone() * taps.clone().slice([k..k + 1, 0..d]);
                 }
                 for k in (1..cfg.canon_taps).rev() {
                     canon_mix_hist[li][k] = canon_mix_hist[li][k - 1].clone();
@@ -613,12 +673,21 @@ pub fn forward_sequence(
             if li == l / 2 {
                 match cfg.recall {
                     RecallMode::GatedDelta(hd) => {
-                        let q = x.clone().matmul(p.mat(&format!("l{li}_rec_q"), hd, d).transpose());
-                        let k_raw = x.clone().matmul(p.mat(&format!("l{li}_rec_k"), hd, d).transpose());
+                        let q = x
+                            .clone()
+                            .matmul(p.mat(&format!("l{li}_rec_q"), hd, d).transpose());
+                        let k_raw = x
+                            .clone()
+                            .matmul(p.mat(&format!("l{li}_rec_k"), hd, d).transpose());
                         let kn = (k_raw.clone().powf_scalar(2.0).sum_dim(1) + 1e-5).sqrt();
                         let k = k_raw / kn;
-                        let val_r = x.clone().matmul(p.mat(&format!("l{li}_rec_v"), hd, d).transpose());
-                        let ab = sigmoid(x.clone().matmul(p.mat(&format!("l{li}_rec_ab"), 2, d).transpose()));
+                        let val_r = x
+                            .clone()
+                            .matmul(p.mat(&format!("l{li}_rec_v"), hd, d).transpose());
+                        let ab = sigmoid(
+                            x.clone()
+                                .matmul(p.mat(&format!("l{li}_rec_ab"), 2, d).transpose()),
+                        );
                         let alpha = ab.clone().slice([0..1, 0..1]);
                         let beta = ab.slice([0..1, 1..2]);
                         let s_prev = recall_s.take().unwrap();
@@ -631,15 +700,17 @@ pub fn forward_sequence(
                         x = x + y_rec.matmul(p.mat(&format!("l{li}_rec_o"), d, hd).transpose());
                     }
                     RecallMode::WindowAttn(win) if win > 0 => {
-                        let q = x.clone().matmul(p.mat(&format!("l{li}_wa_q"), d, d).transpose());
-                        let k = x.clone().matmul(p.mat(&format!("l{li}_wa_k"), d, d).transpose());
-                        let val_a = x.clone().matmul(p.mat(&format!("l{li}_wa_v"), d, d).transpose());
-                        win_k.push(k);
-                        win_v.push(val_a);
-                        if win_k.len() > win {
-                            win_k.remove(0);
-                            win_v.remove(0);
-                        }
+                        let q = x
+                            .clone()
+                            .matmul(p.mat(&format!("l{li}_wa_q"), d, d).transpose());
+                        let k = x
+                            .clone()
+                            .matmul(p.mat(&format!("l{li}_wa_k"), d, d).transpose());
+                        let val_a = x
+                            .clone()
+                            .matmul(p.mat(&format!("l{li}_wa_v"), d, d).transpose());
+                        recall::append(&mut win_k, k, win);
+                        recall::append(&mut win_v, val_a, win);
                         let ks = Tensor::cat(win_k.clone(), 0); // [W, d]
                         let vs = Tensor::cat(win_v.clone(), 0); // [W, d]
                         let scale = 1.0 / (d as f32).sqrt();
@@ -658,8 +729,7 @@ pub fn forward_sequence(
                 let mut conv = x.clone() * taps.clone().slice([0..1, 0..d]);
                 for k in 1..cfg.canon_taps {
                     conv = conv
-                        + canon_ffn_hist[li][k - 1].clone()
-                            * taps.clone().slice([k..k + 1, 0..d]);
+                        + canon_ffn_hist[li][k - 1].clone() * taps.clone().slice([k..k + 1, 0..d]);
                 }
                 for k in (1..cfg.canon_taps).rev() {
                     canon_ffn_hist[li][k] = canon_ffn_hist[li][k - 1].clone();
@@ -734,6 +804,22 @@ pub fn forward_sequence(
     }
 
     let out_logits = Tensor::cat(step_logits, 0);
+    let window_rows = init.window_rows.map(|_| win_k.len());
+    let recall_mem = if window_rows.is_some() {
+        let mut rows = vec![0.0; init.recall_mem.len()];
+        for (dst, (key, value)) in rows
+            .chunks_exact_mut(2 * d)
+            .zip(win_k.into_iter().zip(win_v))
+        {
+            dst[..d].copy_from_slice(&key.into_data().try_to_vec::<f32>().unwrap());
+            dst[d..].copy_from_slice(&value.into_data().try_to_vec::<f32>().unwrap());
+        }
+        rows
+    } else {
+        recall_s
+            .map(|t| t.into_data().try_to_vec::<f32>().unwrap())
+            .unwrap_or_default()
+    };
     let out_state = RecurrentStateBlob {
         config_digest: cfg.config_digest(),
         h: state_h
@@ -760,9 +846,8 @@ pub fn forward_sequence(
                     .collect()
             })
             .collect(),
-        recall_mem: recall_s
-            .map(|t| t.into_data().try_to_vec::<f32>().unwrap())
-            .unwrap_or_default(),
+        recall_mem,
+        window_rows,
         prev_tokens: [prev2, prev1],
     };
     (out_logits, out_state)
@@ -824,7 +909,9 @@ pub fn quantize_ternary_row(row: &[f32], pack: PackMode) -> Result<(Vec<i8>, u16
             }
             let final_zeros = chunk.iter().filter(|&&t| t == 0).count();
             if chunk.len() == 5 && final_zeros < 2 {
-                return Err(format!("T5-P2 invariant violated in group {g}: only {final_zeros} zeros"));
+                return Err(format!(
+                    "T5-P2 invariant violated in group {g}: only {final_zeros} zeros"
+                ));
             }
         }
     }
@@ -835,7 +922,11 @@ pub fn quantize_ternary_row(row: &[f32], pack: PackMode) -> Result<(Vec<i8>, u16
         .map(|(&w, &t)| f64::from(w) * f64::from(t))
         .sum();
     let den_f: f64 = trits.iter().map(|&t| f64::from(t) * f64::from(t)).sum();
-    let scale = if den_f > 0.0 { (num_f / den_f).abs() } else { 0.0 };
+    let scale = if den_f > 0.0 {
+        (num_f / den_f).abs()
+    } else {
+        0.0
+    };
     // Encode scale ~= num / 2^shift with shift = 10 (Q0.10 -> num in 1..=65535)
     let shift = 10u8;
     let num = (scale * 1024.0).round().clamp(1.0, 65535.0) as u16;
@@ -916,7 +1007,9 @@ pub fn packed_int_matvec(
             let l1: i32 = chunk.iter().map(|&v| i32::from(v.unsigned_abs())).sum();
             trace.p1_max_group_l1 = Some(trace.p1_max_group_l1.map_or(l1, |m| m.max(l1)));
             if l1 > 127 {
-                return Err(format!("T5-P1 accumulator bound violated in group {g}: L1={l1}"));
+                return Err(format!(
+                    "T5-P1 accumulator bound violated in group {g}: L1={l1}"
+                ));
             }
         }
     }
@@ -928,7 +1021,8 @@ pub fn packed_int_matvec(
                     continue;
                 }
                 let zeros = chunk.iter().filter(|&&t| t == 0).count();
-                trace.p2_min_group_zeros = Some(trace.p2_min_group_zeros.map_or(zeros, |m| m.min(zeros)));
+                trace.p2_min_group_zeros =
+                    Some(trace.p2_min_group_zeros.map_or(zeros, |m| m.min(zeros)));
                 if zeros < 2 {
                     return Err(format!("T5-P2 row {r} group {g} has fewer than 2 zeros"));
                 }
@@ -961,12 +1055,21 @@ pub struct IntEvalReport {
     pub bounds: BoundTrace,
 }
 
+fn normalize(values: &[f32], gain: &[f32]) -> Vec<f32> {
+    let mean_square = values.iter().map(|x| x * x).sum::<f32>() / values.len() as f32;
+    let inv = (mean_square + 1e-5).sqrt().recip();
+    values.iter().zip(gain).map(|(x, g)| x * inv * g).collect()
+}
+
 pub fn eval_integer_sequence(
     cfg: &RecurrentConfig,
     params: &[Vec<f32>],
     tokens: &[usize],
     active_expert_cap: Option<usize>,
 ) -> Result<IntEvalReport, String> {
+    if cfg.recall != RecallMode::None || cfg.canon_taps != 0 {
+        return Err("packed projection evaluation does not implement recall or Canon taps".into());
+    }
     let specs = cfg.param_specs();
     let mut map = std::collections::BTreeMap::new();
     for ((name, _), vals) in specs.into_iter().zip(params.iter()) {
@@ -1026,12 +1129,27 @@ pub fn eval_integer_sequence(
                 shifted[c] = state_p[li][c] + (x[c] - state_p[li][c]) * m;
                 state_p[li][c] = x[c];
             }
-            let (xq, xsc) = quantize_act_for_pack(&shifted, cfg.pack)?;
+            let xn = normalize(&shifted, map[&format!("l{li}_rms_mix")]);
+            let (xq, xsc) = quantize_act_for_pack(&xn, cfg.pack)?;
             let (wz_q, wz_s) = q_mat(&format!("l{li}_wz"), d, d)?;
             let (wv_q, wv_s) = q_mat(&format!("l{li}_wv"), d, d)?;
             let (wo_q, wo_s) = q_mat(&format!("l{li}_wo"), d, d)?;
-            let z_i = packed_int_matvec(&wz_q, &wz_s, &xq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
-            let v_i = packed_int_matvec(&wv_q, &wv_s, &xq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
+            let z_i = packed_int_matvec(
+                &wz_q,
+                &wz_s,
+                &xq,
+                cfg.pack,
+                RoundingRule::HalfUpCarry,
+                &mut bounds,
+            )?;
+            let v_i = packed_int_matvec(
+                &wv_q,
+                &wv_s,
+                &xq,
+                cfg.pack,
+                RoundingRule::HalfUpCarry,
+                &mut bounds,
+            )?;
             let mut h_out = vec![0.0f32; d];
             for c in 0..d {
                 let zf = 1.0 / (1.0 + (-(f32::from(z_i[c]) * xsc)).exp());
@@ -1040,18 +1158,40 @@ pub fn eval_integer_sequence(
                 h_out[c] = state_h[li][c];
             }
             let (hq, hsc) = quantize_act_for_pack(&h_out, cfg.pack)?;
-            let o_i = packed_int_matvec(&wo_q, &wo_s, &hq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
+            let o_i = packed_int_matvec(
+                &wo_q,
+                &wo_s,
+                &hq,
+                cfg.pack,
+                RoundingRule::HalfUpCarry,
+                &mut bounds,
+            )?;
             for (xc, &ov) in x.iter_mut().zip(&o_i) {
                 *xc += f32::from(ov) * hsc;
             }
 
             // Shared FFN
-            let (fq, fsc) = quantize_act_for_pack(&x, cfg.pack)?;
+            let xf = normalize(&x, map[&format!("l{li}_rms_ffn")]);
+            let (fq, fsc) = quantize_act_for_pack(&xf, cfg.pack)?;
             let (w1_q, w1_s) = q_mat(&format!("l{li}_w1_sh"), h, d)?;
             let (w3_q, w3_s) = q_mat(&format!("l{li}_w3_sh"), h, d)?;
             let (w2_q, w2_s) = q_mat(&format!("l{li}_w2_sh"), d, h)?;
-            let g1 = packed_int_matvec(&w1_q, &w1_s, &fq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
-            let g3 = packed_int_matvec(&w3_q, &w3_s, &fq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
+            let g1 = packed_int_matvec(
+                &w1_q,
+                &w1_s,
+                &fq,
+                cfg.pack,
+                RoundingRule::HalfUpCarry,
+                &mut bounds,
+            )?;
+            let g3 = packed_int_matvec(
+                &w3_q,
+                &w3_s,
+                &fq,
+                cfg.pack,
+                RoundingRule::HalfUpCarry,
+                &mut bounds,
+            )?;
             let mut mid = vec![0.0f32; h];
             for c in 0..h {
                 let a = f32::from(g1[c]) * fsc;
@@ -1066,7 +1206,14 @@ pub fn eval_integer_sequence(
                 mid[c] = (a / (1.0 + (-a).exp())) * u;
             }
             let (mq, msc) = quantize_act_for_pack(&mid, cfg.pack)?;
-            let d_i = packed_int_matvec(&w2_q, &w2_s, &mq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
+            let d_i = packed_int_matvec(
+                &w2_q,
+                &w2_s,
+                &mq,
+                cfg.pack,
+                RoundingRule::HalfUpCarry,
+                &mut bounds,
+            )?;
             for (xc, &dv) in x.iter_mut().zip(&d_i) {
                 *xc += f32::from(dv) * msc;
             }
@@ -1078,8 +1225,16 @@ pub fn eval_integer_sequence(
                     RoutingMode::HashBigram => b2 % pool,
                     _ => (0..pool)
                         .max_by(|&a, &b| {
-                            let da: f32 = r_flat[a * d..(a + 1) * d].iter().zip(&x).map(|(w, v)| w * v).sum();
-                            let db: f32 = r_flat[b * d..(b + 1) * d].iter().zip(&x).map(|(w, v)| w * v).sum();
+                            let da: f32 = r_flat[a * d..(a + 1) * d]
+                                .iter()
+                                .zip(&xf)
+                                .map(|(w, v)| w * v)
+                                .sum();
+                            let db: f32 = r_flat[b * d..(b + 1) * d]
+                                .iter()
+                                .zip(&xf)
+                                .map(|(w, v)| w * v)
+                                .sum();
                             da.total_cmp(&db)
                         })
                         .unwrap_or(0),
@@ -1088,7 +1243,14 @@ pub fn eval_integer_sequence(
                     RoutingMode::HashBigram => b2 % pool,
                     _ => {
                         let (rq, rs) = q_mat(&format!("l{li}_router"), e, d)?;
-                        let r_i = packed_int_matvec(&rq, &rs, &fq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
+                        let r_i = packed_int_matvec(
+                            &rq,
+                            &rs,
+                            &fq,
+                            cfg.pack,
+                            RoundingRule::HalfUpCarry,
+                            &mut bounds,
+                        )?;
                         r_i.iter()
                             .take(pool)
                             .enumerate()
@@ -1104,7 +1266,14 @@ pub fn eval_integer_sequence(
 
                 let (wup_q, wup_s) = q_mat(&format!("l{li}_wup_e{int_exp}"), h, d)?;
                 let (wdn_q, wdn_s) = q_mat(&format!("l{li}_wdown_e{int_exp}"), d, h)?;
-                let u_i = packed_int_matvec(&wup_q, &wup_s, &fq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
+                let u_i = packed_int_matvec(
+                    &wup_q,
+                    &wup_s,
+                    &fq,
+                    cfg.pack,
+                    RoundingRule::HalfUpCarry,
+                    &mut bounds,
+                )?;
                 let u_f: Vec<f32> = u_i
                     .iter()
                     .map(|&v| {
@@ -1113,7 +1282,14 @@ pub fn eval_integer_sequence(
                     })
                     .collect();
                 let (uq, usc) = quantize_act_for_pack(&u_f, cfg.pack)?;
-                let dn_i = packed_int_matvec(&wdn_q, &wdn_s, &uq, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
+                let dn_i = packed_int_matvec(
+                    &wdn_q,
+                    &wdn_s,
+                    &uq,
+                    cfg.pack,
+                    RoundingRule::HalfUpCarry,
+                    &mut bounds,
+                )?;
                 for (xc, &dv) in x.iter_mut().zip(&dn_i) {
                     *xc += f32::from(dv) * usc;
                 }
@@ -1128,11 +1304,27 @@ pub fn eval_integer_sequence(
             }
         }
 
-        let (fin_q, fin_sc) = quantize_act_for_pack(&x, cfg.pack)?;
-        let logits_i = packed_int_matvec(&whead_q, &whead_s, &fin_q, cfg.pack, RoundingRule::HalfUpCarry, &mut bounds)?;
-        let logits_f: Vec<f64> = logits_i.iter().map(|&lv| f64::from(lv) * f64::from(fin_sc)).collect();
+        let x_fin = normalize(&x, map["rms_final"]);
+        let (fin_q, fin_sc) = quantize_act_for_pack(&x_fin, cfg.pack)?;
+        let logits_i = packed_int_matvec(
+            &whead_q,
+            &whead_s,
+            &fin_q,
+            cfg.pack,
+            RoundingRule::HalfUpCarry,
+            &mut bounds,
+        )?;
+        let logits_f: Vec<f64> = logits_i
+            .iter()
+            .map(|&lv| f64::from(lv) * f64::from(fin_sc))
+            .collect();
         let max_l = logits_f.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let lse = max_l + logits_f.iter().map(|&lv| (lv - max_l).exp()).sum::<f64>().ln();
+        let lse = max_l
+            + logits_f
+                .iter()
+                .map(|&lv| (lv - max_l).exp())
+                .sum::<f64>()
+                .ln();
         total_nll += lse - logits_f[tgt];
         scored += 1;
 
@@ -1215,7 +1407,8 @@ pub struct RecurrentExportRun<'a> {
 /// held-out file for this family; it does not claim the package was scored on it
 /// (`eval_sealed_sha256` stays `none`).
 pub const RECURRENT_SEALED_PATH: &str = "test/sealed/harbor-fact-families-v1.tsv";
-pub const RECURRENT_SEALED_SHA256: &str = "06a05ffcdb9ccedac3ff764fcc47892851163d799da562444429161316aac53c";
+pub const RECURRENT_SEALED_SHA256: &str =
+    "06a05ffcdb9ccedac3ff764fcc47892851163d799da562444429161316aac53c";
 
 /// Deterministic bytes for a list of token sequences in the order given:
 /// `u32` LE sequence count, then per sequence a `u32` LE length and its ids as `u32` LE.
@@ -1265,19 +1458,20 @@ pub fn export_recurrent_package(
     let mut tensors = Vec::new();
     let mut layers = Vec::new();
 
-    let mut write_t = |tname: &str, fmt: TensorFormat, shape: Vec<usize>, bytes: &[u8]| -> Result<(), String> {
-        let rel = format!("tensors/{tname}.t4t");
-        fs::write(out_dir.join(&rel), bytes).map_err(|e| format!("write {tname}: {e}"))?;
-        tensors.push(TensorSpec {
-            name: tname.to_string(),
-            rel_path: rel,
-            format: fmt,
-            shape,
-            bytes: bytes.len(),
-            sha256: sha256_hex(bytes),
-        });
-        Ok(())
-    };
+    let mut write_t =
+        |tname: &str, fmt: TensorFormat, shape: Vec<usize>, bytes: &[u8]| -> Result<(), String> {
+            let rel = format!("tensors/{tname}.t4t");
+            fs::write(out_dir.join(&rel), bytes).map_err(|e| format!("write {tname}: {e}"))?;
+            tensors.push(TensorSpec {
+                name: tname.to_string(),
+                rel_path: rel,
+                format: fmt,
+                shape,
+                bytes: bytes.len(),
+                sha256: sha256_hex(bytes),
+            });
+            Ok(())
+        };
 
     // Standard 1,152-byte LUT block matching src/pkg_runtime.s
     let mut luts = Vec::with_capacity(1152);
@@ -1290,7 +1484,11 @@ pub fn export_recurrent_package(
     }
     for i in 0..256usize {
         let x = (i as f64 - 128.0) / 32.0;
-        luts.push(((1.0 / (1.0 + (-x).exp())) * 255.0).round().clamp(1.0, 254.0) as u8);
+        luts.push(
+            ((1.0 / (1.0 + (-x).exp())) * 255.0)
+                .round()
+                .clamp(1.0, 254.0) as u8,
+        );
     }
     for m in 0..128usize {
         luts.push(((m * m) >> 7).min(127) as u8);
@@ -1312,14 +1510,26 @@ pub fn export_recurrent_package(
         scale_tensor: None,
     });
     write_t("input", TensorFormat::U8, vec![3], &[1, 2, 3])?;
-    write_t("init_state", TensorFormat::I16Le, vec![d * 2], &vec![0u8; d * 4])?;
+    write_t(
+        "init_state",
+        TensorFormat::I16Le,
+        vec![d * 2],
+        &vec![0u8; d * 4],
+    )?;
 
     let quant_i8_tbl = |raw: &[f32]| -> Vec<u8> {
         let max = raw.iter().map(|v| v.abs()).fold(1e-6f32, f32::max);
         let sc = max / 96.0;
-        raw.iter().map(|&v| ((v / sc).round().clamp(-96.0, 96.0) as i8) as u8).collect()
+        raw.iter()
+            .map(|&v| ((v / sc).round().clamp(-96.0, 96.0) as i8) as u8)
+            .collect()
     };
-    write_t("emb", TensorFormat::I8, vec![v, d], &quant_i8_tbl(map["emb"]))?;
+    write_t(
+        "emb",
+        TensorFormat::I8,
+        vec![v, d],
+        &quant_i8_tbl(map["emb"]),
+    )?;
     layers.push(LayerSpec {
         index: layers.len(),
         op: LayerOp::Embed,
@@ -1354,7 +1564,14 @@ pub fn export_recurrent_package(
         ("wz", "sz", "l0_wz", d, d, LayerOp::T3Proj),
         ("wv", "sv", "l0_wv", d, d, LayerOp::T3Proj),
         ("wo", "so", "l0_wo", d, d, LayerOp::T3Proj),
-        ("wrouter", "sr", "l0_router", cfg.experts.max(2), d, LayerOp::T3Proj),
+        (
+            "wrouter",
+            "sr",
+            "l0_router",
+            cfg.experts.max(2),
+            d,
+            LayerOp::T3Proj,
+        ),
         ("wup_e0", "su0", "l0_wup_e0", h, d, LayerOp::T3Proj),
         ("wdown_e0", "sd0", "l0_wdown_e0", d, h, LayerOp::T3Proj),
         ("wup_e1", "su1", "l0_wup_e1", h, d, LayerOp::T3Proj),
@@ -1450,12 +1667,27 @@ fn train_steps(
     lr: f64,
     dev: &Device,
 ) -> Result<(Vec<Vec<f32>>, f64), String> {
+    train_segment(cfg, init_host, seqs, 0..steps, |_| lr, dev, seq_loss)
+}
+
+// SGD has no momentum state. A fork needs only weights and the absolute
+// update index, which also selects the example and nested expert budget.
+fn train_segment(
+    cfg: &RecurrentConfig,
+    init_host: Vec<Vec<f32>>,
+    seqs: &[Vec<usize>],
+    steps: std::ops::Range<usize>,
+    rate: impl Fn(usize) -> f64,
+    dev: &Device,
+    objective: impl Fn(Tensor<2>, &[usize], &Device) -> Tensor<1>,
+) -> Result<(Vec<Vec<f32>>, f64), String> {
     let mut flat: Vec<Tensor<1>> = init_host
         .into_iter()
         .map(|v| Tensor::from_data(TensorData::new(v.clone(), [v.len()]), dev).require_grad())
         .collect();
     let mut last_loss = 0.0f64;
-    for step in 0..steps {
+    for step in steps {
+        let lr = rate(step);
         let seq = &seqs[step % seqs.len()];
         let cap = if cfg.routing == RoutingMode::NestedDropout {
             let counts = [2usize, 4, 8];
@@ -1464,7 +1696,7 @@ fn train_steps(
             None
         };
         let (logits, _) = forward_sequence(cfg, &flat, &seq[..seq.len() - 1], None, cap, dev);
-        let loss = seq_loss(logits, &seq[1..], dev);
+        let loss = objective(logits, &seq[1..], dev);
         last_loss = f64::from(loss.clone().into_scalar::<f32>());
         if !last_loss.is_finite() {
             return Err(format!("non-finite recurrent loss at step {step}"));
@@ -1504,13 +1736,22 @@ pub fn run_check(args: &[String]) -> Result<String, String> {
         .iter()
         .map(|v| Tensor::from_data(TensorData::new(v.clone(), [v.len()]), &dev).require_grad())
         .collect();
-    let (logits, full_state) = forward_sequence(&cfg, &flat, &seq[..seq.len() - 1], None, None, &dev);
+    let (logits, full_state) =
+        forward_sequence(&cfg, &flat, &seq[..seq.len() - 1], None, None, &dev);
     let loss = seq_loss(logits.clone(), &seq[1..], &dev);
     let base_loss = f64::from(loss.clone().into_scalar::<f32>());
     let grads = loss.backward();
     let specs = cfg.param_specs();
     let eps = 1e-3f32;
-    let probe_names = ["emb", "l0_mu", "l0_canon_mix", "l0_wz", "l0_wv", "l1_rec_q", "whead"];
+    let probe_names = [
+        "emb",
+        "l0_mu",
+        "l0_canon_mix",
+        "l0_wz",
+        "l0_wv",
+        "l1_rec_q",
+        "whead",
+    ];
     let mut max_err = 0.0f64;
     for pname in probe_names {
         let fam_idx = specs
@@ -1553,8 +1794,14 @@ pub fn run_check(args: &[String]) -> Result<String, String> {
     let (_, mid_state) = forward_sequence(&cfg, &flat_ng, &seq[..3], None, None, &dev);
     let blob_bytes = mid_state.to_bytes();
     let restored = RecurrentStateBlob::from_bytes(&blob_bytes, &cfg)?;
-    let (tail_logits, tail_state) =
-        forward_sequence(&cfg, &flat_ng, &seq[3..seq.len() - 1], Some(&restored), None, &dev);
+    let (tail_logits, tail_state) = forward_sequence(
+        &cfg,
+        &flat_ng,
+        &seq[3..seq.len() - 1],
+        Some(&restored),
+        None,
+        &dev,
+    );
     let full_v: Vec<f32> = logits.into_data().try_to_vec::<f32>().unwrap();
     let tail_v: Vec<f32> = tail_logits.into_data().try_to_vec::<f32>().unwrap();
     let tail_start = 3 * cfg.vocab;
@@ -1570,7 +1817,8 @@ pub fn run_check(args: &[String]) -> Result<String, String> {
         .zip(tail_state.h.iter().flatten())
         .map(|(a, b)| (a - b).abs())
         .fold(0.0f32, f32::max);
-    if max_state_diff > 1e-5 || max_h_diff > 1e-5 || full_state.to_bytes().len() != blob_bytes.len() {
+    if max_state_diff > 1e-5 || max_h_diff > 1e-5 || full_state.to_bytes().len() != blob_bytes.len()
+    {
         return Err(format!(
             "state blob resume mismatch: max_logit_diff={max_state_diff} max_h_diff={max_h_diff}"
         ));
@@ -1582,7 +1830,8 @@ pub fn run_check(args: &[String]) -> Result<String, String> {
     let ckpt_path = tmp_dir.join("step2.t4sr");
     let seqs = vec![seq.clone()];
     let straight_steps = 4usize;
-    let (straight, loss_straight) = train_steps(&cfg, host_p.clone(), &seqs, straight_steps, 0.05, &dev)?;
+    let (straight, loss_straight) =
+        train_steps(&cfg, host_p.clone(), &seqs, straight_steps, 0.05, &dev)?;
     let (half1, _) = train_steps(&cfg, host_p.clone(), &seqs, 2, 0.05, &dev)?;
     save_checkpoint(&ckpt_path, &cfg, 2, &half1)?;
     let (step_r, loaded) = load_checkpoint(&ckpt_path, &cfg)?;
@@ -1653,59 +1902,43 @@ fn make_name_binding_stream(seed: u64, count: usize, vocab: usize) -> Vec<Vec<us
     out
 }
 
-/// `recurrent-e4`: compare None vs GatedDelta recall head vs WindowAttn control on name-binding (#130).
-pub fn run_e4(args: &[String]) -> Result<String, String> {
-    let backend = flag(args, "--backend").unwrap_or_else(|| default_backend().into());
-    let dev = device(&backend)?;
-    let steps: usize = flag(args, "--steps").and_then(|s| s.parse().ok()).unwrap_or(16);
-    let train_seqs = make_name_binding_stream(1301, 8, 24);
-    let dev_seqs = make_name_binding_stream(1302, 8, 24);
+mod recall;
+pub use recall::run_e4;
 
-    let mut out = format!("recurrent-e4 (#130, backend={backend}, steps={steps}, synthetic name-binding):\n");
-    for mode in [
-        RecallMode::None,
-        RecallMode::GatedDelta(6),
-        RecallMode::WindowAttn(16),
-    ] {
-        let cfg = RecurrentConfig {
-            vocab: 24,
-            dim: 12,
-            hidden: 18,
-            layers: 2,
-            experts: 1,
-            canon_taps: 3,
-            recall: mode,
-            lookup: LookupMode::None,
-            routing: RoutingMode::Dense,
-            pack: PackMode::T3,
-        };
-        let init = init_params_host(&cfg, 130);
-        let (trained, tr_loss) = train_steps(&cfg, init, &train_seqs, steps, 0.12, &dev)?;
-        let flat: Vec<Tensor<1>> = trained
-            .iter()
-            .map(|v| Tensor::from_data(TensorData::new(v.clone(), [v.len()]), &dev))
-            .collect();
-        let mut recall_nll = 0.0f64;
-        for seq in &dev_seqs {
-            let (lg, _) = forward_sequence(&cfg, &flat, &seq[..seq.len() - 1], None, None, &dev);
-            let n = seq.len() - 1;
-            let last: Vec<f32> = lg.slice([n - 1..n, 0..cfg.vocab]).into_data().try_to_vec::<f32>().unwrap();
-            let max_v = last.iter().copied().fold(f32::NEG_INFINITY, f32::max) as f64;
-            let lse = max_v + last.iter().map(|&x| (f64::from(x) - max_v).exp()).sum::<f64>().ln();
-            recall_nll += lse - f64::from(last[seq[n]]);
-        }
-        let recall_bpb = (recall_nll / dev_seqs.len() as f64) / std::f64::consts::LN_2;
-        let _ = writeln!(
-            &mut out,
-            "  {:<16} | params={:>5} | rom={:>5} B | train_loss={tr_loss:.4} | dev_recall_bpb={recall_bpb:.4}",
-            mode.label(),
-            cfg.total_params(),
-            cfg.estimated_rom_bytes()
-        );
-    }
-    Ok(out.trim_end().to_string())
+// Hold every shared tensor fixed at initialization. Adding e.g. an input table
+// would otherwise advance the generator before the first shared projection.
+fn paired_init(cfg: &RecurrentConfig, seed: u64) -> Vec<Vec<f32>> {
+    let base = RecurrentConfig {
+        recall: RecallMode::None,
+        lookup: LookupMode::None,
+        ..cfg.clone()
+    };
+    let shared: std::collections::BTreeMap<_, _> = base
+        .param_specs()
+        .into_iter()
+        .zip(init_params_host(&base, seed))
+        .collect();
+    cfg.param_specs()
+        .into_iter()
+        .zip(init_params_host(cfg, seed ^ 0xa51c_1280))
+        .map(|(spec, extra)| shared.get(&spec).cloned().unwrap_or(extra))
+        .collect()
 }
 
+fn study_number(
+    args: &[String],
+    name: &str,
+    default: usize,
+    range: std::ops::RangeInclusive<usize>,
+) -> Result<usize, String> {
+    if !args.iter().any(|arg| arg == name) {
+        return Ok(default);
+    }
+    flag(args, name)
+        .and_then(|s| s.parse().ok())
+        .filter(|n| range.contains(n))
+        .ok_or_else(|| format!("{name} requires an integer in {range:?}"))
+}
 /// Shared label for the three toy studies below. They train a few SGD steps on a
 /// handful of synthetic sequences, so their numbers only show that the pipeline runs.
 const TOY_STUDY_NOTE: &str = "pipeline smoke test only, not evidence about a real model";
@@ -1720,7 +1953,12 @@ struct ToyStreams {
 
 /// Build the synthetic train stream and a separately seeded dev stream, and refuse to
 /// continue if any dev sequence also appears in the training stream.
-fn toy_streams(train_seed: u64, dev_seed: u64, count: usize, vocab: usize) -> Result<ToyStreams, String> {
+fn toy_streams(
+    train_seed: u64,
+    dev_seed: u64,
+    count: usize,
+    vocab: usize,
+) -> Result<ToyStreams, String> {
     let train = make_name_binding_stream(train_seed, count, vocab);
     let dev = make_name_binding_stream(dev_seed, count, vocab);
     if let Some(shared) = dev.iter().position(|d| train.contains(d)) {
@@ -1758,7 +1996,9 @@ fn flip_pct(rep: &IntEvalReport) -> f64 {
 pub fn run_moe_bakeoff(args: &[String]) -> Result<String, String> {
     let backend = flag(args, "--backend").unwrap_or_else(|| default_backend().into());
     let dev = device(&backend)?;
-    let steps: usize = flag(args, "--steps").and_then(|s| s.parse().ok()).unwrap_or(12);
+    let steps: usize = flag(args, "--steps")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(12);
     let (train_seed, dev_seed, vocab) = (1310u64, 1312u64, 24usize);
     let streams = toy_streams(train_seed, dev_seed, 6, vocab)?;
 
@@ -1789,9 +2029,16 @@ pub fn run_moe_bakeoff(args: &[String]) -> Result<String, String> {
         let init = init_params_host(&cfg, 131);
         let (trained, _) = train_steps(&cfg, init, &streams.train, steps, 0.08, &dev)?;
         let arms: Vec<(String, Option<usize>)> = if routing == RoutingMode::NestedDropout {
-            [2usize, 4, 8].iter().map(|&cap| (format!("nested-pool={cap}"), Some(cap))).collect()
+            [2usize, 4, 8]
+                .iter()
+                .map(|&cap| (format!("nested-pool={cap}"), Some(cap)))
+                .collect()
         } else {
-            let label = if lookup != LookupMode::None { lookup.label() } else { routing.label() };
+            let label = if lookup != LookupMode::None {
+                lookup.label()
+            } else {
+                routing.label()
+            };
             vec![(label.to_string(), None)]
         };
         for (label, cap) in arms {
@@ -1818,7 +2065,9 @@ pub fn run_moe_bakeoff(args: &[String]) -> Result<String, String> {
 pub fn run_pack_study(args: &[String]) -> Result<String, String> {
     let backend = flag(args, "--backend").unwrap_or_else(|| default_backend().into());
     let dev = device(&backend)?;
-    let steps: usize = flag(args, "--steps").and_then(|s| s.parse().ok()).unwrap_or(12);
+    let steps: usize = flag(args, "--steps")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(12);
     let (train_seed, dev_seed, vocab) = (1330u64, 1332u64, 24usize);
     let streams = toy_streams(train_seed, dev_seed, 6, vocab)?;
 
@@ -1837,7 +2086,7 @@ pub fn run_pack_study(args: &[String]) -> Result<String, String> {
     ] {
         let cfg = RecurrentConfig {
             vocab,
-            dim: 15, // divisible by 3 and 5!
+            dim: 15,    // divisible by 3 and 5!
             hidden: 20, // divisible by 4 and 5!
             layers: 2,
             experts,
@@ -1857,10 +2106,20 @@ pub fn run_pack_study(args: &[String]) -> Result<String, String> {
             tb.max_abs_accum.max(db.max_abs_accum),
             tb.rows_checked + db.rows_checked
         );
-        if let Some(l1) = tb.p1_max_group_l1.into_iter().chain(db.p1_max_group_l1).max() {
+        if let Some(l1) = tb
+            .p1_max_group_l1
+            .into_iter()
+            .chain(db.p1_max_group_l1)
+            .max()
+        {
             let _ = write!(&mut bounds, " | max_group5_l1={l1}/127");
         }
-        if let Some(zeros) = tb.p2_min_group_zeros.into_iter().chain(db.p2_min_group_zeros).min() {
+        if let Some(zeros) = tb
+            .p2_min_group_zeros
+            .into_iter()
+            .chain(db.p2_min_group_zeros)
+            .min()
+        {
             let _ = write!(&mut bounds, " | min_group5_zeros={zeros} (floor 2)");
         }
         let _ = writeln!(
@@ -1875,11 +2134,18 @@ pub fn run_pack_study(args: &[String]) -> Result<String, String> {
     Ok(out.trim_end().to_string())
 }
 
+mod cooldown;
+
 /// `rom-capacity-study`: #132 E5 6-arm ROM lookup memory benchmark (arms a..f). Toy synthetic study.
 pub fn run_rom_capacity_study(args: &[String]) -> Result<String, String> {
+    if args.iter().any(|a| a == "--cooldowns") {
+        return cooldown::run(args);
+    }
     let backend = flag(args, "--backend").unwrap_or_else(|| default_backend().into());
     let dev = device(&backend)?;
-    let steps: usize = flag(args, "--steps").and_then(|s| s.parse().ok()).unwrap_or(12);
+    let steps: usize = flag(args, "--steps")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(12);
     let (train_seed, dev_seed, vocab) = (1320u64, 1322u64, 24usize);
     let streams = toy_streams(train_seed, dev_seed, 6, vocab)?;
 
@@ -1907,7 +2173,7 @@ pub fn run_rom_capacity_study(args: &[String]) -> Result<String, String> {
             routing: RoutingMode::Dense,
             pack: PackMode::T3,
         };
-        let init = init_params_host(&cfg, 132);
+        let init = paired_init(&cfg, 132);
         let (trained, _) = train_steps(&cfg, init, &streams.train, steps, 0.08, &dev)?;
         let train_rep = eval_integer_sequence(&cfg, &trained, &streams.train_eval, None)?;
         let dev_rep = eval_integer_sequence(&cfg, &trained, &streams.dev_eval, None)?;
@@ -1928,8 +2194,108 @@ mod tests {
     use super::*;
 
     #[test]
+    fn packed_evaluation_uses_trained_norms_and_refuses_unimplemented_layers() {
+        let mut cfg = RecurrentConfig::tiny_default();
+        let tokens = [1, 5, 15, 2, 19, 6, 5, 15];
+        for mode in [
+            RecallMode::GatedDelta(6),
+            RecallMode::WindowAttn(16),
+            RecallMode::None,
+        ] {
+            cfg.recall = mode;
+            assert!(
+                eval_integer_sequence(&cfg, &init_params_host(&cfg, 13), &tokens, None).is_err()
+            );
+        }
+        cfg.canon_taps = 0;
+        cfg.routing = RoutingMode::Dense;
+        let params = init_params_host(&cfg, 13);
+        let score = |weights: &[Vec<f32>]| {
+            eval_integer_sequence(&cfg, weights, &tokens, None)
+                .unwrap()
+                .bpb
+        };
+        let original = score(&params);
+        for name in ["l0_rms_mix", "l0_rms_ffn", "rms_final"] {
+            let index = cfg
+                .param_specs()
+                .iter()
+                .position(|(n, _)| n == name)
+                .unwrap();
+            let mut changed = params.clone();
+            changed[index].fill(0.0);
+            assert_ne!(score(&changed), original, "ignored {name}");
+        }
+    }
+
+    #[test]
+    fn malformed_state_never_supplies_shape_or_window_history() {
+        let cfg = RecurrentConfig {
+            recall: RecallMode::WindowAttn(4),
+            ..RecurrentConfig::tiny_default()
+        };
+        let valid = RecurrentStateBlob::zeros(&cfg).to_bytes();
+        let decode = |bytes: &[u8]| RecurrentStateBlob::from_bytes(bytes, &cfg);
+        assert!(decode(&valid).is_ok());
+        for len in [0, 8, 70, 74, 80, 116, valid.len() - 4, valid.len() - 1] {
+            assert!(decode(&valid[..len]).is_err());
+        }
+        for (at, value) in [
+            (72, cfg.vocab as u32),
+            (80, u32::MAX),
+            (84, u32::MAX),
+            (88, f32::NAN.to_bits()),
+            (valid.len() - 4, 5),
+            (valid.len() - 8, 1),
+        ] {
+            let mut bytes = valid.clone();
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+            assert!(decode(&bytes).is_err(), "offset {at}");
+        }
+        let mut bytes = valid;
+        bytes[..8].copy_from_slice(STATE_BLOB_MAGIC);
+        assert!(decode(&bytes).is_err());
+        bytes[..8].copy_from_slice(WINDOW_BLOB_MAGIC);
+        bytes.extend_from_slice(&[0; 4]);
+        assert!(decode(&bytes).is_err());
+    }
+
+    #[test]
+    fn window_state_survives_chunk_boundaries_before_and_after_eviction() {
+        let cfg = RecurrentConfig {
+            recall: RecallMode::WindowAttn(4),
+            routing: RoutingMode::Dense,
+            experts: 1,
+            ..RecurrentConfig::tiny_default()
+        };
+        let dev = device("cpu").unwrap();
+        let flat: Vec<Tensor<1>> = init_params_host(&cfg, 130)
+            .into_iter()
+            .map(|v| Tensor::from_data(TensorData::new(v.clone(), [v.len()]), &dev))
+            .collect();
+        let tokens = [1, 8, 14, 2, 17, 3, 9, 4, 10];
+        let (logits, final_state) = forward_sequence(&cfg, &flat, &tokens, None, None, &dev);
+        let full = logits.into_data().try_to_vec::<f32>().unwrap();
+        for split in [1, 3, 4, 5, 8] {
+            let (_, mid) = forward_sequence(&cfg, &flat, &tokens[..split], None, None, &dev);
+            let bytes = mid.to_bytes();
+            assert_eq!(bytes.len(), final_state.to_bytes().len());
+            let restored = RecurrentStateBlob::from_bytes(&bytes, &cfg).unwrap();
+            let (tail, state) =
+                forward_sequence(&cfg, &flat, &tokens[split..], Some(&restored), None, &dev);
+            let tail = tail.into_data().try_to_vec::<f32>().unwrap();
+            assert!(
+                tail == full[split * cfg.vocab..],
+                "changed tail at split {split}"
+            );
+            assert_eq!(state.to_bytes(), final_state.to_bytes());
+        }
+    }
+
+    #[test]
     fn recurrent_check_gradient_resume_state_and_pkg_export_pass() {
-        let report = run_check(&["recurrent-check".into(), "--backend".into(), "cpu".into()]).unwrap();
+        let report =
+            run_check(&["recurrent-check".into(), "--backend".into(), "cpu".into()]).unwrap();
         assert!(report.contains("gradient check"), "{report}");
         assert!(report.contains("t4s-pkg-v1 export verified"), "{report}");
     }
@@ -1937,7 +2303,9 @@ mod tests {
     #[test]
     fn packing_p1_and_p2_enforce_exact_bounds_and_reject_violations() {
         // P1: per-5-group activation L1 <= 127
-        let big_act = vec![120.0f32, -120.0, 120.0, -120.0, 120.0, 10.0, 20.0, 30.0, 40.0, 50.0];
+        let big_act = vec![
+            120.0f32, -120.0, 120.0, -120.0, 120.0, 10.0, 20.0, 30.0, 40.0, 50.0,
+        ];
         let (q, _) = quantize_act_for_pack(&big_act, PackMode::T5P1ActClip).unwrap();
         for chunk in q.chunks(5) {
             let l1: i32 = chunk.iter().map(|&v| i32::from(v.unsigned_abs())).sum();
@@ -1945,7 +2313,15 @@ mod tests {
         }
         // Reject unclipped vector under T5P1ActClip
         let bad_x = vec![40i8; 5]; // L1 = 200 > 127
-        let err = packed_int_matvec(&[vec![1i8; 5]], &[(1024, 10)], &bad_x, PackMode::T5P1ActClip, RoundingRule::HalfUpCarry, &mut BoundTrace::default()).unwrap_err();
+        let err = packed_int_matvec(
+            &[vec![1i8; 5]],
+            &[(1024, 10)],
+            &bad_x,
+            PackMode::T5P1ActClip,
+            RoundingRule::HalfUpCarry,
+            &mut BoundTrace::default(),
+        )
+        .unwrap_err();
         assert!(err.contains("T5-P1 accumulator bound"), "{err}");
 
         // P2: every 5-trit group has at least 2 zeros
@@ -1956,27 +2332,75 @@ mod tests {
         }
         // Reject 5-trit group with fewer than 2 zeros
         let bad_w = vec![1i8, -1, 1, -1, 1];
-        let err2 = packed_int_matvec(&[bad_w], &[(1024, 10)], &[10i8; 5], PackMode::T5P2TwoZeros, RoundingRule::HalfUpCarry, &mut BoundTrace::default()).unwrap_err();
+        let err2 = packed_int_matvec(
+            &[bad_w],
+            &[(1024, 10)],
+            &[10i8; 5],
+            PackMode::T5P2TwoZeros,
+            RoundingRule::HalfUpCarry,
+            &mut BoundTrace::default(),
+        )
+        .unwrap_err();
         assert!(err2.contains("fewer than 2 zeros"), "{err2}");
     }
 
     #[test]
     fn e4_moe_pack_and_e5_experiment_runners_succeed_on_cpu() {
-        let e4 = run_e4(&["--backend".into(), "cpu".into(), "--steps".into(), "2".into()]).unwrap();
+        let e4 = run_e4(&[
+            "--backend".into(),
+            "cpu".into(),
+            "--steps".into(),
+            "2".into(),
+            "--cases".into(),
+            "1".into(),
+        ])
+        .unwrap();
         assert!(e4.contains("gated-delta-6"), "{e4}");
-        let moe = run_moe_bakeoff(&["--backend".into(), "cpu".into(), "--steps".into(), "2".into()]).unwrap();
+        assert_eq!(e4.matches("correct_abstention=").count(), 15);
+        assert!(e4.contains("distance=15 direct_value=in"));
+        assert!(e4.contains("distance=16 direct_value=out"));
+        let moe = run_moe_bakeoff(&[
+            "--backend".into(),
+            "cpu".into(),
+            "--steps".into(),
+            "2".into(),
+        ])
+        .unwrap();
         // Every arm reports computed fields only; no field is a fixed result.
         assert!(!moe.contains("trainer_vs_ref"), "{moe}");
-        assert_eq!(moe.lines().filter(|l| l.contains("float->int_flips=") && l.contains("routes=[")).count(), 7, "{moe}");
+        assert_eq!(
+            moe.lines()
+                .filter(|l| l.contains("float->int_flips=") && l.contains("routes=["))
+                .count(),
+            7,
+            "{moe}"
+        );
         assert!(moe.contains("nested-pool=8"), "{moe}");
-        let pk = run_pack_study(&["--backend".into(), "cpu".into(), "--steps".into(), "2".into()]).unwrap();
+        let pk = run_pack_study(&[
+            "--backend".into(),
+            "cpu".into(),
+            "--steps".into(),
+            "2".into(),
+        ])
+        .unwrap();
         assert!(pk.contains("t5-p2"), "{pk}");
         assert!(!pk.contains("bounds=OK"), "{pk}");
-        assert_eq!(pk.lines().filter(|l| l.contains("max_abs_accum=")).count(), 4, "{pk}");
+        assert_eq!(
+            pk.lines().filter(|l| l.contains("max_abs_accum=")).count(),
+            4,
+            "{pk}"
+        );
         // The reported extremes are the measured ones and sit inside their limits.
         let field = |line: &str, key: &str| -> i64 {
-            let rest = &line[line.find(key).unwrap_or_else(|| panic!("{key} missing in {line}")) + key.len()..];
-            rest.chars().take_while(char::is_ascii_digit).collect::<String>().parse().unwrap()
+            let rest = &line[line
+                .find(key)
+                .unwrap_or_else(|| panic!("{key} missing in {line}"))
+                + key.len()..];
+            rest.chars()
+                .take_while(char::is_ascii_digit)
+                .collect::<String>()
+                .parse()
+                .unwrap()
         };
         for line in pk.lines().filter(|l| l.contains("max_abs_accum=")) {
             let acc = field(line, "max_abs_accum=");
@@ -1987,13 +2411,29 @@ mod tests {
         assert!((1..=127).contains(&field(p1, "max_group5_l1=")), "{p1}");
         let p2 = pk.lines().find(|l| l.contains("t5-p2")).unwrap();
         assert!(field(p2, "min_group5_zeros=") >= 2, "{p2}");
-        let e5 = run_rom_capacity_study(&["--backend".into(), "cpu".into(), "--steps".into(), "2".into()]).unwrap();
+        let e5 = run_rom_capacity_study(&[
+            "--backend".into(),
+            "cpu".into(),
+            "--steps".into(),
+            "2".into(),
+        ])
+        .unwrap();
         assert!(e5.contains("f:ngram+token-up"), "{e5}");
         // All three are labelled as toy synthetic smoke tests and score a held-out dev stream.
         for report in [&moe, &pk, &e5] {
-            assert!(report.lines().next().unwrap().contains("toy synthetic study"), "{report}");
+            assert!(
+                report
+                    .lines()
+                    .next()
+                    .unwrap()
+                    .contains("toy synthetic study"),
+                "{report}"
+            );
             assert!(report.contains(TOY_STUDY_NOTE), "{report}");
-            assert!(report.contains("train_int_bpb=") && report.contains("dev_int_bpb="), "{report}");
+            assert!(
+                report.contains("train_int_bpb=") && report.contains("dev_int_bpb="),
+                "{report}"
+            );
             assert!(report.contains("uniform_bpb=4.5850"), "{report}");
         }
     }
@@ -2020,7 +2460,12 @@ mod tests {
                 &params,
                 &dir.join(tag),
                 "recurrent-synthetic-fixture",
-                &RecurrentExportRun { train_seqs: seqs, updates, backend: "cpu", seed: 7 },
+                &RecurrentExportRun {
+                    train_seqs: seqs,
+                    updates,
+                    backend: "cpu",
+                    seed: 7,
+                },
             )
             .unwrap()
             .manifest
@@ -2035,9 +2480,20 @@ mod tests {
         assert_eq!(a.corpus_sha256, sha256_hex(&token_seqs_bytes(&seqs_a)));
         // Same tokens, different sequence boundaries: the length prefixes keep the digests apart.
         assert_ne!(a.corpus_sha256, b.corpus_sha256);
-        assert_eq!(a.symbol_set_sha256, sha256_hex(&token_id_table_bytes(cfg.vocab)));
-        assert!(a.symbol_set_name.starts_with("synthetic-fixture"), "{}", a.symbol_set_name);
-        assert!(a.corpus_source.starts_with("synthetic-fixture"), "{}", a.corpus_source);
+        assert_eq!(
+            a.symbol_set_sha256,
+            sha256_hex(&token_id_table_bytes(cfg.vocab))
+        );
+        assert!(
+            a.symbol_set_name.starts_with("synthetic-fixture"),
+            "{}",
+            a.symbol_set_name
+        );
+        assert!(
+            a.corpus_source.starts_with("synthetic-fixture"),
+            "{}",
+            a.corpus_source
+        );
         // No sealed score is claimed; the binding only names the family's held-out file.
         assert_eq!(a.eval_sealed_sha256, None);
         assert_eq!(a.sealed[0].path, RECURRENT_SEALED_PATH);
@@ -2045,7 +2501,9 @@ mod tests {
 
     #[test]
     fn sealed_binding_digest_matches_the_file_in_the_repository() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(RECURRENT_SEALED_PATH);
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(RECURRENT_SEALED_PATH);
         let bytes = fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
         assert_eq!(sha256_hex(&bytes), RECURRENT_SEALED_SHA256);
     }

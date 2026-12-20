@@ -1154,7 +1154,29 @@ Stop-rule verdict (`#180`): **STOP** (keep measured ternary; do not build a 2-pa
 
 Run the CPU verification commands in `tools/tokens4snes-train` (`recurrent-check`, `recurrent-e4`, `moe-bakeoff`, `pack-study`, `rom-capacity-study`; zero weight files required, tested in `Optional GPU trainer (D21, D22)` CI):
 - **`recurrent-check` (`#130`, `#104`):** 7-probe central finite-difference gradient check across `emb`, `l0_mu` token-shift, `l0_canon_mix` 3-tap Canon conv, `l0_wz`/`l0_wv` minGRU, `l1_rec_q` gated-delta recall head, and untied `whead` passes with `max_err = 0.000352 <= 0.003`. Fixed-size `T4SRST01` state export/import (`1,044 B`) matches chunked vs unchunked logits and `h` with `max_diff = 0.00e0`. Exact checkpoint resume (`2 + 2 == 4` steps) matches loss `2.707700` and all 6,012 parameters (`max_param_diff = 0.00e0`). Direct `t4s-pkg-v1` export passes `model_pkg::check_package` (`24` tensors, `3,313 B`, `manifest_sha256 = 660c014de3878006...`). The package is a synthetic fixture named `recurrent-synthetic-fixture`; its digests now cover the training sequences and the id table.
-- **`recurrent-e4`, `moe-bakeoff`, `pack-study`, `rom-capacity-study`:** run end to end on CPU as toy synthetic smoke tests of the pipeline: vocabulary `24`, six training and six separately seeded dev sequences, `12` steps. They cover the E4 recall arms (`none`, `gated-delta-6`, `window-attn-16`), the X1/X2 arms (`dense`, `hash-bigram`, `learned-router`, `lookup-experts-4`, `nested-dropout` pools `2/4/8`), the packing arms (`t3`, `t4`, `t5-p1`, `t5-p2`, with measured accumulator and group extremes inside their limits and planted bound rejections) and the six E5 lookup arms (`a` through `f`). Dev bits per byte stays at the uniform baseline (`4.585`) in every bake-off arm, so nothing here is evidence about a real model. The learned-router and nested arms flip `18%` to `25%` of routes between the float and integer paths on the dev stream. An earlier revision reported `0` trainer-vs-reference route flips; that figure was a literal in the output and has been removed. Multi-100M-token GPU training runs on local corpora and the final 4-vs-5 packing decision (`#171`) remain separate from these host verification checks.
+- `moe-bakeoff`, `pack-study` and `rom-capacity-study` use packed integer projections and float state on CPU. The scorer now applies the learned mixer, FFN and final RMSNorm gains. Previously it omitted all three and compared the packed router with a float router fed the post-FFN residual. Both routers now use the same pre-FFN input. Each 12-step test uses six training and six separately seeded development streams with vocabulary 24 (uniform 4.5850 BPB). Learned routing changed 13.64% of decisions. The nested pools of 2, 4 and 8 changed 14.29%, 9.74% and 24.68%. The six lookup arms scored 4.7456 to 4.7983 BPB. Across 45,276 rows per packing arm the largest accumulator magnitude was 958 of 32,767. P1 reached the group L1 limit of 127 and P2 reached its floor of two zeros. These are toy controls. The large corpus runs and the 4-vs-5 decision (#171) remain open.
+
+#### Recall at the window boundary
+
+Run `recurrent-e4 --backend cpu --window 16 --steps 15 --cases 4` and repeat with `--window 64`. Each distance has four matched triples with a first binding, a correction and an unseen query. Keys, values and filler use disjoint alphabets. A nearer distractor never answers the query. Only the final one-byte answer contributes to the training loss and dev BPB. Train and dev prompts use seeds 1301 and 1302 with an overlap check. Each model starts from the same shared weights. The attention window holds the query itself. At distance `window - 1` only the value is directly visible. At `window` even the value is gone.
+
+| Window | Distances from value to query | Serialized bytes for recurrence / delta / attention |
+| ---: | --- | ---: |
+| 16 | 4, 15, 16, 17, 32 | 900 / 1,044 / 2,440 |
+| 64 | 4, 63, 64, 65, 128 | 900 / 1,044 / 7,048 |
+
+All three models abstained on every query at each distance. That gives 4/4 correct abstentions but also 8/8 false abstentions per row. This short run cannot rank recall. The state regression exposed a separate defect. Splitting a windowed prompt lost its keys and values, changing logits after even one input. Tests now round-trip the [window state](math.md#recurrent-ternary-trainer-moe-routing-lookup-memory-and-p1p2-packing-bounds-130-131-132-133) across eviction and require exact remaining logits and final state. Fixed-point saturation, native cost, longer training and a game dialogue remain open (#130, #145).
+
+#### Paired lookup cooldowns
+
+`rom-capacity-study --backend cpu --cooldowns 5,20,80` trains one SGD trunk per seed and arm. Each branch takes the last 20% of its updates at a linearly declining rate, with the same absolute example indices. A regression compares the forks against independent continuous training. The no-table and hashed n-gram payload estimates are 1,680 and 2,256 bytes. The arms share 12 training streams. Each of the 24 separate development streams starts with reset state. Reported gains subtract the table score from the control in BPB. Intervals resample whole paired streams 2,000 times.
+
+| Seed | Gain at 5 | Gain at 20 | Gain at 80 (paired 95% interval) | Late / middle |
+| ---: | ---: | ---: | --- | --- |
+| 132 | 0.021621 | 0.017658 | -0.043309 [-0.109018, 0.027657] | Undefined, middle interval crosses zero |
+| 134 | -0.036324 | -0.041986 | 0.025029 [-0.030111, 0.085660] | -0.5961 |
+
+Both late intervals include zero. No table is selected. The two arms have unequal payloads and only 960 training targets per late endpoint. A matched-budget corpus comparison and per-family intervals remain open (#132).
 
 ### Fast picture planner pairwise relations and native 65816 replay (#73)
 
