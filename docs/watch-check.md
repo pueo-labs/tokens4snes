@@ -36,12 +36,28 @@ On the shorter run both cores returned to the notebook after the first concert a
 | Item | SHA-256 |
 | --- | --- |
 | TURTLE ROM | `585fe8073c59fd9415c20719a393e1dabd83008768c97812df5a5fb6e7eae674` |
-| A Good Measure ROM | `c1ad0fd11690294dc28a4e49c3e112ae6cb3a506b40e4c953b597572e4579f58` |
+| A Good Measure ROM in the original observation | `c1ad0fd11690294dc28a4e49c3e112ae6cb3a506b40e4c953b597572e4579f58` |
 | Snes9x core | `29d3df5ab3f5d26b4ac1feff67e5b8b5b2cd0ec3b8bb8cf38c34ba65b99daec7` |
 | Mesen-S core | `8083168bc455a689bee89f0a329e8d91d82e6649583791a6c69de282b19fb397` |
 | Pond event sequence, both 72,200-field runs | `e7a86b14a455a964afcc1e28e3fecd376843787a5f4de5f18f17516f5f45f57f` |
 | Songwriter event sequence, 16,000 fields, both cores | `1e50fdbf8f68462879c945fa110136666b38b18d169698f8b0322d286e45e616` |
 | Songwriter event sequence, 433,000 fields, Snes9x | `c4fd1bc19b3fd2ecec4d507219806edf83697962aca83ffb326a705210b1dcc0` |
+
+## Studio lighting replay
+
+The studio artwork changed after the original run. The current gallery
+uses this cartridge. The table above retains the original measurements.
+
+| Item | SHA-256 |
+| --- | --- |
+| A Good Measure ROM | `7b4d67e9f56c07f1d8d31e2b63386d8330b892839b328c0128f0a6306ac83e92` |
+
+With no controller input, Snes9x and Mesen-S each reproduced the
+16,000-field songwriter event digest above, including 88 changes and
+15,688 ticks. Snes9x also reproduced the 433,000-field event digest with
+37 performances, 36 returns and a longest quiet stretch of 20.033 seconds.
+It counted 432,478 ticks, two fewer than the earlier observation.
+The event digest covers state changes, not exact timing or pixel identity.
 
 ## Reading the checks
 
