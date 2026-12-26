@@ -7,9 +7,10 @@ is the starting point for the parity tiers.
 
 ## Dependency checks
 
-Dependabot checks GitHub Actions and both Cargo directories weekly. The
-[Cargo entries](../.github/dependabot.yml) group the trainer's Burn crates
-so the tensor API and compute engines can move together. The trainer uses
+Dependabot checks GitHub Actions and both Cargo directories daily on weekdays.
+[Each entry](../.github/dependabot.yml) groups minor and patch updates,
+including the trainer's Burn crates, and leaves major updates separate.
+The trainer uses
 `burn-tensor` directly and enables standard library support on autodiff,
 Flex and CubeCL. This removes the unused LibTorch chain that resolved
 [zip 0.6](https://rustsec.org/advisories/RUSTSEC-2026-0369.html) and
