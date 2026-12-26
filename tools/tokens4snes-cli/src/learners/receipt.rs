@@ -124,6 +124,7 @@ mod tests {
         for ev in canonical_200_lesson_log() {
             tm.update(ev.percepts, ev.action, ev.reward);
         }
+        assert_eq!(tm.events, 191); // 200 observations minus nine neutral probes.
         let mut image = [0xff; SRAM_8K];
         image[..256].copy_from_slice(&tm.ta);
         image[256..264].copy_from_slice(&[0x5c, 0x14, 200, 0, 0x8c, 0xab, b'T', b'M']);

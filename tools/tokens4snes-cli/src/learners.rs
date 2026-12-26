@@ -224,7 +224,7 @@ pub(crate) struct LessonEvent {
 ///   (BELL & RAIN)  -> TILT CUP (3);
 ///   (!BELL & WHISTLE) -> RING BELL (1);
 ///   (!BELL & !WHISTLE) -> HOP PERCH (2).
-///   Includes 10 reward=0 unpraised probes verifying zero self-training drift!
+///   Includes 9 unpraised probes, at every thirteenth observation.
 /// - Events 120..199: mid-session reversal! Discourage FETCH KEY on (BELL & !RAIN)
 ///   and teach RING BELL (1) instead, verifying real online unlearning & relearning.
 pub(crate) fn canonical_200_lesson_log() -> Vec<LessonEvent> {
