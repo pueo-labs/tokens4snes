@@ -1282,6 +1282,8 @@ Run `song-writer-check --core <libretro.so>` and `telegram-check --core <libretr
 
 ### On-console learners, Jackdaw, Riposte, and decision policies (#151, #159, #160, #78)
 
+See the [offline learner receipt](playtest.md#offline-learner-receipt) to check a saved bench run.
+
 Run `decisions-check` (wired into `ci host`) and `learners-check`, `jackdaw-check`, and `riposte-check` with `--core <libretro.so>` on Snes9x and Mesen-S (wired into both CI core jobs, zero weight files required; parity tier: emulator, not hardware):
 
 - **On-console Tsetlin training parity and bit-sliced Logic-Gate Network (`learners-check`, `#151`):** `src/bench_learners.s` (ROM `de295cedb52c...`, 32 KiB SlowROM LoROM with 8 KiB battery SRAM, Mode-7 safe) achieved **exact T0 training parity** across all `200` lesson events (`256/256` SRAM TA bytes, `CRC $ab8c`, `LFSR $145c`, `200/200` pre-update action trace) on **both Snes9x 1.63 and Mesen-S** under `--power-on random:1`: the host-only prequential adaptation score (predict, then learn, on events `80..119`; nothing is held out) was `37/40` vs `1/40` majority and `0/40` recency (`40/40` authored), where the lesson log cycles its four actions round-robin so the majority and recency baselines fail by construction, mid-session reversal flipped `(BELL & !RAIN)` to `RING BELL` while preserving `(BELL & RAIN) -> TILT CUP`, `SELECT` forget-me restored exact clean-slate SRAM (`ta=64`, `LFSR=$ACE1`), 4-nat personal bias clip + no-self-training guard passed, and the 64-gate bit-sliced 16-lane Logic-Gate Network matched Rust and the equivalent 256-byte ROM table `16/16` in `89` NTSC scanlines (`5.5` scanlines per 64-gate pass) vs `3` scanlines for the ROM table on both cores.

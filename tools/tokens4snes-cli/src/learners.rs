@@ -11,6 +11,8 @@
 //!
 //! 100% original Apache-2.0 Rust and 65816 code.
 
+pub(crate) mod receipt;
+
 use crate::ref_model::crc16_ccitt;
 use crate::{emu, flag_path, rombuild, sfc};
 use std::path::Path;
@@ -609,14 +611,13 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
             u16::from_le_bytes([w[0x01b0], w[0x01b1]])
         ));
     }
+    receipt::verify(&sram, &tm_ref)?;
     let got_lfsr = u16::from_le_bytes([w[0x0204], w[0x0205]]);
     let got_crc = u16::from_le_bytes([w[0x0206], w[0x0207]]);
     let want_crc = tm_ref.ta_crc16();
     if got_lfsr != tm_ref.lfsr
         || got_crc != want_crc
         || w[0x0300..0x0400] != tm_ref.ta
-        || sram[0..256] != tm_ref.ta
-        || &sram[0x0106..0x0108] != b"TM"
         || w[0x0400..0x0400 + 200] != want_trace
     {
         return Err(format!(
