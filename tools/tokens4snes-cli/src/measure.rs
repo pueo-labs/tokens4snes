@@ -106,6 +106,21 @@ pub(super) struct Tiles {
     pub charmap: [u8; 128],
 }
 
+/// Audit the actual packed art used by load_tiles, including the tape and font.
+pub(super) fn vram_bytes() -> Result<u32, String> {
+    use crate::tile_spans::{VramRegion, validate_vram_map};
+    let bg = tiles()?.tiles;
+    let obj = art::crowd().tiles;
+    let bytes = |tiles: &[[u8; 32]]| {
+        u32::try_from(std::mem::size_of_val(tiles)).map_err(|_| "tile size overflow".to_owned())
+    };
+    validate_vram_map(&[
+        VramRegion { name: "BG1_MAP", byte_start: 0x0000, byte_len: 2048 },
+        VramRegion { name: "BG1_TILES", byte_start: 0x2000, byte_len: bytes(&bg)? },
+        VramRegion { name: "OBJ_TILES", byte_start: 0xc000, byte_len: bytes(&obj)? },
+    ])
+}
+
 pub(super) fn tiles() -> Result<Tiles, String> {
     let mut tiles: Vec<[u8; 32]> = vec![[0; 32]];
     let mut charmap = [0u8; 128];

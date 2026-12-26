@@ -1458,7 +1458,7 @@ mod tests {
         assert!(count < 900, "bg tiles {count}");
         // Also exercise the actual packer, including the cassette and font.
         let packed = crate::measure::tiles().unwrap().tiles.len();
-        println!("packed background tiles {packed}");
+        assert_eq!(crate::measure::vram_bytes().unwrap(), 2048 + (packed as u32 + 160) * 32);
         assert!(packed < 900, "packed background tiles {packed}");
     }
 

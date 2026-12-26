@@ -8,7 +8,7 @@ use crate::ref_model::Tokenizer;
 use crate::scene_tiles;
 use crate::stage::{self, Volunteer};
 use crate::tile_spans::{
-    self, DMA_CLOCKS_PER_BYTE, NTSC_224_SAFE_CLOCKS, NTSC_224_VBLANK_CLOCKS, SpriteBox, VramRegion,
+    self, DMA_CLOCKS_PER_BYTE, NTSC_224_SAFE_CLOCKS, NTSC_224_VBLANK_CLOCKS, SpriteBox,
 };
 
 const B_BTN: u16 = 1;
@@ -274,11 +274,7 @@ fn check_good_measure_budgets(repo: &Path, core: &Path) -> Result<String, String
         ));
     }
     // Audit 64 KiB VRAM layout and 12-neighbor backyard OAM scanline peak.
-    let vram_bytes = tile_spans::validate_vram_map(&[
-        VramRegion { name: "BG1_MAP", byte_start: 0x0000, byte_len: 2048 },
-        VramRegion { name: "BG1_TILES", byte_start: 0x2000, byte_len: 676 * 32 },
-        VramRegion { name: "OBJ_TILES", byte_start: 0xc000, byte_len: 160 * 32 },
-    ])?;
+    let vram_bytes = crate::measure::vram_bytes()?;
     // 12 neighbors across two backyard rows (worst line has at most 7 neighbors * 2 = 14 slivers,
     // even placing all 12 on one line is 12 sprites / 24 slivers <= 32 / 34).
     let crowd: Vec<SpriteBox> = (0..12)
