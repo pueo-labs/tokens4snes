@@ -16,7 +16,7 @@ pub(crate) struct Broadcast {
     generation: u16,
     filing: u16,
     seed: u16,
-    ids: [usize; NIGHT_TOKENS],
+    ids: Vec<usize>,
 }
 
 impl Broadcast {
@@ -59,6 +59,12 @@ fn journal(slot: &[u8]) -> Result<Filing, String> {
 }
 
 pub(crate) fn latest(save: &[u8]) -> Result<Broadcast, String> {
+    parse(save, NIGHT_TOKENS)
+}
+
+// The synthetic cartridge has a shorter, fixed script. The expected length
+// comes from the replay, never from the untrusted battery file.
+pub(super) fn parse(save: &[u8], expected_len: usize) -> Result<Broadcast, String> {
     if save.len() != SAVE_BYTES {
         return Err("expected 32768 SRAM bytes".into());
     }
@@ -99,9 +105,16 @@ pub(crate) fn latest(save: &[u8]) -> Result<Broadcast, String> {
         (2, 1) if phase >> 8 == phase & 255 && phase & 255 < 128 => (),
         _ => return Err("invalid broadcast format, clue or tuning seed".into()),
     }
-    let ids = std::array::from_fn(|i| usize::from(word(record, 12 + i * 2)));
-    if word(record, 10) as usize != NIGHT_TOKENS || ids.iter().any(|&id| id >= 512) {
-        return Err("expected eight complete tok512 IDs".into());
+    if !(1..=NIGHT_TOKENS).contains(&expected_len) || usize::from(word(record, 10)) != expected_len
+    {
+        return Err(format!("expected {expected_len} broadcast IDs"));
+    }
+    let ids: Vec<_> = (0..expected_len)
+        .map(|i| usize::from(word(record, 12 + i * 2)))
+        .collect();
+    if ids.iter().any(|&id| id >= 512) || record[12 + 2 * expected_len..28].iter().any(|&b| b != 0)
+    {
+        return Err("invalid tok512 ID or broadcast padding".into());
     }
     Ok(Broadcast {
         generation,
@@ -276,6 +289,19 @@ mod tests {
     }
 
     #[test]
+    fn synthetic_budget_never_relaxes_the_stock_check() {
+        let mut save = first(0, 0);
+        put(&mut save, 74, 4);
+        sign(&mut save[64..]);
+        assert!(parse(&save, 4).is_err());
+        save[84..92].fill(0);
+        sign(&mut save[64..]);
+        parse(&save, 4).unwrap().compare(&GREEDY[..4]).unwrap();
+        assert!(latest(&save).is_err());
+        assert!(parse(&save, 9).is_err());
+    }
+
+    #[test]
     fn newest_filing_wins_even_at_wrap_and_never_searches_older_broadcasts() {
         let mut save = first(2, 0);
         slot(&mut save[16..], 2, 10);
@@ -346,13 +372,17 @@ mod tests {
         alt.extend(["--language".into(), "ja".into(), "--fastrom".into()]);
         let fast = night_image(&repo, &alt[4..]).unwrap();
         std::fs::write(&rom, fast).unwrap();
-        let mut pulse = first(1, 0xace1);
-        for (i, id) in replay(&repo, 0xace1).unwrap().into_iter().enumerate() {
-            put(&mut pulse, 76 + 2 * i, id as u16);
+        // Recorded by Snes9x and Mesen-S at tuning frame 55.
+        let mut pulse = first(1, 0x9ed3);
+        for (i, id) in [410, 435, 414, 417, 331, 426, 338, 397]
+            .into_iter()
+            .enumerate()
+        {
+            put(&mut pulse, 76 + 2 * i, id);
         }
         sign(&mut pulse[64..]);
         std::fs::write(&save, pulse).unwrap();
-        assert!(run(&repo, &alt).unwrap().contains("seed ace1"));
+        assert!(run(&repo, &alt).unwrap().contains("seed 9ed3"));
         image[0] ^= 1;
         std::fs::write(&rom, &image).unwrap();
         assert!(

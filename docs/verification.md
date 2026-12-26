@@ -823,7 +823,19 @@ Run `radio-study` with the pinned checkpoint and tokenizer for the full host int
 
 The ordinary `midnight-check --model-on` replay uses controller input to select the pulse route. It compares the sampled IDs, every traced layer, complete KV, final logits, LFSR state and the rendered line with the independent reference. It files each visible line, reboots and checks the displayed text and unchanged SRAM. A format-2 record carries the initial nonzero seed. Existing format-1 greedy broadcasts retain their zero seed. [Sampler arithmetic](math.md#two-token-sampling-on-the-live-receiver)
 
-The following historical controller results apply to the listed images. Their captions differ from the current host survey. A new live dual-core capture is needed to compare a current build. The English FastROM for the controller comparison is `2caa0db92ffb01e9137de85c3c8f556ab95b6a452e0599302ee78052669e793c`. On Mesen-S and Snes9x, tuning at frames 55, 78, 107 and 114 produced `VOICE. SHE`, `LOUD NOISE.`, `REAL BIRD.` and `LOUD NOISE.` with T1/T2 CRCs 6B91, F8AC, 5AED and F8AC. Frame 107 was chosen from the phase survey to exercise a rare line. The English SlowROM `bf7cc2c0eda61c3f0b67e0284d19807852acc901ae90d1e80a0c2c5a862b5034` and Japanese FastROM `61bd596882a57a41d8fcc7d97def0672a69afa37c1705d164c8490ced1b2b9ad` reproduced these four draws in Snes9x.
+The current English FastROM `b0290d509fbddb7cdf041416ddcfa54060b84659d4739f69907973e42f333d35` passed `midnight-check --model-on --fastrom` on Snes9x and Mesen-S. Both cores matched the integer reference at T1/T2, filed the expected token IDs and reopened the saved broadcasts without changing SRAM. The greedy route produced `278 277 418 297 414 293 411 426` (CRC F8AC). For the sampled route the two cores agreed on these results.
+
+| Tuning frame | Initial seed | T1/T2 CRC | Displayed line |
+| --- | --- | --- | --- |
+| 55 | 9ED3 | F175 | VOICE. SHE LI |
+| 78 | E5A8 | F8AC | LOUD NOISE. |
+| 107 | CA87 | F175 | VOICE. SHE LI |
+| 114 | C18C | F8AC | LOUD NOISE. |
+| 4662 (retune) | 81CC | 8EE9 | LOUD SOUND. HE |
+
+The frame 55 receipt contains `410 435 414 417 331 426 338 397`. The local pinned-model test uses this sequence as a control independent of the host replay. These are emulator results. No physical capture is recorded.
+
+The following historical controller results apply to the listed earlier images. The English FastROM for the controller comparison is `2caa0db92ffb01e9137de85c3c8f556ab95b6a452e0599302ee78052669e793c`. On Mesen-S and Snes9x, tuning at frames 55, 78, 107 and 114 produced `VOICE. SHE`, `LOUD NOISE.`, `REAL BIRD.` and `LOUD NOISE.` with T1/T2 CRCs 6B91, F8AC, 5AED and F8AC. Frame 107 was chosen from the phase survey to exercise a rare line. The English SlowROM `bf7cc2c0eda61c3f0b67e0284d19807852acc901ae90d1e80a0c2c5a862b5034` and Japanese FastROM `61bd596882a57a41d8fcc7d97def0672a69afa37c1705d164c8490ced1b2b9ad` reproduced these four draws in Snes9x.
 
 A separate Snes9x replay stayed on the same pulse clue after `VOICE. SHE` and pressed X again at frame 5101. The second job used epoch 2 and seed C984 and displayed `LOUD NOISE.` (T1/T2 CRC F8AC). After A filed the second job a cold boot read its seed and token IDs. Both jobs used the same cartridge and the same starting prompt.
 
