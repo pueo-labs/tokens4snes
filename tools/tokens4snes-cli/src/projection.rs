@@ -1437,7 +1437,7 @@ fn verify_radio_draw(core: &Path, rom: &[u8], mut reference: IntTransformer, scr
         emu::drive_battery(core, rom, run.frames + 40, |f| {
             if (run.frames + 10..run.frames + 20).contains(&f) { 1 << 8 } else { buttons(f) }
         }, &mut save)?;
-        crate::midnight::receipt::latest(&save)?.compare(&ids[restored..])?;
+        crate::midnight::receipt::check_replay(&save, &ids[restored..])?;
         let record = &save[64..96];
         if record[..4] != [0x42, 0x52, 2, 0] || record[8..10] != seed.to_le_bytes()
             || usize::from(record[10]) != count || record[12..12 + 2 * count] != run.wram[0x33d0..0x33d0 + 2 * count] {

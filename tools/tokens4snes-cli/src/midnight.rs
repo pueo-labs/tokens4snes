@@ -929,7 +929,7 @@ pub(crate) fn verify_saved_broadcast(
             &save[64..96]
         ));
     }
-    receipt::parse(&save,ids.len())?.compare(ids)?;
+    receipt::check_replay(&save, ids)?;
     let caption = format!("LIVE {shown}");
     reopen(&save, 19, &caption)?;
     verify_broadcast_cuts(

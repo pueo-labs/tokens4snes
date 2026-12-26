@@ -12,7 +12,7 @@ use std::path::Path;
 
 const SAVE_BYTES: usize = 32768;
 
-pub(crate) struct Broadcast {
+struct Broadcast {
     generation: u16,
     filing: u16,
     seed: u16,
@@ -20,7 +20,7 @@ pub(crate) struct Broadcast {
 }
 
 impl Broadcast {
-    pub(crate) fn compare(&self, expected: &[usize]) -> Result<(), String> {
+    fn compare(&self, expected: &[usize]) -> Result<(), String> {
         if self.ids != expected {
             return Err(format!(
                 "saved IDs {:?} differ from reference {expected:?}",
@@ -58,13 +58,17 @@ fn journal(slot: &[u8]) -> Result<Filing, String> {
     })
 }
 
-pub(crate) fn latest(save: &[u8]) -> Result<Broadcast, String> {
+pub(crate) fn check_replay(save: &[u8], expected: &[usize]) -> Result<(), String> {
+    parse(save, expected.len())?.compare(expected)
+}
+
+fn latest(save: &[u8]) -> Result<Broadcast, String> {
     parse(save, NIGHT_TOKENS)
 }
 
 // The synthetic cartridge has a shorter, fixed script. The expected length
 // comes from the replay, never from the untrusted battery file.
-pub(super) fn parse(save: &[u8], expected_len: usize) -> Result<Broadcast, String> {
+fn parse(save: &[u8], expected_len: usize) -> Result<Broadcast, String> {
     if save.len() != SAVE_BYTES {
         return Err("expected 32768 SRAM bytes".into());
     }
@@ -296,7 +300,7 @@ mod tests {
         assert!(parse(&save, 4).is_err());
         save[84..92].fill(0);
         sign(&mut save[64..]);
-        parse(&save, 4).unwrap().compare(&GREEDY[..4]).unwrap();
+        check_replay(&save, &GREEDY[..4]).unwrap();
         assert!(latest(&save).is_err());
         assert!(parse(&save, 9).is_err());
     }
