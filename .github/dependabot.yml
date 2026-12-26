@@ -3,16 +3,21 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: daily
+    groups:
+      actions-minor-and-patch:
+        update-types: [minor, patch]
   - package-ecosystem: cargo
     directory: /tools/tokens4snes-cli
     schedule:
-      interval: weekly
+      interval: daily
+    groups:
+      cli-minor-and-patch:
+        update-types: [minor, patch]
   - package-ecosystem: cargo
     directory: /tools/tokens4snes-train
     schedule:
-      interval: weekly
+      interval: daily
     groups:
-      burn:
-        patterns:
-          - "burn-*"
+      trainer-minor-and-patch:
+        update-types: [minor, patch]

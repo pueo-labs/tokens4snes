@@ -7,9 +7,10 @@ is the starting point for the parity tiers.
 
 ## Dependency checks
 
-Dependabot checks GitHub Actions and both Cargo directories weekly. The
-[Cargo entries](../.github/dependabot.yml) group the trainer's Burn crates
-so the tensor API and compute engines can move together. The trainer uses
+Dependabot checks GitHub Actions and both Cargo directories daily on weekdays.
+[Each entry](../.github/dependabot.yml) groups minor and patch updates,
+including the trainer's Burn crates, and leaves major updates separate.
+The trainer uses
 `burn-tensor` directly and enables standard library support on autodiff,
 Flex and CubeCL. This removes the unused LibTorch chain that resolved
 [zip 0.6](https://rustsec.org/advisories/RUSTSEC-2026-0369.html) and
@@ -1281,6 +1282,8 @@ Run `song-writer-check --core <libretro.so>` and `telegram-check --core <libretr
 - **Singing Telegram first playable (`build --target singing-telegram [--exhirom]`, `#169`):** both `4 MiB` FastROM HiROM (`f7530168c2e5...`, `$31`, cold bank `$C3`) and `6 MiB` FastROM ExHiROM (`c4bff1af904c...`, `$35`, D24, cold bank `$41`) passed `telegram-check` identically under `--power-on random:1` on **both Snes9x 1.63 and Mesen-S**: pad-only entry of `"SAM"` + `"NEW HOME"`, SPC700 vamp while composing 4-line verse + 12-event Option A sung phone/melody stream (`<= 4 KiB` ARAM), karaoke progression, stereo peaks `21,996` (Snes9x) / `24,005` (Mesen-S), exact matching verse CRC `$7963` across 4M and 6M, immediate silence on mid-song `B` cancel, cold-boot `X` replay without retyping from 40-byte battery SRAM, and fail-closed rejection of version-99 and 1-bit corrupt SRAM. Human recognizability and live lyric/melody model listening trials remain open under `#169`.
 
 ### On-console learners, Jackdaw, Riposte, and decision policies (#151, #159, #160, #78)
+
+See the [offline learner receipt](playtest.md#offline-learner-receipt) to check a saved bench run.
 
 Run `decisions-check` (wired into `ci host`) and `learners-check`, `jackdaw-check`, and `riposte-check` with `--core <libretro.so>` on Snes9x and Mesen-S (wired into both CI core jobs, zero weight files required; parity tier: emulator, not hardware):
 

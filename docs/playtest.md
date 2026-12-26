@@ -487,3 +487,35 @@ Image 61 (4 MiB FastROM HiROM; `--exhirom` optional for 6 MiB ExHiROM, D24). Bui
 **Controls:** L and R switch Outline, Proof Check, and Play Mode; D-pad and A edit scene captions, backdrops, flags, and exits; Start binds to battery SRAM.
 
 **Battery** 32 KiB two-copy SRAM. **Waits** none.
+
+## Offline learner receipt
+
+This optional diagnostic sits outside the numbered game kit. It uses the same
+32 KiB SlowROM LoROM as `learners-check` and needs no model files. Use a new
+filename, record the source revision and keep the printed ROM SHA-256.
+
+```sh
+"$cli" learner-receipt --build lessons.sfc
+```
+
+Use a fresh 8 KiB battery save for the bench. Boot without holding Select
+(which requests a reset of the learned state), leave the controller alone,
+and follow the flash cartridge's instructions for flushing its battery save
+before copying it. Keep the original. With the same source and toolchain,
+check the ROM you actually used alongside a raw copy of the battery file.
+
+```sh
+"$cli" learner-receipt --rom lessons.sfc --sram lessons.srm
+```
+
+The verifier rebuilds the bench locally and requires byte equality before
+reading the save. It checks the first 264 bytes against the Rust lesson replay.
+These include all 256 automata, the final LFSR, 200 observations (including
+nine neutral ones), the state CRC and the TM marker. The remaining unused
+space contributes only to the reported save digest. A header, padding beyond
+8 KiB or a partial save fails. Both emulator checks use this receipt check too.
+
+Record both hashes, console model, region, flash cartridge, firmware and save
+procedure alongside the output. A matching file cannot prove where or when
+it ran. The record contains no build ID, timing or intermediate action trace.
+Do not submit unrelated saves or treat a match alone as a hardware result.
