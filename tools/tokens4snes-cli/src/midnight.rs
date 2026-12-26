@@ -1,4 +1,6 @@
 //! Original Mode 1 scene data for the Cape Orion night watch.
+pub(crate) mod receipt;
+
 use crate::{
     rombuild,
     scene_tiles::{lettering, publish_capture, tile_id, verify_caption},
@@ -479,6 +481,7 @@ pub(crate) fn verify(repo: &Path, core: &Path, language: Language, capture: Opti
     }
     let diagnostic = scene_image(repo, None, language, &["CUT_LOG"])?;
     verify_battery(core, &rom, language, Some(&diagnostic))?;
+    receipt::check_writer(repo, core, language)?;
     Ok(format!(
         "Midnight Signal {}: both authored clues and endings, Back, replay, rendered text and all 32768 shore pixels matched; battery log survived reboot and all 96 interrupted stores",
         sfc::sha256_hex(&rom)
@@ -926,6 +929,7 @@ pub(crate) fn verify_saved_broadcast(
             &save[64..96]
         ));
     }
+    receipt::check_replay(&save, ids)?;
     let caption = format!("LIVE {shown}");
     reopen(&save, 19, &caption)?;
     verify_broadcast_cuts(

@@ -519,3 +519,36 @@ Record both hashes, console model, region, flash cartridge, firmware and save
 procedure alongside the output. A matching file cannot prove where or when
 it ran. The record contains no build ID, timing or intermediate action trace.
 Do not submit unrelated saves or treat a match alone as a hardware result.
+
+## Offline Midnight Signal receipt
+
+Use a fresh 32 KiB save, initialized to all zero or all FF. Build the stock
+live edition with the locally verified model and tokenizer as described in
+[Midnight Signal](midnight-signal.md). With the voice stamp or service pulses
+selected, press X, let the live reply finish, then press A to file it. Check
+Past Nights and leave this as the newest filing. Follow the flash cartridge's
+save procedure and keep the original save safe.
+
+```sh
+"$cli" midnight-receipt --rom build/midnight-live.sfc --sram copy.srm
+```
+
+Append `--language ja` for Japanese and then `--fastrom` for FastROM as
+applicable. Point `--rom` at the actual unheadered image. Use the same source
+revision and toolchain. The checker rebuilds the requested edition and requires
+byte equality before reading the raw save. It needs neither an emulator nor a
+network connection.
+
+The check requires one fresh filing or two consistent journal slots. It checks
+the newest filing against the broadcast ring, including its generation, clue,
+ending, format, CRC, initial seed and all eight token IDs. It replays the fixed
+prompt with the stock integer reference. The voice stamp uses greedy sampling.
+The service pulses use the stored tuning seed and the two highest scores.
+The displayed caption can hide differences between token sequences.
+
+A missing or partial broadcast fails even if an older entry is readable.
+A torn log may still be playable. Use the original backup for recovery.
+Keep both hashes, generation, filing, seed and IDs with the setup notes.
+Filing values 0 and 2 are the voice stamp, 1 and 3 are pulses, and 2 or 3
+means the original was kept. The receipt proves agreement with a reference.
+It cannot establish when or where the save was written.

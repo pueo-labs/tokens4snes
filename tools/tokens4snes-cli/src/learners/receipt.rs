@@ -1,11 +1,7 @@
 //! Offline check of the fixed 200-lesson bench, including its battery metadata.
 use super::{SRAM_8K, TsetlinMachine, build_check_rom, canonical_200_lesson_log};
-use crate::sfc::sha256_hex;
-use std::{
-    fs::File,
-    io::{Read, Write},
-    path::Path,
-};
+use crate::{receipt::read, sfc::sha256_hex};
+use std::{fs::File, io::Write, path::Path};
 
 // W_EVENTS_RUN includes neutral lessons. The Rust learner counts only updates.
 const LESSON_COUNT: u16 = 200;
@@ -30,17 +26,6 @@ pub(super) fn verify(sram: &[u8], tm: &TsetlinMachine) -> Result<(), String> {
         return Err(format!("learner state mismatch at SRAM offset {i}"));
     }
     Ok(())
-}
-
-fn read(path: &str, len: usize) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|f| f.take(len as u64 + 1).read_to_end(&mut bytes))
-        .map_err(|e| format!("{path}: {e}"))?;
-    if bytes.len() != len {
-        return Err(format!("{path}: expected exactly {len} bytes"));
-    }
-    Ok(bytes)
 }
 
 pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {

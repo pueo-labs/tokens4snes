@@ -748,6 +748,9 @@ The gull animation changes only the scene graphics. The beam and birds share 97 
 
 ### Reading a filed broadcast after reboot
 
+The [Midnight receipt procedure](playtest.md#offline-midnight-signal-receipt) compares the newest complete save with the stock integer replay. Model-free emulator jobs feed a known eight-ID fixture to the native save writer and check the resulting battery bytes. Only the local live replay with the pinned files checks generated IDs.
+
+
 On either live board press X, let the reply finish, then press A to file the night. Select at the title opens Past Nights. Each retained filing with a completed, visible reply has a LIVE line underneath. The cartridge decodes the saved IDs with its resident vocabulary and displays up to the same 23 characters as the receiver. The tape cartridge reads the authored entries. Cancelling, filing while reception is pending, and a completed whitespace-only reply each leave an authored entry without a broadcast.
 
 The original two filing records occupy SRAM offsets 0 through 31. Starting at offset 32, eight 32-byte records use the low three bits of the filing generation as their index. A record holds a commit marker, format version, generation, clue and ending, narration seed (zero for the deterministic greedy receiver), token count, eight ID words and a CRC-16/CCITT-FALSE over bytes 2 through 27. Two bytes are reserved. Format 1 identifies the stock checkpoint and tok512 vocabulary. The reader bounds the count and IDs, checks format, seed, generation and filing identity, and verifies the CRC before indexing the display table. Older saves still show their authored entries.
@@ -816,11 +819,23 @@ Run `midnight-check --model-on --fastrom --core <libretro.so>` with the pinned f
 
 Take the night watch, investigate the service pulses and press X when the lighthouse sweeps. The cartridge generates eight tokens from the same prompt as the voice-stamp route, `Lily heard a`. The timing of X chooses the sampling seed. The game chooses the clue and the player decides what to file.
 
-Run `radio-study` with the pinned checkpoint and tokenizer for the full host integer survey. Across all 128 timing phases there were 11 token sequences and 11 distinct displayed lines after folding case and trimming trailing spaces. The three most frequent were `LOUD NOISE.` (57), `VOICE. SHE` (32) and `VOICE. HE` (12). Two phases produced `REAL BIRD.` and one produced `REPLY. SHE`. Some replies end mid-sentence with this eight-token budget. These counts describe all possible tuning phases for this scene and prompt. They do not measure story quality or the distribution of player timing.
+Run `radio-study` with the pinned checkpoint and tokenizer for the full host integer survey. The current host survey across all 128 timing phases produced 10 token sequences and 10 distinct displayed lines after folding case and trimming trailing spaces. The three most frequent were `LOUD NOISE.` (55), `VOICE. SHE LI` (31) and `VOICE. HE LI` (18). Some replies end mid-sentence with this eight-token budget. These counts describe all possible tuning phases for this scene and prompt. They do not measure story quality or the distribution of player timing.
 
 The ordinary `midnight-check --model-on` replay uses controller input to select the pulse route. It compares the sampled IDs, every traced layer, complete KV, final logits, LFSR state and the rendered line with the independent reference. It files each visible line, reboots and checks the displayed text and unchanged SRAM. A format-2 record carries the initial nonzero seed. Existing format-1 greedy broadcasts retain their zero seed. [Sampler arithmetic](math.md#two-token-sampling-on-the-live-receiver)
 
-The English FastROM for the controller comparison is `2caa0db92ffb01e9137de85c3c8f556ab95b6a452e0599302ee78052669e793c`. On Mesen-S and Snes9x, tuning at frames 55, 78, 107 and 114 produced `VOICE. SHE`, `LOUD NOISE.`, `REAL BIRD.` and `LOUD NOISE.` with T1/T2 CRCs 6B91, F8AC, 5AED and F8AC. Frame 107 was chosen from the phase survey to exercise a rare line. The English SlowROM `bf7cc2c0eda61c3f0b67e0284d19807852acc901ae90d1e80a0c2c5a862b5034` and Japanese FastROM `61bd596882a57a41d8fcc7d97def0672a69afa37c1705d164c8490ced1b2b9ad` reproduced these four draws in Snes9x.
+The current English FastROM `b0290d509fbddb7cdf041416ddcfa54060b84659d4739f69907973e42f333d35` passed `midnight-check --model-on --fastrom` on Snes9x and Mesen-S. Both cores matched the integer reference at T1/T2, filed the expected token IDs and reopened the saved broadcasts without changing SRAM. The greedy route produced `278 277 418 297 414 293 411 426` (CRC F8AC). For the sampled route the two cores agreed on these results.
+
+| Tuning frame | Initial seed | T1/T2 CRC | Displayed line |
+| --- | --- | --- | --- |
+| 55 | 9ED3 | F175 | VOICE. SHE LI |
+| 78 | E5A8 | F8AC | LOUD NOISE. |
+| 107 | CA87 | F175 | VOICE. SHE LI |
+| 114 | C18C | F8AC | LOUD NOISE. |
+| 4662 (retune) | 81CC | 8EE9 | LOUD SOUND. HE |
+
+The frame 55 receipt contains `410 435 414 417 331 426 338 397`. The local pinned-model test uses this sequence as a control independent of the host replay. These are emulator results. No physical capture is recorded.
+
+The following historical controller results apply to the listed earlier images. The English FastROM for the controller comparison is `2caa0db92ffb01e9137de85c3c8f556ab95b6a452e0599302ee78052669e793c`. On Mesen-S and Snes9x, tuning at frames 55, 78, 107 and 114 produced `VOICE. SHE`, `LOUD NOISE.`, `REAL BIRD.` and `LOUD NOISE.` with T1/T2 CRCs 6B91, F8AC, 5AED and F8AC. Frame 107 was chosen from the phase survey to exercise a rare line. The English SlowROM `bf7cc2c0eda61c3f0b67e0284d19807852acc901ae90d1e80a0c2c5a862b5034` and Japanese FastROM `61bd596882a57a41d8fcc7d97def0672a69afa37c1705d164c8490ced1b2b9ad` reproduced these four draws in Snes9x.
 
 A separate Snes9x replay stayed on the same pulse clue after `VOICE. SHE` and pressed X again at frame 5101. The second job used epoch 2 and seed C984 and displayed `LOUD NOISE.` (T1/T2 CRC F8AC). After A filed the second job a cold boot read its seed and token IDs. Both jobs used the same cartridge and the same starting prompt.
 
@@ -830,13 +845,13 @@ The host integer study holds the checkpoint, temperature, top two candidates, 23
 
 | Prompt | Output tokens | Distinct visible lines | Final period, out of 128 | Clipped, out of 128 |
 | --- | ---: | ---: | ---: | ---: |
-| Lily heard a | 8 | 11 | 59 | 0 |
-| Lily heard a | 12 | 27 | 0 | 6 |
-| Lily heard a | 16 | 44 | 3 | 116 |
-| Lily heard the | 8 | 42 | 6 | 0 |
-| The bell rang | 8 | 55 | 3 | 0 |
+| Lily heard a | 8 | 10 | 57 | 0 |
+| Lily heard a | 12 | 23 | 0 | 22 |
+| Lily heard a | 16 | 33 | 3 | 128 |
+| Lily heard the | 8 | 53 | 10 | 0 |
+| The bell rang | 8 | 38 | 13 | 0 |
 
-The most frequent continuations of the two alternative prompts were `DRAWINGS. SHE` and `DOWN THE FLOOR`. They illustrate why counting distinct replies alone is a poor selection rule for the lighthouse scene. The playable cartridge retains the eight-token budget and its original prompt. The longer budgets and other prompts are host experiments.
+The most frequent continuations of the two alternative prompts were `CORNER. SHE WAS VERY` and `ERS WERE TWINS`. They illustrate why counting distinct replies alone is a poor selection rule for the lighthouse scene. The playable cartridge retains the eight-token budget and its original prompt. The longer budgets and other prompts are host experiments.
 
 ### Returning the day watch's call
 
