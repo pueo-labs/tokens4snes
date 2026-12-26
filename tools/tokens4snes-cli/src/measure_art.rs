@@ -6,10 +6,10 @@ pub(super) const HEIGHT: usize = 152;
 pub(super) const STUDIO_RGB: [[u16; 3]; 16] = [
     [5, 3, 9],
     [7, 6, 10],
-    [9, 9, 14],
-    [11, 13, 17],
-    [14, 17, 21],
-    [17, 21, 23],
+    [6, 8, 13],
+    [8, 13, 17],
+    [12, 18, 21],
+    [19, 24, 25],
     [8, 5, 5],
     [12, 7, 6],
     [17, 10, 7],
@@ -406,27 +406,49 @@ impl Canvas {
         self.rect(88, 149, 82, 1, 7);
     }
     fn studio(&mut self) {
-        self.rect(0, 0, 256, 116, 8);
+        // Keep the wall behind the rust shirt dark. A warm patch of light
+        // reaches the desk, with cool spill from the sash on the other side.
+        self.rect(0, 0, 256, 116, 6);
         for x in (0..256).step_by(16) {
-            self.rect(x, 0, 1, 115, 7);
+            self.rect(x, 0, 1, 115, 1);
+            self.rect(x + 1, 0, 1, 115, 7);
         }
+        self.rect(0, 5, 256, 2, 1);
+        self.rect(0, 7, 256, 1, 7);
+        // A recessed panel frames the player. Keep the bevel clear of his
+        // face and the pale frets, even when he turns to sing.
+        self.rect(111, 16, 39, 93, 1);
+        self.rect(113, 18, 35, 90, 2);
+        self.rect(113, 18, 1, 90, 3);
+        self.rect(154, 49, 28, 3, 1);
+        self.rect(8, 9, 76, 71, 1);
         // Recessed sash, four panes, wet diagonal reflections.
         self.rect(12, 12, 69, 65, 6);
         self.rect(15, 15, 63, 59, 3);
-        for x in [19, 28, 43, 54, 67] {
-            self.line(x, 20, x - 3, 27, 4);
-            self.line(x + 4, 44, x, 53, 5);
+        self.rect(15, 15, 63, 12, 2);
+        self.rect(15, 49, 63, 19, 4);
+        for (x, y) in [(19, 20), (36, 32), (43, 17), (54, 25), (67, 19), (75, 34)] {
+            self.line(x, y, x - 2, y + 5, 4);
+            self.dot(x - 2, y + 6, 5);
         }
         for (x, h) in [(17, 9), (25, 15), (32, 11), (40, 16), (54, 12), (68, 19)] {
             self.rect(x, 67 - h, 8, h, 2);
         }
-        self.rect(44, 15, 3, 58, 7);
-        self.rect(15, 42, 63, 3, 7);
+        for (x, y) in [(21, 62), (27, 56), (30, 56), (42, 59), (58, 61), (71, 52)] {
+            self.rect(x, y, 2, 2, 11);
+        }
+        self.rect(15, 67, 63, 7, 1);
+        self.rect(44, 15, 3, 58, 1);
+        self.rect(15, 42, 63, 3, 1);
+        self.rect(15, 45, 63, 1, 4);
         self.rect(9, 74, 75, 4, 9);
+        self.rect(9, 74, 75, 1, 5);
         self.rect(0, 116, 256, 36, 7);
         for y in [123, 137, 150] {
             self.rect(0, y, 256, 1, 8);
         }
+        self.oval(49, 134, 46, 4, 6);
+        self.oval(216, 126, 30, 3, 6);
         // A framed show print, a shelf of records and a paint-worn foot rail.
         self.rect(91, 21, 19, 29, 6);
         self.rect(93, 23, 15, 24, 10);
@@ -436,6 +458,7 @@ impl Canvas {
         self.rect(95, 40, 11, 1, 7);
         self.rect(95, 43, 6, 1, 7);
         self.rect(152, 46, 30, 3, 6);
+        self.rect(152, 46, 30, 1, 9);
         for (x, h, c) in [(155, 15, 13), (159, 12, 9), (164, 18, 3), (169, 14, 7)] {
             self.rect(x, 46 - h, 3, h, c);
             self.rect(x, 44 - h, 2, 1, 11);
@@ -443,10 +466,17 @@ impl Canvas {
         self.rect(0, 113, 256, 3, 6);
         self.rect(0, 112, 256, 1, 9);
         // Work desk, open notebook and broad lamp shade.
+        for row in 0..22 {
+            self.rect(26 - row, 77 + row, 20 + 2 * row, 1, 8);
+            self.rect(29 - row / 2, 77 + row, 14 + row, 1, 9);
+        }
         self.rect(13, 99, 78, 5, 6);
+        self.rect(13, 99, 64, 1, 10);
+        self.rect(20, 99, 40, 1, 12);
         self.rect(18, 104, 4, 30, 8);
         self.rect(82, 104, 4, 30, 8);
-        self.rect(44, 95, 22, 3, 11);
+        self.rect(44, 95, 22, 4, 11);
+        self.rect(45, 95, 9, 2, 12);
         self.rect(55, 95, 1, 3, 6);
         self.line(58, 94, 66, 92, 6);
         self.rect(23, 96, 13, 2, 7);
@@ -458,14 +488,16 @@ impl Canvas {
                 70 + row,
                 10 + row * 2,
                 1,
-                if row == 6 { 12 } else { 10 },
+                if row == 6 { 12 } else { 14 },
             );
         }
+        self.rect(32, 70, 8, 1, 11);
+        self.rect(32, 77, 8, 2, 12);
         // A guitar rack above a low grille amp. The guitar he plays tonight
         // leaves its hook empty.
         self.rect(190, 25, 52, 3, 6);
         self.rect(190, 24, 52, 1, 9);
-        self.rect(193, 92, 46, 34, 6);
+        self.rect(193, 92, 46, 34, 1);
         self.rect(196, 96, 40, 25, 3);
         for yy in (98..121).step_by(3) {
             self.rect(198, yy, 36, 1, 2);
@@ -483,8 +515,16 @@ impl Canvas {
         self.oval(185, 129, 9, 2, 7);
         self.line(175, 130, 158, 119, 1);
         self.rect(90, 119, 81, 15, 13);
-        for x in (92..168).step_by(6) {
-            self.rect(x, 120, 1, 12, 8);
+        for y in [120, 132] {
+            self.rect(90, y, 81, 1, 10);
+        }
+        for x in (94..170).step_by(8) {
+            self.oval(x, 126, 3, 3, 7);
+            self.oval(x, 126, 1, 1, 10);
+        }
+        for y in (120..134).step_by(3) {
+            self.rect(87, y, 3, 1, 10);
+            self.rect(171, y, 3, 1, 10);
         }
     }
     /// The studio wall rack: the three guitars that are not in his hands.
@@ -1394,9 +1434,32 @@ mod tests {
     }
 
     #[test]
+    fn studio_lighting_survives_every_performance_pose() {
+        // Compare native 5-bit components before any display scaling.
+        for guitar in Guitar::ALL {
+            for pluck in [false, true] {
+                for sing in [false, true] {
+                    let frame = studio(pluck, guitar, sing);
+                    let sample = |x, y| STUDIO_RGB[usize::from(frame.get(x, y))];
+                    let sky = sample(24, 31);
+                    let light = sample(38, 88);
+                    assert!(sky[2] > sky[0] && light[0] > light[2]);
+                    assert!(light[0] > sample(74, 88)[0]);
+                    assert!(sample(129, 77)[0] >= sample(115, 70)[0] + 8);
+                    assert!(sample(48, 95)[1] > light[1]);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn bg_tiles_fit_the_budget() {
         let count = bg_tile_count();
         assert!(count < 900, "bg tiles {count}");
+        // Also exercise the actual packer, including the cassette and font.
+        let packed = crate::measure::tiles().unwrap().tiles.len();
+        println!("packed background tiles {packed}");
+        assert!(packed < 900, "packed background tiles {packed}");
     }
 
     #[test]

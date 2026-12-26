@@ -220,11 +220,20 @@ Choose fresh paths for captures and recordings. An existing file stops the expor
 applause for each route, plus the studio tape screen. `--songs` writes the three outdoor performances and `studio-tape.wav`, a dry take of PORCH LIGHT ON with its lead-in and three seconds after the last sample above 32 in either channel.
 
 The cartridge is a 256 KiB (2 Mbit) SlowROM LoROM with no SRAM:
-`c1ad0fd11690294dc28a4e49c3e112ae6cb3a506b40e4c953b597572e4579f58`.
+`7b4d67e9f56c07f1d8d31e2b63386d8330b892839b328c0128f0a6306ac83e92`.
 Code and text are in bank 0, the two halves of the sound bank in banks 1
-and 2, the songwriter's tables and words in bank 3, the 676 background tiles
+and 2, the songwriter's tables and words in bank 3, the 831 background tiles
 in bank 4, and the maps, palettes and the 160 crowd sprite tiles in bank 5.
 Banks 6 and 7 are fill.
+
+The [studio drawing](../tools/tokens4snes-cli/src/measure_art.rs) uses
+16 colors. The cool recessed panel separates Matt's rust shirt from the
+wall, and the desk lamp leads the eye to the open notebook. The window,
+lit apartments, lamp and woven rug use original pixel geometry. The same
+palette also colors the cassette. The packed backgrounds, including the
+cassette and lettering, take 26,592 bytes of the 32,768-byte tile bank.
+The [long watch](watch-check.md) records the earlier room and retains
+its original cartridge hash.
 
 The bench plays the real cartridge in the core. It checks:
 
