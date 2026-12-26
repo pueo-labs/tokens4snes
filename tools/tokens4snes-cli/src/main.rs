@@ -122,6 +122,7 @@ mod prefill;
 mod prefix;
 mod phrase;
 mod radio;
+mod receipt;
 mod ref_model;
 mod rescalebench;
 mod rom_digests;
@@ -240,6 +241,7 @@ fn dispatch() -> Result<(), String> {
         "student-warmup" => finish("student-warmup", json, student::prepare(&repo, &args)),
         "radio-study" => finish("radio-study", json, radio::study(&repo, &args)),
         "museum-check" => finish("museum-check", json, museum::check(&repo, &args)),
+        "midnight-receipt" => finish("midnight-receipt", json, midnight::receipt::run(&repo, &args[1..])),
         "midnight-check" => {
             let core = flag_path(&args, "--core")
                 .or_else(|| hostpath::find_libretro_core("snes9x"))
@@ -1079,6 +1081,7 @@ VERBS:
   console-bench --suite measure --core <libretro.so> [--capture <studio.png>] [--yard-capture <yard.png>] [--rest-capture <rest.png>] [--wav <session.wav>]
   console-bench --suite comet --core <libretro.so> [--model-on|--fixture-model] [--capture <new.png>]
   museum-check --core <libretro.so> [--model-on] [--capture <new.png>] [--turn-capture <new.png>]
+  midnight-receipt --rom <live.sfc> --sram <copy.srm> [--language en|ja] [--fastrom]
   midnight-check [--language en|ja] [--model-on [--fastrom] [--cutoffs both|probability|gap|neither]] [--core <libretro.so>] [--capture <file.png|file.ppm>] [--json]
   sound-check --core <libretro.so> [--capture <file.wav>]
   build --target action-desk [--station-policy indexed|full|authored]
