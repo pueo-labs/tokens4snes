@@ -548,7 +548,7 @@ The terminal gallery ROM uses the source-only fixture to reproduce [the editor](
 | [intermission-matinee](screens/intermission-matinee.png) | Snes9x | `7e095c6ada518db3a6d98028d94a7bccf0f55b16fb957dfa2ba787200174935d` |
 | [turtle-dive](screens/turtle-dive.png) | Snes9x | `585fe8073c59fd9415c20719a393e1dabd83008768c97812df5a5fb6e7eae674` |
 | [comet-dispatch](screens/comet-dispatch.png) | Snes9x | `234b1aee86473196b59f34e3a1dbc5f1b759feb47a55c4c52b8aeaec9a107050` |
-| [measure-yard](screens/measure-yard.png) | Snes9x | `c1ad0fd11690294dc28a4e49c3e112ae6cb3a506b40e4c953b597572e4579f58` |
+| [measure-yard](screens/measure-yard.png) | Snes9x | `7b4d67e9f56c07f1d8d31e2b63386d8330b892839b328c0128f0a6306ac83e92` |
 | [pulse-deck](screens/pulse-deck.png) | Snes9x | `4cb7ba0a8f28bf087e574fbe0cb9390b05bbc729261c307efa27b13fc2e9bbcb` |
 | [pulse-jam](screens/pulse-jam.png) | Snes9x | `c89e71763d8d90f7811de4a86991260576232409f38db08a511183a3d71faa9a` |
 | [pulse-glass-echo](audio/pulse-glass-echo.wav) | Snes9x | `47bf2fecc6f50afb6fe946171314d8702d91fbc1ce1cca46587e5364ebd9c8f5` |
@@ -1068,7 +1068,7 @@ On live NTSC 224-line transitions (1,364 master clocks per scanline, 4 clocks pe
 | The Vanishing Act 1,728 B act-change + bell + adjacent pad (`1050716cf5dc`) | `228,124..239,159` (15,144 mc / 30,736 mc) | `228,124..239,161` (15,152 mc / 30,728 mc) | 2-field visible ack; zero missed adjacent pad edges; pixel-exact final frame |
 | The Vanishing Act planted oversized cosmetic queue (`STAGE_OVERLOAD_QUEUE`) | `228,123..232,175` (5,664 mc / 40,220 mc) | `228,123..232,176` (5,668 mc / 40,216 mc) | Heavy act change defers oversized 5,632 B cosmetic (`deferred=2`); next scene runs fresh 256 B cosmetic (`runs=1`) |
 | Cape Orion live NMI + beam + flash `Y` + 58 B caption DMA (`CAPE_HV_TRACE`) | `225,0..229,318` (6,728 mc / 43,740 mc); DMA `229,85..229,318` (932 mc) | `225,0..229,313` (6,708 mc / 43,760 mc); DMA `229,80..229,313` (932 mc) | Combined VBlank NMI + flash lamp + 58 B caption DMA finishes on line 229 with 0 overruns and exact T1/T2 IDs |
-| A Good Measure studio-to-yard full room + panel + OAM (`c1ad0fd11690`, `MEASURE_HV_TRACE`) | `225,50..244,63` (25,968 mc / 24,300 mc; 2,153 VBlanks, 0 overruns) | `225,53..244,68` (25,976 mc / 24,280 mc; 2,153 VBlanks, 0 overruns) | VRAM 28,800/65,536 B, OAM <= 12 sprites / 24 slivers, SRAM 0 B; all 3,328 WRAM session bytes match `zero` under `random:1` and `random:2` |
+| A Good Measure studio-to-yard full room + panel + OAM (`7b4d67e9f56c`, `MEASURE_HV_TRACE`) | `225,51..244,168` (26,384 mc / 23,880 mc; 2,153 VBlanks, 0 overruns) | `225,52..244,169` (26,384 mc / 23,876 mc; 2,153 VBlanks, 0 overruns) | VRAM 33,760/65,536 B, OAM <= 12 sprites / 24 slivers, SRAM 0 B; all 3,328 WRAM session bytes match `zero` under `random:1` and `random:2` |
 
 ### Playtest routes, Mode 7 guard and spoiler-free observation contract
 

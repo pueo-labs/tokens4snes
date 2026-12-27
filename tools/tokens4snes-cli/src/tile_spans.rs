@@ -472,12 +472,7 @@ pub(crate) fn audit_suite() -> Result<String, String> {
         return Err("planted 36-sliver scanline was accepted".into());
     }
     // 6. Explicit 64 KiB VRAM layout checks (A Good Measure + planted overlap).
-    let good_measure_vram = [
-        VramRegion { name: "BG1_MAP", byte_start: 0x0000, byte_len: 2048 },
-        VramRegion { name: "BG1_TILES", byte_start: 0x2000, byte_len: 676 * 32 },
-        VramRegion { name: "OBJ_TILES", byte_start: 0xc000, byte_len: 160 * 32 },
-    ];
-    let gm_bytes = validate_vram_map(&good_measure_vram)?;
+    let gm_bytes = crate::measure::vram_bytes()?;
     let bad_vram = [
         VramRegion { name: "BG1_TILES", byte_start: 0x2000, byte_len: 0x8000 },
         VramRegion { name: "OBJ_TILES", byte_start: 0x9000, byte_len: 0x2000 },
