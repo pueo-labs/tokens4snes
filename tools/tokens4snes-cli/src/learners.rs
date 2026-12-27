@@ -11,6 +11,7 @@
 //!
 //! 100% original Apache-2.0 Rust and 65816 code.
 
+pub(crate) mod order;
 pub(crate) mod receipt;
 
 use crate::ref_model::crc16_ccitt;
@@ -545,6 +546,31 @@ pub(crate) fn rom_digests(repo: &Path) -> Result<Vec<(String, String)>, String> 
     Ok(vec![("bench_learners".to_string(), sfc::sha256_hex(&rom))])
 }
 
+fn verify_trace(w: &[u8], sram: &[u8], tm_ref: &TsetlinMachine, want_trace: [u8; 200]) -> Result<u16, String> {
+    if u16::from_le_bytes([w[0x01b0], w[0x01b1]]) != CANARY_VAL || w[0x0200] != 1 {
+        return Err(format!(
+            "learners-check did not finish cleanly: done={} canary=${:04x}",
+            w[0x0200],
+            u16::from_le_bytes([w[0x01b0], w[0x01b1]])
+        ));
+    }
+    receipt::verify(sram, tm_ref)?;
+    let got_lfsr = u16::from_le_bytes([w[0x0204], w[0x0205]]);
+    let got_crc = u16::from_le_bytes([w[0x0206], w[0x0207]]);
+    let want_crc = tm_ref.ta_crc16();
+    if got_lfsr != tm_ref.lfsr
+        || got_crc != want_crc
+        || w[0x0300..0x0400] != tm_ref.ta
+        || w[0x0400..0x0400 + 200] != want_trace
+    {
+        return Err(format!(
+            "Tsetlin 200-event training parity mismatch: lfsr=${got_lfsr:04x} (want ${:04x}) crc=${got_crc:04x} (want ${want_crc:04x})",
+            tm_ref.lfsr
+        ));
+    }
+    Ok(want_crc)
+}
+
 pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let core = flag_path(args, "--core").ok_or("learners-check requires --core <libretro.so>")?;
 
@@ -604,27 +630,7 @@ pub(crate) fn check(repo: &Path, args: &[String]) -> Result<String, String> {
     let mut sram = vec![0xffu8; SRAM_8K];
     let run = emu::drive_battery(&core, &rom, 240, |_| 0, &mut sram)?;
     let w = run.wram_prefix(0x0500)?;
-    if u16::from_le_bytes([w[0x01b0], w[0x01b1]]) != CANARY_VAL || w[0x0200] != 1 {
-        return Err(format!(
-            "learners-check did not finish cleanly: done={} canary=${:04x}",
-            w[0x0200],
-            u16::from_le_bytes([w[0x01b0], w[0x01b1]])
-        ));
-    }
-    receipt::verify(&sram, &tm_ref)?;
-    let got_lfsr = u16::from_le_bytes([w[0x0204], w[0x0205]]);
-    let got_crc = u16::from_le_bytes([w[0x0206], w[0x0207]]);
-    let want_crc = tm_ref.ta_crc16();
-    if got_lfsr != tm_ref.lfsr
-        || got_crc != want_crc
-        || w[0x0300..0x0400] != tm_ref.ta
-        || w[0x0400..0x0400 + 200] != want_trace
-    {
-        return Err(format!(
-            "Tsetlin 200-event training parity mismatch: lfsr=${got_lfsr:04x} (want ${:04x}) crc=${got_crc:04x} (want ${want_crc:04x})",
-            tm_ref.lfsr
-        ));
-    }
+    let want_crc = verify_trace(w, &sram, &tm_ref, want_trace)?;
 
     // Verify Bit-Sliced Gate Network T0 exact output + scanline budget vs ROM table!
     let g_sl0 = u16::from_le_bytes([w[0x0208], w[0x0209]]);

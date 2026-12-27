@@ -285,6 +285,7 @@ fn dispatch() -> Result<(), String> {
         "song-writer-check" => finish("song-writer-check", json, song_writer::check(&repo, &args)),
         "telegram-check" => finish("telegram-check", json, telegram::check(&repo, &args)),
         "decisions-check" => finish("decisions-check", json, decisions::check(&repo)),
+        "lesson-order" => finish("lesson-order", json, learners::order::run(&repo, &args)),
         "learner-receipt" => finish("learner-receipt", json, learners::receipt::run(&repo, &args)),
         "learners-check" => finish("learners-check", json, learners::check(&repo, &args)),
         "jackdaw-check" => finish("jackdaw-check", json, jackdaw::check(&repo, &args)),
@@ -1061,6 +1062,7 @@ VERBS:
                   Measure a speech clip in native filter-zero BRR blocks.
   picture-study   [--prints <training.txt> --held-out <evaluation.txt>] [--ordered-features] Compare held-out original prints against retrieval and paper controls.
   watch-check --target turtle|good-measure --core <libretro.so> --fields <600..20000000> [--json]
+  lesson-order [--full] [--rows] [--core <libretro.so>] [--json]
   learner-receipt --build <new.sfc> | --rom <bench.sfc> --sram <copy.srm>
   console-bench --suite dialogue|inference|picture|comet|measure|turtle|stage|stage-policies|mac-nmi|radio-stack|radio-phases|radio-prefix|voice|actions|controller|saves|audio [--core <libretro.so>] [--json]
   student-refine [--per-channel | --fact-contrast | --answer-rows] [--pause-after <1..23> | --keep-trial] [--resume <state>] --out <candidate.bin> [--model <parent> --model-sha256 <hash>]
