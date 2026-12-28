@@ -351,9 +351,9 @@ mod tests {
         let mut extra = args.to_vec();
         extra.push("--model".into());
         assert!(run(&repo, &extra).is_err());
-        if !repo.join("models/stories260K.bin").is_file()
-            || !repo.join("models/tok512.bin").is_file()
-        {
+        let model = repo.join("models/stories260K.bin");
+        let tok = repo.join("models/tok512.bin");
+        if !crate::sfc::stock_files_present(&[&model, &tok]) {
             return;
         }
         assert_eq!(replay(&repo, 0).unwrap(), GREEDY);

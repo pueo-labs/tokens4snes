@@ -509,9 +509,9 @@ mod tests {
     #[test]
     fn checkpoint_prompt_keeps_the_lineage_receipt() {
         let repo = crate::rombuild::repo_root_from_manifest();
-        if !repo.join("models/stories260K.bin").is_file()
-            || !repo.join("models/tok512.bin").is_file()
-        {
+        let model = repo.join("models/stories260K.bin");
+        let tok = repo.join("models/tok512.bin");
+        if !crate::sfc::stock_files_present(&[&model, &tok]) {
             return;
         }
         let report = run(&repo, &[]).unwrap();
@@ -523,7 +523,7 @@ mod tests {
     #[test]
     fn paired_prompts_and_scored_replies_fit_the_stock_context() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../models/tok512.bin");
-        if !path.exists() {
+        if !crate::sfc::stock_files_present(&[&path]) {
             return;
         }
         let tok = Tokenizer::load(&path).unwrap();

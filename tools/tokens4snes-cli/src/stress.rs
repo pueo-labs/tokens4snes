@@ -517,7 +517,7 @@ mod tests {
         let root = crate::rombuild::repo_root_from_manifest();
         let model_path = root.join("models/stories260K.bin");
         let tok_path = root.join("models/tok512.bin");
-        if !model_path.is_file() || !tok_path.is_file() {
+        if !crate::sfc::stock_files_present(&[&model_path, &tok_path]) {
             return;
         }
         let receipt = measure(&model_path, &tok_path).expect("stress receipt");

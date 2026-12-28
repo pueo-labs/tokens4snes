@@ -90,7 +90,7 @@ cargo test --manifest-path tools/tokens4snes-cli/Cargo.toml
 "$cli" all
 ```
 
-Public CI builds pinned Snes9x and Mesen-S cores and replays controller input, kernels, games and captures. Checks that need the model file run locally. No speed figure appears without its parity tier, and nothing here has yet run on a physical console. [Verification guide](docs/verification.md) · [Math and bounds](docs/math.md)
+Public CI builds pinned Snes9x and Mesen-S cores and replays controller input, kernels, games and captures. The public `CI` workflow also fetches the pinned MIT-licensed stock `stories260K` checkpoint by commit and SHA-256 (`ci models`), enforces the stock unit tests with `TOKENS4SNES_REQUIRE_STOCK_MODEL=1`, checks `t3`, and replays five stock Snes9x receipts; the scheduled `Stock stories260K receipts` workflow covers the full six-row stock suite on both Snes9x and Mesen-S. Chat and custom checkpoints stay local. No speed figure appears without its parity tier, and nothing here has yet run on a physical console. [Verification guide](docs/verification.md) · [Math and bounds](docs/math.md)
 
 ## Roadmap
 

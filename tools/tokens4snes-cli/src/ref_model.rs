@@ -2604,7 +2604,7 @@ mod tests {
         let root = repo_root_from_manifest();
         let model = root.join("models/stories260K.bin");
         let tok = root.join("models/tok512.bin");
-        if !model.is_file() || !tok.is_file() {
+        if !crate::sfc::stock_files_present(&[&model, &tok]) {
             return;
         }
         let scratch_dir = crate::scratch::Scratch::new("t3").unwrap();
