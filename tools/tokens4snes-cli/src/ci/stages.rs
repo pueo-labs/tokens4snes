@@ -115,7 +115,7 @@ pub(super) fn run_host(repo: &Path, args: &[String]) -> Result<String, String> {
     let start = Instant::now();
     run_cli(&exe, repo, None, &["overlap-check".into()])?;
     lines.push(format!(
-        "  [{:6.2}s] overlap-check (X8 typing overlap, IdleQueue, speculative pure guard, 27B memo)",
+        "  [{:6.2}s] overlap-check (#147 X8 4-trace pacing parity, Peek, IdleQueue, ref-generated 27B memo, CRC16 collision guard, 65816 bench)",
         start.elapsed().as_secs_f64()
     ));
 

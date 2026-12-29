@@ -71,6 +71,7 @@ pub(crate) const REGISTRY: &[Entry] = &[
     },
     entry!("recurrent-bench", crate::recurrent_bench::rom_digests),
     entry!("recurrent-runtime-check", crate::recurrent_runtime::rom_digests),
+    entry!("overlap-check", crate::overlap::rom_digests),
     entry!("pkg-check", crate::pkg_cart::rom_digests),
     entry!("paired-kv-bench", crate::paired_kv_bench::rom_digests),
     entry!("save-slots-check", crate::save_slots::rom_digests),

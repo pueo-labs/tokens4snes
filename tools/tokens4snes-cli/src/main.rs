@@ -299,7 +299,7 @@ fn dispatch() -> Result<(), String> {
         "copydesk-check" => finish("copydesk-check", json, copy_desk::check(&repo, &args)),
         "typing-sim" => finish("typing-sim", json, quill::run_typing_sim_cli()),
         "quill-check" => finish("quill-check", json, quill::check(&repo, &args)),
-        "overlap-check" | "overlap-sim" | "memo" => finish(&args[0], json, overlap::check()),
+        "overlap-sim" | "memo" | "overlap-check" => finish(&args[0], json, overlap::check(&repo)),
         "almanac-check" => finish("almanac-check", json, harbor_almanac::check(&repo, &args)),
         "context-policy-check" | "eval-ledger" => finish(&args[0], json, context_policy::check()),
         "terminal512-check" => finish("terminal512-check", json, terminal512::check(&repo, &args)),
