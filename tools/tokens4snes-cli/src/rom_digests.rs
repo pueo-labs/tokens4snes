@@ -105,6 +105,7 @@ pub(crate) const REGISTRY: &[Entry] = &[
     entry!("kit-companion-check", crate::wait_companion::rom_digests),
     entry!("maker-wave19-check", crate::signal_watch::rom_digests),
     entry!("bell-below-check", |repo| single("bell-below", crate::bell_below::build_rom(repo))),
+    entry!("animated-mystery-check", crate::animated_mystery::rom_digests),
     entry!("catalog-wave19-check", crate::catalog_wave19::rom_digests),
     entry!("low-water-check", |repo| single("low-water", crate::low_water::image(repo, false))),
     entry!("route-finder-check", crate::route_finder::rom_digests),

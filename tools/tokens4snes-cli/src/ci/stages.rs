@@ -169,6 +169,13 @@ pub(super) fn run_host(repo: &Path, args: &[String]) -> Result<String, String> {
     ));
 
     let start = Instant::now();
+    run_cli(&exe, repo, None, &["animated-mystery-check".into()])?;
+    lines.push(format!(
+        "  [{:6.2}s] animated-mystery-check (#286 rain/rope/transition 240-field 65816 loop, static==anim JuxtModel parity, #147 cancel, 6 controls)",
+        start.elapsed().as_secs_f64()
+    ));
+
+    let start = Instant::now();
     run_cli(&exe, repo, None, &["rom-digests".into(), "--check-docs".into()])?;
     lines.push(format!(
         "  [{:6.2}s] rom-digests --check-docs (#267 ROM digests quoted beside check verbs in docs/verification.md)",
@@ -979,6 +986,14 @@ fn build_snes9x_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec
     ));
 
     tasks.push(cli_task(
+        "animated-mystery-check",
+        66,
+        exe,
+        repo,
+        vec!["animated-mystery-check".into(), "--core".into(), core_s.clone()],
+    ));
+
+    tasks.push(cli_task(
         "cpu-audit-check",
         62,
         exe,
@@ -1254,6 +1269,7 @@ fn build_mesen_tasks(exe: &Path, repo: &Path, core: &Path, policy: &str) -> Vec<
         ("kit-companion-check", 64, &["kit-companion-check"]),
         ("maker-wave19-check", 66, &["maker-wave19-check"]),
         ("bell-below-check", 66, &["bell-below-check"]),
+        ("animated-mystery-check", 66, &["animated-mystery-check"]),
         ("catalog-wave19-check", 68, &["catalog-wave19-check"]),
         ("route-finder-check", 68, &["route-finder-check"]),
         ("idea-machine-check", 66, &["idea-machine-check"]),
@@ -1641,11 +1657,11 @@ mod tests {
         let repo = Path::new(".");
         let core = Path::new("core.so");
         let snes9x = build_snes9x_tasks(exe, repo, core, "0123");
-        // snes9x-check + pilot + maker + playtest + 3 pictures + 3 * (22 gallery + 17 power) + 52 tail checks
-        assert_eq!(snes9x.len(), 7 + 3 * (SNES9X.len() + 17) + 52);
+        // snes9x-check + pilot + maker + playtest + 3 pictures + 3 * (22 gallery + 17 power) + 53 tail checks
+        assert_eq!(snes9x.len(), 7 + 3 * (SNES9X.len() + 17) + 53);
         let mesen = build_mesen_tasks(exe, repo, core, "0123");
-        // mesen-s-check + stage-trial + lifecycle + 83 simple + playtest + voice-compose + self-test + maker
-        assert_eq!(mesen.len(), 90);
+        // mesen-s-check + stage-trial + lifecycle + 84 simple + playtest + voice-compose + self-test + maker
+        assert_eq!(mesen.len(), 91);
         for tasks in [snes9x, mesen] {
             assert_eq!(tasks.iter().filter(|t| t.name == "pilot-authored").count(), 1);
         }
