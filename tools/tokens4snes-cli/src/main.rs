@@ -139,6 +139,7 @@ mod picture_tiles;
 mod stage;
 mod console_bench;
 mod console_receipt;
+mod animated_mystery;
 mod sound;
 mod sdsp;
 mod signal_voice;
@@ -291,6 +292,7 @@ fn dispatch() -> Result<(), String> {
         "learner-receipt" => finish("learner-receipt", json, learners::receipt::run(&repo, &args)),
         "console-receipt" => finish("console-receipt", json, console_receipt::run(&repo, &args[1..])),
         "console-receipt-check" => finish("console-receipt-check", json, console_receipt::check(&repo, &args)),
+        "animated-mystery-check" => finish("animated-mystery-check", json, animated_mystery::check(&repo, &args)),
         "learners-check" => finish("learners-check", json, learners::check(&repo, &args)),
         "jackdaw-check" => finish("jackdaw-check", json, jackdaw::check(&repo, &args)),
         "riposte-check" => finish("riposte-check", json, riposte::check(&repo, &args)),
