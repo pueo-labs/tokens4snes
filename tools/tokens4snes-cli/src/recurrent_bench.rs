@@ -12,9 +12,9 @@ use crate::scratch::Scratch;
 use crate::sfc::{self, BoardProfile, RomMap};
 
 const MARKER: &[u8] = b"TOKENS4SNES-RECURRENT\0";
-const D: usize = 96;
+pub(crate) const D: usize = 96;
 const FF: usize = 192;
-const VOCAB: usize = 256;
+pub(crate) const VOCAB: usize = 256;
 const EXPERTS: usize = 4;
 const ACTIVE_WEIGHTS_PER_LAYER: usize =
     D * D + D * D + D * D + EXPERTS * D + FF * D + D * FF; // 64,896
@@ -141,7 +141,7 @@ struct LayerWeights {
     wdown: [Vec<Vec<i8>>; EXPERTS],
 }
 
-struct SyntheticModel {
+pub(crate) struct SyntheticModel {
     luts: Luts,
     emb: Vec<[i8; D]>,
     bigram: Vec<[i8; D]>,
@@ -168,7 +168,7 @@ fn gen_table(rng: &mut XorShift32) -> Vec<[i8; D]> {
         .collect()
 }
 
-fn build_synthetic_model(seed: u32) -> SyntheticModel {
+pub(crate) fn build_synthetic_model(seed: u32) -> SyntheticModel {
     let mut rng = XorShift32(seed);
     let emb = gen_table(&mut rng);
     let bigram = gen_table(&mut rng);
@@ -267,17 +267,67 @@ fn argmax_i16(vals: &[i16]) -> (usize, i16) {
     (best_idx, best_val)
 }
 
-struct TokenRefOut {
-    x: [i16; D],
-    state_h: Vec<[i16; D]>,
-    state_p: Vec<[i16; D]>,
-    routes: Vec<u8>,
-    logits: [i16; VOCAB],
-    next_token: u16,
-    best_logit: i16,
+pub(crate) struct TokenRefOut {
+    pub(crate) x: [i16; D],
+    pub(crate) state_h: Vec<[i16; D]>,
+    pub(crate) state_p: Vec<[i16; D]>,
+    pub(crate) routes: Vec<u8>,
+    pub(crate) logits: [i16; VOCAB],
+    pub(crate) next_token: u16,
+    pub(crate) best_logit: i16,
 }
 
-fn run_token_ref(
+pub(crate) fn model_digest(model: &SyntheticModel, n_layers: usize) -> [u8; 32] {
+    let mut raw = Vec::new();
+    raw.extend_from_slice(b"T4S-REC-SYNTH-V1\0");
+    raw.push(n_layers as u8);
+    raw.extend_from_slice(&(D as u16).to_le_bytes());
+    raw.extend_from_slice(&(VOCAB as u16).to_le_bytes());
+    for row in &model.emb {
+        for &v in row {
+            raw.push(v as u8);
+        }
+    }
+    for row in &model.bigram {
+        for &v in row {
+            raw.push(v as u8);
+        }
+    }
+    for row in &model.trigram {
+        for &v in row {
+            raw.push(v as u8);
+        }
+    }
+    for layer in model.layers.iter().take(n_layers) {
+        for mat in [&layer.wz, &layer.wv, &layer.wo, &layer.wrouter] {
+            for row in mat {
+                for &v in row {
+                    raw.push(v as u8);
+                }
+            }
+        }
+        for e in 0..EXPERTS {
+            for row in &layer.wup[e] {
+                for &v in row {
+                    raw.push(v as u8);
+                }
+            }
+            for row in &layer.wdown[e] {
+                for &v in row {
+                    raw.push(v as u8);
+                }
+            }
+        }
+    }
+    for row in &model.whead {
+        for &v in row {
+            raw.push(v as u8);
+        }
+    }
+    sfc::sha256_bytes(&raw)
+}
+
+pub(crate) fn run_token_ref(
     model: &SyntheticModel,
     n_layers: usize,
     hist: [u8; 3],

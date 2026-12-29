@@ -134,6 +134,13 @@ pub(super) fn run_host(repo: &Path, args: &[String]) -> Result<String, String> {
     ));
 
     let start = Instant::now();
+    run_cli(&exe, repo, None, &["recurrent-runtime-check".into()])?;
+    lines.push(format!(
+        "  [{:6.2}s] recurrent-runtime-check (#145 ROM anchors, 4-slot WRAM ring, two-copy SRAM journal, X5/X6, 10-rule replay, 65816 bench)",
+        start.elapsed().as_secs_f64()
+    ));
+
+    let start = Instant::now();
     run_cli(&exe, repo, None, &["preflight-check".into()])?;
     lines.push(format!(
         "  [{:6.2}s] preflight-check (LoROM SRAM alias, far-bank bounds, D3 HDMA $211B, bank straddle, header overlap)",

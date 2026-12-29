@@ -13,6 +13,7 @@ mod paired_kv_bench;
 mod pkg_cart;
 mod planner_cart;
 mod recurrent_bench;
+mod recurrent_runtime;
 mod shape_dsl;
 mod stats;
 mod ci;
@@ -304,6 +305,7 @@ fn dispatch() -> Result<(), String> {
         "terminal512-check" => finish("terminal512-check", json, terminal512::check(&repo, &args)),
         "desk-check" => finish("desk-check", json, midnight_desk::check(&repo, &args)),
         "recipes-check" => finish("recipes-check", json, assistant_recipes::check()),
+        "recurrent-runtime-check" => finish("recurrent-runtime-check", json, recurrent_runtime::check(&repo)),
         "low-water-check" => finish("low-water-check", json, low_water::check(&repo, &args)),
         "morning-ferry-check" => finish("morning-ferry-check", json, morning_ferry::check(&repo, &args)),
         "school-check" => finish("school-check", json, night_school::check(&repo, &args)),
