@@ -138,6 +138,7 @@ mod playtest;
 mod picture_tiles;
 mod stage;
 mod console_bench;
+mod console_receipt;
 mod sound;
 mod sdsp;
 mod signal_voice;
@@ -288,6 +289,8 @@ fn dispatch() -> Result<(), String> {
         "decisions-check" => finish("decisions-check", json, decisions::check(&repo)),
         "lesson-order" => finish("lesson-order", json, learners::order::run(&repo, &args)),
         "learner-receipt" => finish("learner-receipt", json, learners::receipt::run(&repo, &args)),
+        "console-receipt" => finish("console-receipt", json, console_receipt::run(&repo, &args[1..])),
+        "console-receipt-check" => finish("console-receipt-check", json, console_receipt::check(&repo, &args)),
         "learners-check" => finish("learners-check", json, learners::check(&repo, &args)),
         "jackdaw-check" => finish("jackdaw-check", json, jackdaw::check(&repo, &args)),
         "riposte-check" => finish("riposte-check", json, riposte::check(&repo, &args)),

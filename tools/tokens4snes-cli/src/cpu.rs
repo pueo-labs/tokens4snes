@@ -32,6 +32,7 @@ struct CpuMath {
 pub struct Cpu {
     rom: Vec<u8>,
     pub wram: Vec<u8>,
+    pub sram: Vec<u8>,
     a: u16,
     x: u16,
     y: u16,
@@ -85,6 +86,7 @@ fn system_bank(bank: u8) -> bool {
 
 enum Region {
     Wram(usize),
+    Sram(usize),
     Rom(usize),
     Ppu(u16),
     CpuReg(u16),
@@ -134,6 +136,7 @@ impl Cpu {
         let mut cpu = Cpu {
             rom: rom.to_vec(),
             wram: vec![0; 128 * 1024],
+            sram: vec![0xFF; 8192],
             a: 0,
             x: 0,
             y: 0,
@@ -279,6 +282,9 @@ impl Cpu {
         if bank == 0x7F {
             return Ok(Region::Wram(0x1_0000 + addr as usize));
         }
+        if (0x70..=0x7D).contains(&bank) && addr < 0x8000 {
+            return Ok(Region::Sram((addr as usize) & (self.sram.len() - 1)));
+        }
         if lorom && (0x2100..=0x21FF).contains(&addr) {
             return Ok(Region::Ppu(addr));
         }
@@ -329,6 +335,7 @@ impl Cpu {
                 }
                 Ok(value)
             }
+            Region::Sram(i) => Ok(self.sram[i]),
             Region::Rom(i) => {
                 if self.trace && data {
                     self.rom_reads.push(RomDataRead {
@@ -366,6 +373,7 @@ impl Cpu {
         self.charge(bank, addr);
         match self.region(bank, addr)? {
             Region::Wram(i) => self.wram[i] = value,
+            Region::Sram(i) => self.sram[i] = value,
             Region::Rom(_) => {
                 return Err(format!("write to ROM ${bank:02X}:{addr:04X}"));
             }
