@@ -198,13 +198,13 @@ impl Results {
         })?;
         self.captions += 1;
         self.coasts += usize::from(coast);
-        for at in 0..px.len() {
-            if want[0][at] != want[1][at] {
+        for (at, (base, ink)) in want[0].iter().zip(&want[1]).take(px.len()).enumerate() {
+            if base != ink {
                 self.ink_pixels += 1;
-                let floor = *want[1][at].iter().min().unwrap();
+                let floor = *ink.iter().min().unwrap();
                 self.floor = Some(self.floor.map_or(floor, |prev| prev.min(floor)));
             }
-            if coast && want[2][at] != want[0][at] {
+            if coast && want[2][at] != *base {
                 self.water_pixels += 1;
             }
         }

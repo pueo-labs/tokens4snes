@@ -21,6 +21,8 @@ use crate::tool_wire::{
 use std::collections::BTreeSet;
 use std::path::Path;
 
+pub(crate) mod transcripts;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TurnState {
     Idle,
@@ -32,15 +34,32 @@ pub(crate) enum TurnState {
     Commit,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TurnEvent {
+    State(TurnState),
+    Delexicalized { nums: usize, words: usize },
+    Cancelled,
+    Proposed { tool: Option<WireTok>, uncertain: bool },
+    Refused { reason: &'static str },
+    Executed { tool: WireTok, wire_len: usize },
+    CheckFailed,
+    Committed { state_digest: String },
+    RolledBack { state_digest: String },
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct TurnOutcome {
     pub states_visited: Vec<TurnState>,
+    pub events: Vec<TurnEvent>,
     pub calls_executed: Vec<CatalogCall>,
     pub wire_tokens: usize,
     pub reply: String,
     pub used_fallback: bool,
     pub unsure: bool,
     pub committed: bool,
+    pub pre_state_digest: String,
+    pub post_state_digest: String,
+    pub mutated: bool,
 }
 
 /// Deterministic `CHECK` guard (#139): validates reply length cap (<= 64 ASCII chars),
@@ -263,6 +282,7 @@ pub(crate) enum PolicyArm {
     RulesOnly,
     ModelOnly,
     HybridCalibrated,
+    ExplicitTool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -290,22 +310,73 @@ pub(crate) fn run_turn(
     seq: u16,
     flags: TurnFlags,
 ) -> Result<TurnOutcome, String> {
+    run_turn_inner(prompt, state, router, arm, None, seq, flags)
+}
+
+/// Execute one 7-state Turn Machine cycle using an explicit controller-selected tool control (#139).
+pub(crate) fn run_turn_explicit(
+    prompt: &str,
+    state: &mut AssistantState,
+    router: &IntentRouter,
+    explicit_call: CatalogCall,
+    seq: u16,
+    flags: TurnFlags,
+) -> Result<TurnOutcome, String> {
+    run_turn_inner(
+        prompt,
+        state,
+        router,
+        PolicyArm::ExplicitTool,
+        Some(explicit_call),
+        seq,
+        flags,
+    )
+}
+
+fn run_turn_inner(
+    prompt: &str,
+    state: &mut AssistantState,
+    router: &IntentRouter,
+    arm: PolicyArm,
+    explicit_call: Option<CatalogCall>,
+    seq: u16,
+    flags: TurnFlags,
+) -> Result<TurnOutcome, String> {
+    let pre_state_digest = state.state_digest();
     let mut visited = vec![TurnState::Idle, TurnState::Listen];
+    let mut events = vec![
+        TurnEvent::State(TurnState::Idle),
+        TurnEvent::State(TurnState::Listen),
+    ];
     let (mut slots, delex) = delexicalize_user_text(prompt)?;
+    events.push(TurnEvent::Delexicalized {
+        nums: slots.nums.len(),
+        words: slots.words.len(),
+    });
     visited.push(TurnState::Decide);
+    events.push(TurnEvent::State(TurnState::Decide));
 
     // Stage transactional clone so cancel / failure / unconfirmed NEVER mutates live state!
     let mut staged = state.clone();
     if flags.cancelled {
+        events.push(TurnEvent::Cancelled);
         visited.push(TurnState::Check);
+        events.push(TurnEvent::State(TurnState::Check));
+        events.push(TurnEvent::RolledBack {
+            state_digest: pre_state_digest.clone(),
+        });
         return Ok(TurnOutcome {
             states_visited: visited,
+            events,
             calls_executed: Vec::new(),
             wire_tokens: 3,
             reply: "TURN CANCELLED".into(),
             used_fallback: true,
             unsure: true,
             committed: false,
+            pre_state_digest: pre_state_digest.clone(),
+            post_state_digest: pre_state_digest,
+            mutated: false,
         });
     }
 
@@ -319,9 +390,26 @@ pub(crate) fn run_turn(
                 router.propose_call(&delex, &slots, true)
             }
         }
+        PolicyArm::ExplicitTool => Ok(explicit_call),
     };
 
+    match &decision {
+        Err(()) => events.push(TurnEvent::Proposed {
+            tool: None,
+            uncertain: true,
+        }),
+        Ok(None) => events.push(TurnEvent::Proposed {
+            tool: None,
+            uncertain: false,
+        }),
+        Ok(Some(call)) => events.push(TurnEvent::Proposed {
+            tool: Some(call.wire_tool()),
+            uncertain: false,
+        }),
+    }
+
     visited.push(TurnState::Act);
+    events.push(TurnEvent::State(TurnState::Act));
     let mut executed = Vec::new();
     let mut wire_tokens = 3usize;
     let mut required_res: Option<String> = None;
@@ -331,46 +419,67 @@ pub(crate) fn run_turn(
     match decision {
         Err(()) => {
             unsure = true;
+            events.push(TurnEvent::Refused { reason: "uncertain" });
             reply = "PLEASE CLARIFY YOUR REQUEST".into();
         }
         Ok(None) => {
+            events.push(TurnEvent::Refused { reason: "no_tool" });
             reply = "NO TOOL NEEDED".into();
         }
         Ok(Some(call)) => {
             if call.effect_class() == EffectClass::ConfirmPersist && !flags.confirmed {
                 unsure = true;
+                events.push(TurnEvent::Refused {
+                    reason: "unconfirmed_persist",
+                });
                 reply = "CONFIRMATION REQUIRED TO SAVE".into();
             } else {
                 match call.execute(&mut staged, flags.confirmed) {
                     Ok(res) => {
                         let rs = slots.push_result(res.clone())?;
                         let arg_slots: Vec<WireTok> = match &call {
-                            CatalogCall::CalcSub { .. } if delex.split_whitespace().any(|w| w.eq_ignore_ascii_case("FROM")) =>
-                                vec![WireTok::N2, WireTok::N1],
+                            CatalogCall::CalcSub { .. }
+                                if delex
+                                    .split_whitespace()
+                                    .any(|w| w.eq_ignore_ascii_case("FROM")) =>
+                            {
+                                vec![WireTok::N2, WireTok::N1]
+                            }
                             CatalogCall::CalcAdd { .. }
                             | CatalogCall::CalcSub { .. }
                             | CatalogCall::CalcMul { .. }
                             | CatalogCall::CalcDiv { .. }
                             | CatalogCall::Dice { .. } => vec![WireTok::N1, WireTok::N2],
+                            CatalogCall::DateAdd { .. } => {
+                                vec![WireTok::N1, WireTok::N2, WireTok::N3, WireTok::N4]
+                            }
                             CatalogCall::ConvMCm { .. } | CatalogCall::TimerSet { .. } => {
                                 vec![WireTok::N1]
                             }
                             CatalogCall::NoteSave { .. } => vec![WireTok::W1, WireTok::W2],
                             CatalogCall::NoteGet { .. }
+                            | CatalogCall::ListAdd { .. }
                             | CatalogCall::Define { .. }
                             | CatalogCall::Lookup { .. }
                             | CatalogCall::Spell { .. } => vec![WireTok::W1],
-                            _ => Vec::new(),
+                            CatalogCall::StationAction { .. } => Vec::new(),
                         };
                         let pkt =
                             encode_tool_turn(call.wire_tool(), &arg_slots, true, Some(rs), false)?;
                         wire_tokens = pkt.bytes.len();
+                        events.push(TurnEvent::Executed {
+                            tool: call.wire_tool(),
+                            wire_len: wire_tokens,
+                        });
                         executed.push(call);
                         required_res = Some(res.clone());
                         reply = format!("RESULT: {res}");
                     }
                     Err(_) => {
                         unsure = true;
+                        events.push(TurnEvent::Refused {
+                            reason: "tool_error",
+                        });
                         reply = "CANNOT COMPLETE THAT TOOL CALL".into();
                     }
                 }
@@ -379,16 +488,19 @@ pub(crate) fn run_turn(
     }
 
     visited.push(TurnState::Compose);
+    events.push(TurnEvent::State(TurnState::Compose));
     if flags.force_bad_compose {
         // Planted repeated-trigram / missing-slot defect to verify deterministic CHECK fallback!
         reply = "THE LAMP IS THE LAMP IS THE LAMP IS".into();
     }
 
     visited.push(TurnState::Check);
+    events.push(TurnEvent::State(TurnState::Check));
     let mut used_fallback = false;
     if !check_reply_guard(&reply, required_res.as_deref()) {
         // On CHECK failure: show authored fallback line; NEVER regenerate (#139)!
         used_fallback = true;
+        events.push(TurnEvent::CheckFailed);
         reply = match (&required_res, executed.first().map(CatalogCall::effect_class)) {
             (Some(r), Some(EffectClass::Read | EffectClass::Pure)) => format!("ANSWER: {r}"),
             _ => "TURN NOT APPLIED".into(),
@@ -399,19 +511,35 @@ pub(crate) fn run_turn(
     }
 
     visited.push(TurnState::Commit);
+    events.push(TurnEvent::State(TurnState::Commit));
     let committed = !used_fallback && !unsure && !executed.is_empty();
     if committed {
         *state = staged;
     }
+    let post_state_digest = state.state_digest();
+    let mutated = post_state_digest != pre_state_digest;
+    if committed {
+        events.push(TurnEvent::Committed {
+            state_digest: post_state_digest.clone(),
+        });
+    } else {
+        events.push(TurnEvent::RolledBack {
+            state_digest: post_state_digest.clone(),
+        });
+    }
 
     Ok(TurnOutcome {
         states_visited: visited,
+        events,
         calls_executed: executed,
         wire_tokens,
         reply,
         used_fallback,
         unsure,
         committed,
+        pre_state_digest,
+        post_state_digest,
+        mutated,
     })
 }
 
@@ -629,8 +757,17 @@ pub(crate) fn check(repo: &Path) -> Result<String, String> {
     // 5. #27 first-token vs full-phrase 200-point selector study
     let (acc_short, wrong_short, agree_200, saved_fwd) = run_first_token_vs_phrase_200()?;
 
+    // 6. Wave 24 #140 Wire v2 full speaker/slot/tool matrix + native 65816 cpu::Cpu parity
+    let wire_rep = tool_wire::wave24::verify_wire_v2_cart_and_host(repo)?;
+
+    // 7. Wave 24 #138 frozen 19-tool split traces + wrong-argument injection controls
+    let frozen_rep = tool_wire::wave24::verify_frozen_trace_suite(repo)?;
+
+    // 8. Wave 24 #139 frozen turn transcripts (interruption, refusal, resume, explicit control)
+    let tx_rep = transcripts::verify_turn_transcripts()?;
+
     Ok(format!(
-        "turn-machine-check OK (wire v2 {:.1}% median call byte reduction, {} traces [trn={} dev={} neg={}] sha {} disjoint={} | {} invalid/dup guards | authored fixture, hand keyword table whose keywords overlap the fixture: rules={}/{} fp={}/{} keyword table={}/{} fp={}/{} hybrid={}/{} fp={}/{} | #27 constructed schedule, no model runs: shortcuts={}/200 wrong={} agree={}/200 saved={} fwds)",
+        "turn-machine-check OK (wire v2 {:.1}% median call byte reduction, {} traces [trn={} dev={} neg={}] sha {} disjoint={} | {} invalid/dup guards | authored fixture, hand keyword table whose keywords overlap the fixture: rules={}/{} fp={}/{} keyword table={}/{} fp={}/{} hybrid={}/{} fp={}/{} | #27 constructed schedule, no model runs: shortcuts={}/200 wrong={} agree={}/200 saved={} fwds | #140 wire-v2 host {}/{} rej + 65816 {} ({}/{} valid, {} rej, {} reserved IDs rej, 0 diffs) | #138 frozen {}-tool split [trn={} sha {} dev={} sha {} neg={} sha {} suite {}] replayed={} invalid_rej={} mutated_caught={} reasons={} wrong_writes={} | #139 transcripts={} sha {} planted_caught={})",
         trace_rep.median_compression_pct,
         trace_rep.total,
         trace_rep.train_count,
@@ -654,7 +791,30 @@ pub(crate) fn check(repo: &Path) -> Result<String, String> {
         acc_short,
         wrong_short,
         agree_200,
-        saved_fwd
+        saved_fwd,
+        wire_rep.host_valid,
+        wire_rep.host_rejected,
+        &wire_rep.rom_sha256[..12],
+        wire_rep.cart_valid,
+        wire_rep.cart_cases,
+        wire_rep.cart_rejected,
+        wire_rep.reserved_ids_rejected,
+        frozen_rep.by_tool.len(),
+        frozen_rep.train_count,
+        &frozen_rep.train_sha256[..12],
+        frozen_rep.dev_count,
+        &frozen_rep.dev_sha256[..12],
+        frozen_rep.negative_count,
+        &frozen_rep.negative_sha256[..12],
+        &frozen_rep.suite_sha256[..12],
+        frozen_rep.total_replayed,
+        frozen_rep.total_invalid_rejected,
+        frozen_rep.total_mutated_caught,
+        frozen_rep.rejection_reasons.len(),
+        frozen_rep.total_wrong_writes,
+        tx_rep.scenarios,
+        &tx_rep.transcript_sha256[..12],
+        tx_rep.planted_divergences_caught
     ))
 }
 
@@ -668,6 +828,11 @@ mod tests {
         let report = check(&repo).unwrap();
         assert!(report.contains("sha 61608f630225 disjoint=true"), "{report}");
         assert!(report.contains("hybrid=14/14 fp=0/6"), "{report}");
+        assert!(report.contains("65816 92f78be650a7 (47/110 valid, 63 rej, 214 reserved IDs rej, 0 diffs)"), "{report}");
+        assert!(report.contains("trn=19 sha 33d3ac491cc3 dev=19 sha 1881f71ba3b3 neg=12 sha 8ad303891273"), "{report}");
+        assert!(report.contains("replayed=38 invalid_rej=38 mutated_caught=38"), "{report}");
+        assert!(report.contains("wrong_writes=0"), "{report}");
+        assert!(report.contains("#139 transcripts=17 sha 8b58316e0824 planted_caught=3"), "{report}");
     }
 
     #[test]

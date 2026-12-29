@@ -20,6 +20,8 @@ use crate::sfc;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+pub(crate) mod wave24;
+
 // ----------------------------------------------------------------- Wire Format v2 (#140, #136)
 
 /// Reserved wire token IDs in `0..63` (`#136` / `#140`).
@@ -494,6 +496,143 @@ pub(crate) fn decode_tool_turn(pkt: &WirePacket) -> Result<DecodedWireTurn, Stri
     })
 }
 
+/// Complete Wire Format v2 frame covering all three speakers (`Usr`, `Sys`, `Ast`),
+/// all 14 typed slots (`N1..N4`, `W1..W4`, `R1..R2`, `C1`, `F1..F3`), and all 19 tools (#140).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum WireFrame {
+    Usr {
+        slots: Vec<WireTok>,
+    },
+    Sys {
+        slots: Vec<WireTok>,
+    },
+    AstReply {
+        slots: Vec<WireTok>,
+        unsure: bool,
+    },
+    AstTool(DecodedWireTurn),
+}
+
+fn is_user_slot(tok: WireTok) -> bool {
+    matches!(
+        tok,
+        WireTok::N1
+            | WireTok::N2
+            | WireTok::N3
+            | WireTok::N4
+            | WireTok::W1
+            | WireTok::W2
+            | WireTok::W3
+            | WireTok::W4
+    )
+}
+
+fn is_sys_slot(tok: WireTok) -> bool {
+    is_user_slot(tok)
+        || matches!(
+            tok,
+            WireTok::C1 | WireTok::F1 | WireTok::F2 | WireTok::F3
+        )
+}
+
+/// Encode any Wire Format v2 frame (`Usr`, `Sys`, `AstReply`, `AstTool`) with strict bounds (#140).
+pub(crate) fn encode_wire_frame(frame: &WireFrame) -> Result<WirePacket, String> {
+    match frame {
+        WireFrame::Usr { slots } => {
+            if slots.len() > 8 || !slots.iter().all(|&s| is_user_slot(s)) {
+                return Err("invalid Usr wire frame slots".into());
+            }
+            let mut bytes = Vec::with_capacity(slots.len() + 2);
+            bytes.push(WireTok::Usr as u8);
+            bytes.extend(slots.iter().map(|&s| s as u8));
+            bytes.push(WireTok::End as u8);
+            Ok(WirePacket { bytes })
+        }
+        WireFrame::Sys { slots } => {
+            if slots.len() > 12 || !slots.iter().all(|&s| is_sys_slot(s)) {
+                return Err("invalid Sys wire frame slots".into());
+            }
+            let mut bytes = Vec::with_capacity(slots.len() + 2);
+            bytes.push(WireTok::Sys as u8);
+            bytes.extend(slots.iter().map(|&s| s as u8));
+            bytes.push(WireTok::End as u8);
+            Ok(WirePacket { bytes })
+        }
+        WireFrame::AstReply { slots, unsure } => {
+            if slots.len() > 21 || !slots.iter().all(|&s| s.is_slot()) {
+                return Err("invalid AstReply wire frame slots".into());
+            }
+            let mut bytes = Vec::with_capacity(slots.len() + 3);
+            bytes.push(WireTok::Ast as u8);
+            bytes.push(WireTok::Reply as u8);
+            bytes.extend(slots.iter().map(|&s| s as u8));
+            bytes.push(if *unsure {
+                WireTok::EndUnsure as u8
+            } else {
+                WireTok::End as u8
+            });
+            Ok(WirePacket { bytes })
+        }
+        WireFrame::AstTool(turn) => {
+            encode_tool_turn(turn.tool, &turn.args, turn.ok, turn.res_slot, turn.unsure)
+        }
+    }
+}
+
+/// Decode and strictly validate any Wire Format v2 frame (`Usr`, `Sys`, `AstReply`, `AstTool`) (#140).
+pub(crate) fn decode_wire_frame(pkt: &WirePacket) -> Result<WireFrame, String> {
+    if pkt.bytes.len() < 2 || pkt.bytes.len() > 24 {
+        return Err(format!("malformed wire frame len {}", pkt.bytes.len()));
+    }
+    let toks: Vec<WireTok> = pkt
+        .bytes
+        .iter()
+        .map(|&b| WireTok::from_u8(b))
+        .collect::<Result<_, _>>()?;
+    match toks[0] {
+        WireTok::Usr => {
+            if *toks.last().unwrap() != WireTok::End {
+                return Err("Usr wire frame must terminate with End".into());
+            }
+            let slots = toks[1..toks.len() - 1].to_vec();
+            if slots.len() > 8 || !slots.iter().all(|&s| is_user_slot(s)) {
+                return Err("invalid Usr wire frame slots".into());
+            }
+            Ok(WireFrame::Usr { slots })
+        }
+        WireTok::Sys => {
+            if *toks.last().unwrap() != WireTok::End {
+                return Err("Sys wire frame must terminate with End".into());
+            }
+            let slots = toks[1..toks.len() - 1].to_vec();
+            if slots.len() > 12 || !slots.iter().all(|&s| is_sys_slot(s)) {
+                return Err("invalid Sys wire frame slots".into());
+            }
+            Ok(WireFrame::Sys { slots })
+        }
+        WireTok::Ast => match toks[1] {
+            WireTok::Call => decode_tool_turn(pkt).map(WireFrame::AstTool),
+            WireTok::Reply => {
+                if toks.len() < 3 {
+                    return Err("truncated AstReply wire frame".into());
+                }
+                let unsure = match *toks.last().unwrap() {
+                    WireTok::End => false,
+                    WireTok::EndUnsure => true,
+                    other => return Err(format!("expected End/EndUnsure, got {other:?}")),
+                };
+                let slots = toks[2..toks.len() - 1].to_vec();
+                if !slots.iter().all(|&s| s.is_slot()) {
+                    return Err("invalid AstReply wire frame slot".into());
+                }
+                Ok(WireFrame::AstReply { slots, unsure })
+            }
+            other => Err(format!("unexpected Ast wire tag {other:?}")),
+        },
+        other => Err(format!("invalid wire frame speaker {other:?}")),
+    }
+}
+
 // ----------------------------------------------------------------- Closed Tool Catalog P0 (#141)
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -552,6 +691,39 @@ impl AssistantState {
             station_avail_mask: 0b11111,
             station_order_rev: 1,
         }
+    }
+
+    /// Canonical length-prefixed SHA-256 digest of the complete assistant state (#138, #139).
+    pub(crate) fn state_digest(&self) -> String {
+        let mut buf = b"t4s-state-v1\0".to_vec();
+        buf.extend_from_slice(&self.rng.to_le_bytes());
+        buf.extend_from_slice(&self.timer_secs.to_le_bytes());
+        buf.push(self.station_avail_mask);
+        buf.extend_from_slice(&self.station_order_rev.to_le_bytes());
+        buf.extend_from_slice(&(self.notes.len() as u32).to_le_bytes());
+        for (k, v) in &self.notes {
+            buf.extend_from_slice(&(k.len() as u32).to_le_bytes());
+            buf.extend_from_slice(k.as_bytes());
+            buf.extend_from_slice(&(v.len() as u32).to_le_bytes());
+            buf.extend_from_slice(v.as_bytes());
+        }
+        buf.extend_from_slice(&(self.list.len() as u32).to_le_bytes());
+        for item in &self.list {
+            buf.extend_from_slice(&(item.len() as u32).to_le_bytes());
+            buf.extend_from_slice(item.as_bytes());
+        }
+        buf.extend_from_slice(&(self.cards.len() as u32).to_le_bytes());
+        for (k, v) in &self.cards {
+            buf.extend_from_slice(&(k.len() as u32).to_le_bytes());
+            buf.extend_from_slice(k.as_bytes());
+            buf.extend_from_slice(&(v.len() as u32).to_le_bytes());
+            buf.extend_from_slice(v.as_bytes());
+        }
+        buf.extend_from_slice(&(self.committed_seqs.len() as u32).to_le_bytes());
+        for &seq in &self.committed_seqs {
+            buf.extend_from_slice(&seq.to_le_bytes());
+        }
+        sfc::sha256_hex(&buf)
     }
 }
 
