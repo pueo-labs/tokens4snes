@@ -298,8 +298,7 @@ pub(crate) fn model_digest(model: &SyntheticModel, n_layers: usize) -> [u8; 32] 
             raw.push(v as u8);
         }
     }
-    for l in 0..n_layers.min(model.layers.len()) {
-        let layer = &model.layers[l];
+    for layer in model.layers.iter().take(n_layers) {
         for mat in [&layer.wz, &layer.wv, &layer.wo, &layer.wrouter] {
             for row in mat {
                 for &v in row {
