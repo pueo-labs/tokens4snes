@@ -85,6 +85,7 @@ pub(crate) const REGISTRY: &[Entry] = &[
     entry!("song-writer-check", crate::song_writer::rom_digests),
     entry!("telegram-check", |repo| pair(|x| crate::telegram::build_rom(repo, x))),
     entry!("learners-check", crate::learners::rom_digests),
+    entry!("console-receipt-check", crate::console_receipt::rom_digests),
     entry!("jackdaw-check", |repo| pair(|x| crate::jackdaw::build_rom(repo, x))),
     entry!("riposte-check", |repo| pair(|x| crate::riposte::build_rom(repo, x))),
     entry!("turn-machine-check", crate::tool_wire::wave24::wire_rom_digests),

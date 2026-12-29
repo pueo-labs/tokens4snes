@@ -552,3 +552,44 @@ Keep both hashes, generation, filing, seed and IDs with the setup notes.
 Filing values 0 and 2 are the voice stamp, 1 and 3 are pulses, and 2 or 3
 means the original was kept. The receipt proves agreement with a reference.
 It cannot establish when or where the save was written.
+
+## Offline console kernel and timing receipt
+
+This optional model-free diagnostic (`src/bench_console_receipt.s`) sits outside
+the numbered game kit and needs no checkpoint or weight files. It is a 32 KiB
+SlowROM LoROM (`$20`) with 8 KiB battery SRAM (`$70:0000..$70:1FFF`) that
+exercises five deterministic 65816 kernels (CRC-16, 256-step LFSR-16, 32-pair
+PPU Mode-7 multiplier `$211B`/`$211C` MAC under D3 latch rules, 5A22 hardware
+multiplier/divider `$4202`-`$4206` with errata-safe waits, and a 16-lane
+bit-sliced logic-gate network), latches `SLHV`/`OPVCT` scanlines around the
+suite, and writes a 64-byte `T4SR` v1 receipt to `$70:0000..$70:003F` with its
+payload CRC-16 committed strictly before the final `"DONE"` marker.
+
+```sh
+"$cli" console-receipt --build console-receipt.sfc
+```
+
+Use a fresh 8 KiB battery save. Boot the image, wait for the flash cartridge
+autosave to settle (or press Reset so the firmware flushes SRAM to SD), copy the
+raw `.srm` file off the SD card, and verify the exact ROM you booted alongside
+the raw `.srm` copy:
+
+```sh
+"$cli" console-receipt --rom console-receipt.sfc --sram console-receipt.srm
+```
+
+The verifier rebuilds the ROM locally and requires byte-for-byte equality before
+reading the 8,192-byte save. It enforces three receipt classes:
+
+- **CPU-domain exact (`K0`..`K4`, ROM tag, live header checksum/complement):**
+  must match the Rust integer reference bit-for-bit.
+- **CPU-domain timing (`hv_start`, `hv_end`, `scanlines`, `nmi_fields`):**
+  checked for 262-line wrap consistency and compared against a tolerance band
+  rather than single-cycle equality across hardware revisions.
+- **SPC-domain timing (`spc_ticks`):** tolerance-band only (`0` when SPC is
+  inactive); the audio SHA-256 manifest remains emulator-only.
+
+Record both SHA-256 digests, console model, board/CPU revision, region, flash
+cartridge, firmware, and save flush procedure alongside the output. A matching
+`.srm` proves agreement with the reference; it does not by itself prove where
+or when the save was written.
