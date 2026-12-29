@@ -391,7 +391,7 @@ mod tests {
     fn text_reproduces_explicit_prompt_count_when_pinned_tokenizer_present() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let file = repo.join("models/tok512.bin");
-        if !file.exists() {
+        if !crate::sfc::stock_files_present(&[&file]) {
             return;
         }
         let n = Tokenizer::load(&file)

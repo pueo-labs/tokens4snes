@@ -1,0 +1,130 @@
+# Issue #282: full dual-core stock stories260K receipt verification.
+# Runs on a daily schedule and manual dispatch so per-PR Mesen-S stays fast.
+# Chat and custom checkpoints stay local.
+name: Stock stories260K receipts
+
+on:
+  schedule:
+    - cron: "30 10 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stock-snes9x:
+    name: Full stock receipts on Snes9x
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      CC65_COMMIT: 555282497c3ecf8b313d87d5973093af19c35bd5
+      SNES9X_COMMIT: 921f9f7b83660eb44ad263022a57a4a029057c37
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select current stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustc --version --verbose
+      - name: Cache Rust cargo dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-sources-v1-${{ runner.os }}-${{ hashFiles('tools/tokens4snes-cli/Cargo.lock') }}
+      - name: Build release CLI
+        run: cargo build --release --locked --manifest-path tools/tokens4snes-cli/Cargo.toml
+      - name: Cache pinned cc65 toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/cc65
+          key: cc65-${{ runner.os }}-${{ env.CC65_COMMIT }}
+      - name: Cache independent Snes9x 1.63 test core
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/libretro/snes9x_libretro.so
+          key: snes9x-libretro-${{ runner.os }}-${{ runner.arch }}-921f9f7b83660eb44ad263022a57a4a029057c37
+      - name: Cache verified stories260K stock checkpoint and tokenizer
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models
+          key: stories260k-b0a507e7-037cb335
+      - name: Fetch or verify pinned tools and stock checkpoint
+        run: |
+          cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
+          "$cli" ci fetch \
+            --cc65-dir "$HOME/.local/cc65/bin" \
+            --snes9x "$HOME/.local/libretro/snes9x_libretro.so" \
+            --jobs 4
+          echo "$HOME/.local/cc65/bin" >> "$GITHUB_PATH"
+          "$cli" ci models
+      - name: Run full six-row Snes9x stock suite and 256-pos replay
+        run: |
+          cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
+          core="$HOME/.local/libretro/snes9x_libretro.so"
+          "$cli" terminal-decode-check --fastrom --core "$core"
+          "$cli" terminal-decode-check --core "$core"
+          "$cli" console-bench --suite turtle --model-on --core "$core"
+          "$cli" console-bench --suite comet --model-on --core "$core"
+          "$cli" museum-check --model-on --core "$core"
+          "$cli" midnight-check --model-on --fastrom --core "$core"
+          "$cli" sequence --live-pad --count 256 --mapping fast --core "$core"
+
+  stock-mesen-s:
+    name: Full stock receipts on Mesen-S
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: stable
+      CC65_COMMIT: 555282497c3ecf8b313d87d5973093af19c35bd5
+      MESEN_COMMIT: 9e4fdeb9b336470bc96beb8765b2e79c86a2da1e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select current stable Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustc --version --verbose
+      - name: Cache Rust cargo dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-sources-v1-${{ runner.os }}-${{ hashFiles('tools/tokens4snes-cli/Cargo.lock') }}
+      - name: Build release CLI
+        run: cargo build --release --locked --manifest-path tools/tokens4snes-cli/Cargo.toml
+      - name: Restore pinned assembler and Mesen-S binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/tokens4snes-verification
+          key: mesen-s-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.CC65_COMMIT }}-${{ env.MESEN_COMMIT }}
+      - name: Cache verified stories260K stock checkpoint and tokenizer
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models
+          key: stories260k-b0a507e7-037cb335
+      - name: Fetch or verify pinned tools and stock checkpoint
+        run: |
+          cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
+          prefix="$HOME/.local/tokens4snes-verification"
+          "$cli" ci fetch \
+            --cc65-dir "$prefix/bin" \
+            --mesen-s "$prefix/mesen-s_libretro.so" \
+            --jobs 4
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          "$cli" ci models
+      - name: Run full six-row Mesen-S stock suite
+        run: |
+          cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
+          core="$HOME/.local/tokens4snes-verification/mesen-s_libretro.so"
+          "$cli" terminal-decode-check --fastrom --core "$core"
+          "$cli" terminal-decode-check --core "$core"
+          "$cli" console-bench --suite turtle --model-on --core "$core"
+          "$cli" console-bench --suite comet --model-on --core "$core"
+          "$cli" museum-check --model-on --core "$core"
+          "$cli" midnight-check --model-on --fastrom --core "$core"

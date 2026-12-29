@@ -400,6 +400,7 @@ fn run_snes9x_scene(
 pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
     match args.get(1).map(String::as_str) {
         Some("fetch") => return fetch::run(args),
+        Some("models") => return fetch::run_models(repo, args),
         Some("receipts") => return receipts::run(repo, args),
         Some("host") => return stages::run_host(repo, args),
         Some("snes9x") => return stages::run_snes9x(repo, args, None),
@@ -468,7 +469,7 @@ pub(crate) fn run(repo: &Path, args: &[String]) -> Result<String, String> {
         }
         _ => {
             return Err(
-                "choose fetch, receipts, host, snes9x, mesen-s, local, gallery-mesen, gallery-snes9x or chat-display"
+                "choose fetch, models, receipts, host, snes9x, mesen-s, local, gallery-mesen, gallery-snes9x or chat-display"
                     .into(),
             );
         }

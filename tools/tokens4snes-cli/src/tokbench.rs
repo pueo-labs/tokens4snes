@@ -276,7 +276,7 @@ mod tests {
     #[test]
     fn real_tokenizer_loads_when_present() {
         let path = repo_root_from_manifest().join("models/tok512.bin");
-        if !path.is_file() {
+        if !crate::sfc::stock_files_present(&[&path]) {
             return;
         }
         let tok = Tokenizer::load(&path).unwrap();

@@ -82,10 +82,21 @@ jobs:
           "$HOME/.local/cc65/bin/ca65" --version
           "$HOME/.local/cc65/bin/ld65" --version
 
+      - name: Cache verified stories260K stock checkpoint and tokenizer
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: models
+          key: stories260k-b0a507e7-037cb335
+
+      - name: Fetch or verify pinned stock checkpoint and tokenizer
+        run: tools/tokens4snes-cli/target/release/tokens4snes-cli ci models
+
       - name: Test, lint, and run host checks
         run: |
-          cargo test --locked --manifest-path tools/tokens4snes-cli/Cargo.toml
+          TOKENS4SNES_REQUIRE_STOCK_MODEL=1 cargo test --locked --manifest-path tools/tokens4snes-cli/Cargo.toml
           cargo clippy --locked --manifest-path tools/tokens4snes-cli/Cargo.toml --all-targets -- -D warnings
+          tools/tokens4snes-cli/target/release/tokens4snes-cli convert
+          tools/tokens4snes-cli/target/release/tokens4snes-cli t3
           tools/tokens4snes-cli/target/release/tokens4snes-cli ci host
 
       - name: Run Snes9x verification stage
@@ -93,6 +104,16 @@ jobs:
           tools/tokens4snes-cli/target/release/tokens4snes-cli ci snes9x \
             --core "$HOME/.local/libretro/snes9x_libretro.so" \
             --jobs 4
+
+      - name: Run Snes9x stock stories260K receipts (#282)
+        run: |
+          cli=tools/tokens4snes-cli/target/release/tokens4snes-cli
+          core="$HOME/.local/libretro/snes9x_libretro.so"
+          "$cli" terminal-decode-check --fastrom --core "$core"
+          "$cli" console-bench --suite turtle --model-on --core "$core"
+          "$cli" console-bench --suite comet --model-on --core "$core"
+          "$cli" museum-check --model-on --core "$core"
+          "$cli" midnight-check --model-on --fastrom --core "$core"
 
   trainer:
     name: Optional GPU trainer (D21, D22)

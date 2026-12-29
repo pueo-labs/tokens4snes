@@ -106,8 +106,39 @@ impl RomMap {
 
 pub const EXPECTED_MODEL_SHA256: &str =
     "b0a507e7ad0f626624f17112325e66691f9076d622e1d3274d103d00299f2696";
+pub const EXPECTED_MODEL_BYTES: u64 = 1_056_540;
 pub const EXPECTED_TOK_SHA256: &str =
     "037cb335abb25d1fa9e8ecae30ed2a3a8ace9302862ebcdc05d51a6bbb10c312";
+pub const EXPECTED_TOK_BYTES: u64 = 6_227;
+#[cfg(test)]
+pub const REQUIRE_STOCK_MODEL_ENV: &str = "TOKENS4SNES_REQUIRE_STOCK_MODEL";
+
+/// When `TOKENS4SNES_REQUIRE_STOCK_MODEL` is `1` or `true`, stock checkpoint tests
+/// must fail loudly instead of returning early when `models/` files are absent.
+#[cfg(test)]
+pub fn require_stock_model() -> bool {
+    std::env::var(REQUIRE_STOCK_MODEL_ENV)
+        .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+}
+
+#[cfg(test)]
+pub fn stock_files_present(paths: &[&Path]) -> bool {
+    let missing: Vec<_> = paths
+        .iter()
+        .filter(|path| !path.is_file())
+        .map(|path| path.display().to_string())
+        .collect();
+    if missing.is_empty() {
+        return true;
+    }
+    if require_stock_model() {
+        panic!(
+            "{REQUIRE_STOCK_MODEL_ENV} is set, but required stock model files are missing: {}",
+            missing.join(", ")
+        );
+    }
+    false
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SfcReport {

@@ -111,7 +111,7 @@ mod tests {
         let repo = crate::rombuild::repo_root_from_manifest();
         let model = repo.join("models/stories260K.bin");
         let vocab = repo.join("models/tok512.bin");
-        if !model.is_file() || !vocab.is_file() {
+        if !crate::sfc::stock_files_present(&[&model, &vocab]) {
             return;
         }
         let tokenizer = Tokenizer::load(&vocab).unwrap();

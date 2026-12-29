@@ -14,6 +14,120 @@ pub(crate) const SNES9X_COMMIT: &str = "921f9f7b83660eb44ad263022a57a4a029057c37
 pub(crate) const SNES9X_REF: &str = "1.63";
 pub(crate) const MESEN_REPO: &str = "https://github.com/libretro/Mesen-S.git";
 pub(crate) const MESEN_COMMIT: &str = "9e4fdeb9b336470bc96beb8765b2e79c86a2da1e";
+pub(crate) const TINYLLAMAS_REV: &str = "0bd21da7698eaf29a0d7de3992de8a46ef624add";
+const MODEL_URL: &str = "https://huggingface.co/karpathy/tinyllamas/resolve/0bd21da7698eaf29a0d7de3992de8a46ef624add/stories260K/stories260K.bin";
+const TOKENIZER_URL: &str = "https://huggingface.co/karpathy/tinyllamas/resolve/0bd21da7698eaf29a0d7de3992de8a46ef624add/stories260K/tok512.bin";
+
+pub(super) fn run_models(repo: &Path, args: &[String]) -> Result<String, String> {
+    let dir = crate::flag_path(args, "--out-dir").unwrap_or_else(|| repo.join("models"));
+    fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    let mut lines = Vec::new();
+    for (label, name, url, bytes, sha, timeout) in [
+        (
+            "stories260K",
+            "stories260K.bin",
+            MODEL_URL,
+            sfc::EXPECTED_MODEL_BYTES,
+            sfc::EXPECTED_MODEL_SHA256,
+            300u64,
+        ),
+        (
+            "tok512",
+            "tok512.bin",
+            TOKENIZER_URL,
+            sfc::EXPECTED_TOK_BYTES,
+            sfc::EXPECTED_TOK_SHA256,
+            120u64,
+        ),
+    ] {
+        let dst = dir.join(name);
+        let status = ensure_pinned_file(label, url, &dst, bytes, sha, timeout)?;
+        lines.push(format!(
+            "{label} {} rev={TINYLLAMAS_REV} sha256={sha} ({status})",
+            dst.display()
+        ));
+    }
+    Ok(lines.join("\n"))
+}
+
+fn ensure_pinned_file(
+    label: &str,
+    url: &str,
+    dst: &Path,
+    expected_bytes: u64,
+    expected_sha256: &str,
+    timeout_secs: u64,
+) -> Result<&'static str, String> {
+    if fs::symlink_metadata(dst).is_ok() {
+        verify_pinned_file(label, dst, expected_bytes, expected_sha256)?;
+        return Ok("cached");
+    }
+    let staged = staged_path(dst);
+    let max_time = timeout_secs.to_string();
+    let max_size = expected_bytes.to_string();
+    let staged_s = staged.display().to_string();
+    let fetched = run_cmd(
+        "curl",
+        None,
+        &[
+            "--fail",
+            "--silent",
+            "--show-error",
+            "--location",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--retry",
+            "2",
+            "--max-time",
+            &max_time,
+            "--max-filesize",
+            &max_size,
+            "--output",
+            &staged_s,
+            url,
+        ],
+    );
+    if let Err(err) = fetched {
+        let _ = fs::remove_file(&staged);
+        return Err(err);
+    }
+    if let Err(err) = verify_pinned_file(label, &staged, expected_bytes, expected_sha256) {
+        let _ = fs::remove_file(&staged);
+        return Err(err);
+    }
+    fs::rename(&staged, dst).map_err(|e| {
+        let _ = fs::remove_file(&staged);
+        format!("install {}: {e}", dst.display())
+    })?;
+    Ok("fetched")
+}
+
+fn verify_pinned_file(
+    label: &str,
+    path: &Path,
+    expected_bytes: u64,
+    expected_sha256: &str,
+) -> Result<(), String> {
+    let meta = fs::symlink_metadata(path)
+        .map_err(|e| format!("stat {}: {e}", path.display()))?;
+    if meta.is_symlink() {
+        return Err(format!("refusing to trust symlink: {}", path.display()));
+    }
+    if !meta.is_file() {
+        return Err(format!("not a regular file: {}", path.display()));
+    }
+    if meta.len() != expected_bytes {
+        return Err(format!(
+            "{label} size mismatch for {} (expected {expected_bytes} bytes, got {})",
+            path.display(),
+            meta.len()
+        ));
+    }
+    let actual = sha256_file(path)?;
+    verify_sha256(label, path, expected_sha256, &actual)
+}
 
 pub(super) fn run(args: &[String]) -> Result<String, String> {
     let cc65_dir = crate::flag_path(args, "--cc65-dir");
@@ -293,5 +407,44 @@ mod tests {
         let args = vec!["ci".into(), "fetch".into()];
         let err = run(&args).unwrap_err();
         assert!(err.contains("--cc65-dir"), "{err}");
+    }
+
+    #[test]
+    fn pinned_model_check_verifies_size_and_digest_and_fails_closed() {
+        let tmp = Scratch::new("pinned-model").unwrap();
+        let file = tmp.path().join("tok512.bin");
+        let payload = b"sample-tokenizer-bytes";
+        fs::write(&file, payload).unwrap();
+        let digest = sha256_file(&file).unwrap();
+        assert_eq!(
+            ensure_pinned_file(
+                "tok512",
+                "https://example.invalid/tok512.bin",
+                &file,
+                payload.len() as u64,
+                &digest,
+                5,
+            )
+            .unwrap(),
+            "cached"
+        );
+        let size_err = verify_pinned_file("tok512", &file, payload.len() as u64 + 1, &digest).unwrap_err();
+        assert!(size_err.contains("size mismatch"), "{size_err}");
+        let mut wrong = digest.clone();
+        let flip = if wrong.starts_with('0') { "1" } else { "0" };
+        wrong.replace_range(0..1, flip);
+        let sha_err = ensure_pinned_file(
+            "tok512",
+            "https://example.invalid/tok512.bin",
+            &file,
+            payload.len() as u64,
+            &wrong,
+            5,
+        )
+        .unwrap_err();
+        assert!(sha_err.contains("SHA-256 mismatch"), "{sha_err}");
+        assert_eq!(fs::read(&file).unwrap(), payload);
+        assert!(MODEL_URL.contains(TINYLLAMAS_REV));
+        assert!(TOKENIZER_URL.contains(TINYLLAMAS_REV));
     }
 }

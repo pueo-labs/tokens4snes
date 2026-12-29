@@ -532,9 +532,9 @@ mod tests {
         let corpus = repo.join("test/corpus/tokens4nes-eval1.txt");
         let fixture = std::fs::read(&corpus).unwrap();
         assert_eq!(crate::sfc::sha256_hex(&fixture), TOKENS4NES_EVAL1);
-        if !repo.join("models/stories260K.bin").is_file()
-            || !repo.join("models/tok512.bin").is_file()
-        {
+        let model = repo.join("models/stories260K.bin");
+        let tok = repo.join("models/tok512.bin");
+        if !crate::sfc::stock_files_present(&[&model, &tok]) {
             return;
         }
         let report = run(&repo, &["--corpus".into(), corpus.display().to_string()]).unwrap();

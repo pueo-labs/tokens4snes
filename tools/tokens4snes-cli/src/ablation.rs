@@ -403,9 +403,9 @@ mod tests {
     #[test]
     fn stage_ablation_matches_single_and_cartridge_on_eval1_when_present() {
         let repo = crate::rombuild::repo_root_from_manifest();
-        if !repo.join("models/stories260K.bin").is_file()
-            || !repo.join("models/tok512.bin").is_file()
-        {
+        let model = repo.join("models/stories260K.bin");
+        let tok = repo.join("models/tok512.bin");
+        if !crate::sfc::stock_files_present(&[&model, &tok]) {
             return;
         }
         let corpus = repo.join("test/corpus/tokens4nes-eval1.txt");
