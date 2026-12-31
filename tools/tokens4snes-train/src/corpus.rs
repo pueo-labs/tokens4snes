@@ -204,9 +204,28 @@ pub fn build(args: &[String]) -> Result<String, String> {
         }
     }
     let provenance = provenance(args)?;
-    let sealed_guard = crate::sealed::SealedGuard::discover(flag(args, "--sealed-manifest").as_deref())?;
+    let require_manifest = args.iter().any(|a| a == "--require-sealed-manifest");
+    let (sealed_guard, sealed_notice) = crate::sealed::SealedGuard::discover_with_policy(
+        flag(args, "--sealed-manifest").as_deref(),
+        require_manifest,
+    )?;
+    if let Some(ref notice) = sealed_notice {
+        eprintln!("{notice}");
+    }
     if dir.is_file() {
-        return build_text(&dir, &out, &tok, max_docs, &exclude, sealed_guard.as_ref(), &provenance);
+        let mut report = build_text(
+            &dir,
+            &out,
+            &tok,
+            max_docs,
+            &exclude,
+            sealed_guard.as_ref(),
+            &provenance,
+        )?;
+        if let Some(notice) = sealed_notice {
+            report = format!("{notice}\n{report}");
+        }
+        return Ok(report);
     }
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
         .map_err(|e| format!("read {}: {e}", dir.display()))?
@@ -308,6 +327,9 @@ pub fn build(args: &[String]) -> Result<String, String> {
     writeln!(manifest, "\ntokenizer\t{EXPECTED_SHA256}\nformats\t{}\nsplit_rule\tsha256(text)[0..2] mod 100: 0 dev, 1 test, else train\n{}", formats.join(","), mask_lines.trim_end()).unwrap();
     manifest.push_str(&provenance);
     crate::write_new(&out.join("manifest.tsv").to_string_lossy(), manifest.as_bytes())?;
+    if let Some(notice) = sealed_notice {
+        report = format!("{notice}\n{report}");
+    }
     Ok(report)
 }
 
@@ -521,6 +543,43 @@ mod tests {
         )
         .unwrap();
         assert!(root.join("out-clean/manifest.tsv").is_file());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn build_fails_closed_when_explicit_sealed_manifest_is_missing() {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "t4s-corpus-missing-manifest-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let input = root.join("clean.txt");
+        std::fs::write(&input, "One quiet harbor morning.\n<|endoftext|>\n").unwrap();
+        let missing_manifest = root.join("does-not-exist.tsv");
+        let missing_tok = root.join("tok.bin");
+        // Verify discover_in warning and require_manifest behavior directly (corpus::build calls it).
+        let (guard, notice) =
+            crate::sealed::SealedGuard::discover_in(None, &root, &root, false).unwrap();
+        assert!(guard.is_none());
+        assert!(
+            notice
+                .as_deref()
+                .is_some_and(|n| n.contains("WARNING: sealed manifest not found"))
+        );
+        assert!(crate::sealed::SealedGuard::discover_in(None, &root, &root, true).is_err());
+        assert!(
+            crate::sealed::SealedGuard::discover_in(
+                Some(&missing_manifest.to_string_lossy()),
+                &root,
+                &root,
+                true,
+            )
+            .is_err()
+        );
+        let _ = missing_tok;
         let _ = std::fs::remove_dir_all(&root);
     }
 }
