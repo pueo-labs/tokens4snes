@@ -2047,6 +2047,15 @@ fn checked_sequence(
     if live && args.iter().any(|s| s == "--prompt") {
         return Err("--live-pad takes controller input, omit --prompt".into());
     }
+    // Live and --emu receipts iterate installed cores and require two independent
+    // matches. --core is intentionally unsupported so a single-core CI job cannot
+    // look correct while the dual-core gate still fails.
+    if flag_path(args, "--core").is_some() {
+        return Err(
+            "sequence does not take --core; install Snes9x and Mesen-S (for example via TOKENS4SNES_LIBRETRO) so two independent receipts are available"
+                .into(),
+        );
+    }
     let count = match args.iter().position(|a| a == "--count") {
         Some(i) => args
             .get(i + 1)
@@ -2948,6 +2957,29 @@ fn compare(wram: &[u8], sums: &[i32]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sequence_rejects_core_flag_so_dual_core_discovery_stays_required() {
+        let repo = crate::rombuild::repo_root_from_manifest();
+        let err = sequence(
+            &repo,
+            &[
+                "--live-pad".into(),
+                "--count".into(),
+                "6".into(),
+                "--mapping".into(),
+                "fast".into(),
+                "--core".into(),
+                "/tmp/missing_libretro.so".into(),
+            ],
+        )
+        .unwrap_err();
+        assert!(
+            err.contains("sequence does not take --core"),
+            "unexpected error: {err}"
+        );
+    }
+
     #[test]
     fn projection_timing_checks_fields_and_counts_repeated_coordinates() {
         let mut start = Stamp::decode(&[0, 0, 10, 0, 18, 0, 0]).unwrap();
