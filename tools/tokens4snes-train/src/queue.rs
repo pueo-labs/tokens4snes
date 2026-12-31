@@ -231,6 +231,7 @@ fn approved(args: &[String]) -> bool {
                 | "tok-v2"
                 | "qat-check"
                 | "sealed-check"
+                | "overlap-scan"
         )
     )
 }

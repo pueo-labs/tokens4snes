@@ -26,6 +26,7 @@ mod model;
 #[path = "../../model_pkg.rs"]
 #[allow(dead_code)]
 mod model_pkg;
+mod overlap;
 mod packed;
 mod planner;
 mod qat;
@@ -623,7 +624,8 @@ fn dispatch(args: &[String]) -> Result<String, String> {
         Some("pack-study") => recurrent::run_pack_study(args),
         Some("rom-capacity-study") => recurrent::run_rom_capacity_study(args),
         Some("sealed-check") => sealed::run(args),
-        _ => Err("usage: tokens4snes-train check|smoke|sample|score|bench|warmup-tsv|inspect|corpus|stats|train|packed-train|sweep|fit-curve|model-fit|model fit|runs|model-card|teach|specs|teach-export|assist-export|tool-traces|probe|heldout|heldout-compare|assist-teach|text-export|planner|g2p|judge|judge-report|judge-export|judge-agree|quality-fit|quality-score|diff-score|logit-cache|decide|tok-train|tok-eval|tok-fallback|tok-v2|qat-check|recurrent-check|recurrent-e4|moe-bakeoff|pack-study|rom-capacity-study|sealed-check|queue [--backend cuda|cpu] [--parent models/stories260K.bin] [--out file]".into()),
+        Some("overlap-scan") => overlap::run(args),
+        _ => Err("usage: tokens4snes-train check|smoke|sample|score|bench|warmup-tsv|inspect|corpus|stats|train|packed-train|sweep|fit-curve|model-fit|model fit|runs|model-card|teach|specs|teach-export|assist-export|tool-traces|probe|heldout|heldout-compare|assist-teach|text-export|planner|g2p|judge|judge-report|judge-export|judge-agree|quality-fit|quality-score|diff-score|logit-cache|decide|tok-train|tok-eval|tok-fallback|tok-v2|qat-check|recurrent-check|recurrent-e4|moe-bakeoff|pack-study|rom-capacity-study|sealed-check|overlap-scan|queue [--backend cuda|cpu] [--parent models/stories260K.bin] [--out file]".into()),
     }
 }
 

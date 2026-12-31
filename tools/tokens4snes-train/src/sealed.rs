@@ -17,29 +17,86 @@ use std::path::{Path, PathBuf};
 #[path = "../../sealed_guard.rs"]
 mod guard;
 pub use guard::{DEFAULT_MANIFEST, SealedGuard};
-use guard::{ManifestEntry, load_manifest, manifest_repo_root, normalize_text};
+pub(crate) use guard::{ManifestEntry, load_manifest, manifest_repo_root};
+use guard::normalize_text;
 
 const OWNER_PROMPTS_SHA256: &str =
     "2df5b54fc8471da39eca195a643da109b526fd606968725bbdca6700b09adb41";
 
+pub(crate) fn discover_manifest_path_in(
+    explicit: Option<&str>,
+    cwd: &Path,
+    workspace: &Path,
+    require_manifest: bool,
+) -> Result<(Option<PathBuf>, Option<String>), String> {
+    if let Some(path) = explicit {
+        let p = PathBuf::from(path);
+        if !p.is_file() {
+            return Err(format!("sealed manifest not found: {}", p.display()));
+        }
+        return Ok((Some(p), None));
+    }
+    let cwd_path = cwd.join(DEFAULT_MANIFEST);
+    if cwd_path.is_file() {
+        return Ok((Some(cwd_path), None));
+    }
+    let workspace_path = workspace.join(DEFAULT_MANIFEST);
+    if workspace_path.is_file() {
+        return Ok((Some(workspace_path), None));
+    }
+    if require_manifest {
+        return Err(format!(
+            "sealed manifest not found (checked {} and {}); pass --sealed-manifest <path> or --manifest <path>",
+            cwd_path.display(),
+            workspace_path.display()
+        ));
+    }
+    let notice = format!(
+        "WARNING: sealed manifest not found (checked {} and {}); proceeding without sealed-set leak guard (pass --sealed-manifest <path> or --require-sealed-manifest to fail closed)",
+        cwd_path.display(),
+        workspace_path.display()
+    );
+    Ok((None, Some(notice)))
+}
+
+pub(crate) fn discover_manifest_path(
+    explicit: Option<&str>,
+    require_manifest: bool,
+) -> Result<(Option<PathBuf>, Option<String>), String> {
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    discover_manifest_path_in(explicit, &cwd, &workspace, require_manifest)
+}
+
 impl SealedGuard {
     /// Discovers `test/sealed-manifest.tsv` from `--sealed-manifest`, CWD, or
-    /// the workspace root when available.
-    pub fn discover(explicit: Option<&str>) -> Result<Option<Self>, String> {
-        if let Some(path) = explicit {
-            return Self::load(Path::new(path)).map(Some);
+    /// the workspace root. Returns a clear warning notice when absent unless
+    /// `require_manifest` is true, in which case it fails closed.
+    pub fn discover_with_policy(
+        explicit: Option<&str>,
+        require_manifest: bool,
+    ) -> Result<(Option<Self>, Option<String>), String> {
+        let (path, notice) = discover_manifest_path(explicit, require_manifest)?;
+        match path {
+            Some(p) => Ok((Some(Self::load(&p)?), None)),
+            None => Ok((None, notice)),
         }
-        let cwd_path = Path::new(DEFAULT_MANIFEST);
-        if cwd_path.is_file() {
-            return Self::load(cwd_path).map(Some);
+    }
+
+    /// Testable variant of `discover_with_policy` with explicit search roots.
+    #[cfg(test)]
+    pub(crate) fn discover_in(
+        explicit: Option<&str>,
+        cwd: &Path,
+        workspace: &Path,
+        require_manifest: bool,
+    ) -> Result<(Option<Self>, Option<String>), String> {
+        let (path, notice) =
+            discover_manifest_path_in(explicit, cwd, workspace, require_manifest)?;
+        match path {
+            Some(p) => Ok((Some(Self::load(&p)?), None)),
+            None => Ok((None, notice)),
         }
-        let workspace_path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join(DEFAULT_MANIFEST);
-        if workspace_path.is_file() {
-            return Self::load(&workspace_path).map(Some);
-        }
-        Ok(None)
     }
 }
 
@@ -483,5 +540,54 @@ mod tests {
         .unwrap_err();
         assert!(bad.contains("sealed leak"), "{bad}");
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn discover_warns_or_fails_closed_when_sealed_manifest_is_missing() {
+        let empty_cwd = temp_dir("missing-cwd");
+        let empty_ws = temp_dir("missing-ws");
+
+        // Without require_manifest: returns None with an explicit warning notice.
+        let (guard, notice) =
+            SealedGuard::discover_in(None, &empty_cwd, &empty_ws, false).unwrap();
+        assert!(guard.is_none());
+        let notice = notice.expect("expected missing-manifest warning notice");
+        assert!(notice.contains("WARNING: sealed manifest not found"), "{notice}");
+        assert!(notice.contains("--require-sealed-manifest"), "{notice}");
+
+        // With require_manifest: fails closed.
+        let err = match SealedGuard::discover_in(None, &empty_cwd, &empty_ws, true) {
+            Ok(_) => panic!("expected fail-closed error when manifest is required"),
+            Err(e) => e,
+        };
+        assert!(err.contains("sealed manifest not found"), "{err}");
+
+        // Explicit missing path always fails closed even when require_manifest is false.
+        let missing_explicit = empty_cwd.join("nope.tsv");
+        let err = match SealedGuard::discover_in(
+            Some(&missing_explicit.to_string_lossy()),
+            &empty_cwd,
+            &empty_ws,
+            false,
+        ) {
+            Ok(_) => panic!("expected error on missing explicit manifest"),
+            Err(e) => e,
+        };
+        assert!(err.contains("sealed manifest not found"), "{err}");
+
+        // Explicit valid path succeeds with no warning notice.
+        let manifest = repo_manifest();
+        let (guard, notice) = SealedGuard::discover_in(
+            Some(&manifest.to_string_lossy()),
+            &empty_cwd,
+            &empty_ws,
+            true,
+        )
+        .unwrap();
+        assert!(guard.is_some());
+        assert!(notice.is_none());
+
+        let _ = fs::remove_dir_all(&empty_cwd);
+        let _ = fs::remove_dir_all(&empty_ws);
     }
 }
