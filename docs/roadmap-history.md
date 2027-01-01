@@ -1,6 +1,6 @@
-# Roadmap history (to December 12, 2026)
+# Roadmap history
 
-This is the roadmap as it stood before the wave plan in [ROADMAP.md](../ROADMAP.md) replaced it. It keeps the platform evidence, decision history and per-wave exits for Waves 1 to 11. Links are unchanged except for paths.
+This is the roadmap as it stood on December 12, 2026, before the wave plan in [ROADMAP.md](../ROADMAP.md) replaced it. It keeps the platform evidence, decision history and per-wave exits for Waves 1 to 11. The [last section](#waves-12-to-22-and-the-december-cartridge-queue) keeps the detail of Waves 12 to 22, moved here on 2027-01-01. Links are unchanged except for paths.
 
 > **Starting-point rule.** For every component, refer to the NES one (`Tokens4NES`) and use all of that as a starting point, then use the SNES hardware as fully as possible: super everything. Each wave below names the `Tokens4NES` part it starts from and the SNES hardware it pushes: the PPU multiplier, FastROM, DMA and HDMA, WRAM, SRAM, Mode 7 and layers, SPC700 audio, and SA-1 where it is optional. [docs/feature-parity.md](feature-parity.md) lists every `Tokens4NES` feature with its counterpart here.
 
@@ -250,3 +250,88 @@ The float reference (`FloatTransformer`) and integer reference (`IntTransformer`
 
 - [The Vanishing Act, #55](https://github.com/pueo-labs/tokens4snes/issues/55) now includes a three-trick playable rehearsal, a 32-byte gaze policy and a native bell. Three matched controller traces distinguish the learned volunteer from two playable authored controls in both emulators. Best catch counts survive cold boot and interrupted writes. Longer tricks, differentiated visual tells, saved encore seeds and player preference remain open.
 - [Prompt Painter, #7](https://github.com/pueo-labs/tokens4snes/issues/7) adds free-text picture generation, with a native composition control and a learned generator measured on unfamiliar prompts.
+
+## Waves 12 to 22 and the December cartridge queue
+
+Moved here from [ROADMAP.md](../ROADMAP.md) on 2027-01-01 without other changes, so the roadmap's first screen shows the current state. Links now resolve from this folder.
+
+### Wave 12: release 0.2 and a trustworthy baseline (code/CI complete)
+- Landed PRs `#209` through `#215` (closing `#5`, `#19`, `#44`, `#98`, `#100`, `#101`, `#102`, `#103`, `#207`), published [v0.2.0](https://github.com/pueo-labs/tokens4snes/releases/tag/v0.2.0), and recorded slate review (`#156`).
+- **Remaining:** human playtest and visual/listening passes on `#40`, `#41`, `#43`, `#55`, and ongoing `#156` review.
+
+### Wave 13: the custom-model foundation (code/CI complete)
+- Landed PRs `#216` through `#226` (closing `#45`, `#87`, `#88`, `#94`, `#96`, `#104`, `#105`, `#111`, `#112`, `#124`, `#127`, `#180`): 4 MiB HiROM and 6 MiB ExHiROM boards, `t4s-pkg-v1` 7-family runtime, 65816 ternary recurrent go/no-go kernel, paired-KV/low-rank studies, bit-exact int8/ternary QAT, mmap corpus, WSD/sweeps, distillation, tokenizer v2, recurrent/MoE/lookup trainer, and P1/P2 packing bounds.
+- **Remaining:** local 4090 multi-100M training runs (`#39`, `#123`, `#125`, `#126`, `#128` to `#135`), alternate GPU hardware (`#71`), owner judge labels (`#137`), `#133`/`#171` packing decision, and `#23` disposition.
+
+### Wave 14: pictures (code/CI complete)
+- Landed PRs `#227` through `#231`: fast pairwise relation planner (`#73`), exact checklist + T3 critic (`#75`), `.shp` writer + native 4bpp rasterizer (`#74`), unified `T4S Slot v1` save journal + PC CLI (`#82`), Prompt Painter pad/kana parity (`#7`, `#39`), Parlor Sketch 4M/6M (`#168`), and NES/SNES graphics lessons (`#72`).
+- **Remaining:** human 2AFC/recognizability studies, flash-cart save test, `#171` Quick Draw approval, and cross-repo `#72` posting.
+
+### Wave 15: speech (code/CI complete)
+- Landed PR `#232` and the Wave 15 speech suite: independent Apache-2.0 32 kHz Rust S-DSP + SPC700 runner (`#99`), `<= 16 KiB` English lexicon/CART-LTS/duration front end (`#77`), `<= 4 KiB` ARAM Option A concurrent Signal Voice (`#8`), and JSUT-free Japanese kana-to-mora/accent front end (`#80`).
+- **Remaining:** blinded human intelligibility, native Japanese speaker review, Kokoro corpus alignment, and hardware audio cross-check.
+
+### Wave 16: music (code/CI complete)
+- Landed PRs `#234` and `#235`: 64 KiB APURAM budget reporter (`#152`), Woodshed 4M/6M blues trio (`#161`), Pulse Deck and Afterimage live/long-set checks (`#13`, `#52`), `t4s-pkg-v1` family 6 song writer and blind-listening pack builder (`#83`, `#42`), A Good Measure Read-it-back hook (`#200`), Singing Telegram (`#169`), and opt-in `T4S Slot v1` battery favorites (`#198`, preserving the volatile base ROM).
+- **Remaining:** blinded human listening studies (`#42`, `#83`, `#161`, `#169`) and `#198`/`#171` edition default decision.
+
+### Wave 17: decisions, learning and tools (code/CI complete)
+- Landed PRs `#236` through `#238`: unified decision benchmark (`#78`), multiplication-free 65816 Tsetlin learners (`#151`), Jackdaw (`#159`), Riposte (`#160`), typed turn machine and sealed benchmark (`#139`), Wire Format v2 (`#140`), closed tool catalog (`#141`), execution-first traces (`#138`), a rules-first tool-choice fixture with a hand-written keyword table and a fixed margin threshold, nothing fitted or calibrated from data (`#144`, `#27`), Super Agent Studio (`#14`), shared ROM fact cards (`#146`), Lantern Quiz (`#162`), and Copy Desk (`#170`).
+- **Remaining:** human playtesting (`#159`, `#160`, `#162`, `#170`) and real-cartridge SRAM endurance drills (`#68`).
+
+### Wave 18: assistant reliability and flagship (code/CI complete)
+- Landed PRs `#239` through `#242`: Quill predictive keyboard and typing overlap (`#148`, `#147`), three-thread T4S Chat (`#205`), Harbor Almanac 4M/6M (`#157`), 256-position long context, ROM prefixes, context policy, host evals, 512-position HiROM/SRAM KV proof and Super Midnight Desk (`#18`, `#25`, `#26`, `#24`, `#1`, `#6`), SFT/post-training recipes (`#142`, `#143`), recurrent-state SRAM runtime (`#145`), Harbor-2 / flagship / dense writer / Elite plumbing (`#76`, `#149`, `#150`, `#90`), Morning Ferry power-cut trial (`#158`), and Night School, Fair Copy, Night Line, and The Sealed Storybook (`#163`, `#164`, `#166`, `#167`).
+- **Remaining:** local RTX 4090 multi-100M training runs (`#76`, `#142`, `#143`, `#149`, `#150`, `#90`), human usability/retention trials, and overnight physical battery runs (`#68`).
+
+### Wave 19: the games, finished (code/CI complete)
+- Landed PRs `#243` through `#245`: reusable Wait Companion kit, Notice Board regeneration, and Signal Watch second Game Maker genre (`#15`, `#3`, `#20`, `#97`); The Bell Below (`#222`) and Wave 19B catalog second-visit audit (`#2`, `#4`, `#9`, `#10`, `#11`); Route Finder (`#70`), Idea Machine + Pitch Coherence Critic (`#69`, `#79`), and Bindery 4M/6M (`#165`).
+- **Remaining:** human playtest across the catalog, blind club-tag and pitch-ranking studies, and second-author modding trial (`#20`).
+
+### Wave 20: preflight, auditor, rights, and publication readiness (code/CI complete; hardware/owner gates open)
+- Landed PRs `#246` and `#247`: extended SNES preflight (`#16`, `preflight-check`), 3-way 65816 hardware/instruction cross-check (`#17`, `cpu-audit-check`), digest-verified rights inventory (`#49`, `rights-check`), and model cards plus local publication dry run (`#153`, `model-card`, `publish-dryrun`).
+- **Remaining:** recorded physical NTSC-J/NTSC-U/PAL hardware qualification (`#68`), explicit owner decisions (`#171`), and parked rented-compute gate (`#154`). Tag `v1.0.0` only after `#68` and `#171` close.
+
+### Wave 21: bug hunt, security hardening, and documentation refresh (code/CI complete)
+- Landed PRs `#248` through `#250`: full-tree 65816/SPC700 bug hunt, real-hardware PPU/S-DSP init hardening, and controller/HUD polish across 32 assembly/SPC700 files (`#248`); Rust CLI/trainer security/panic hardening, unified `SealedBinding` manifest parity, `--force` consistency, refreshed `--help`, and zero strict Rust 1.96 `clippy -D warnings` issues (`#249`); refreshed roadmap/delivery plan/catalog/verification docs and opt-in 61-cartridge `playtest-kit --extended` (`#250`).
+- After merge `e80770b`, issues `#15`, `#16`, `#17`, `#97`, `#99`, `#141`, `#151`, and `#153` were closed. That revision recorded those closures, with 94 issues still open, including `#252`.
+- **Exit met:** source tag `v0.11.0` at `c5d767c`. `#252` phase 1 followed as source tag `v0.11.1` at `fa43eef`. `v1.0.0` remains reserved for physical SNES hardware qualification (`#68`) and owner sign-off (`#171`).
+
+### Wave 22: README gallery and portable host CI (both host jobs passed)
+- README shows Super Midnight Signal and T4S Chat only. Turtle and Night Bus, with their captions, live on [docs/previews/README.md](previews/README.md) (`#254`).
+- Capture routes recognize `snes9x_libretro` and `mesen-s_libretro` by file stem, so `.dll` and `.dylib` libraries take the same screenshots as `.so`.
+- `.github/workflows/host-portable.yml` builds pinned cc65 V2.19 and runs `cargo test`, strict clippy, and a release build of both host crates on `windows-latest` and `macos-latest`. The workflow is schedule and `workflow_dispatch` only. It does not run on pull requests or pushes, and it does not build libretro cores (`#252` phase 2).
+- The shape writer softmax uses an IEEE series instead of libm `exp`, and trains for 300 epochs. APFS refusing a non-UTF-8 file name is a passing hygiene result. Both host jobs passed in run `50105628966`, tree `3581493e3532cd7b9e384dff551dd273896ec14b`, merge `fb5e8e5`.
+- **Remaining:** multi-100M training, human playtests, physical console qualification, and owner decisions, on the four gates above. `v1.0.0` is still reserved for `#68` and `#171`.
+
+
+### Cartridge work while training runs elsewhere
+
+These increments fit inside Waves 12 to 20. They let the kit, instruments and games advance with authored inputs, fixtures and the pinned checkpoint. The trainer owns data, training, judge changes and candidate exports. A draft or a new checkpoint does not change the default cart. Fetch before starting and again before integration. If main moves, rerun the affected checks on the combined revision. Leave active training branches with their author.
+
+| Increment | What to build next | Evidence before moving on |
+| --- | --- | --- |
+| 12A. Reproducible gallery (#100, #98) | Run the [twenty-two capture routes](verification.md#playable-scene-captures) locally and in CI. The shared kernel jobs now check their coverage table. Extend the same checks to the remaining receipts and checkpoint provenance. | A changed ROM with an unchanged PNG fails. A changed file reports the first differing byte. Public CI fetches pinned stock `stories260K` via `ci models` (#282); chat and custom checkpoints stay local. |
+| 12B. Controller and boot baseline (#101, #102, #103) | Find the first committed ID in the terminal on each core. Replay B one field earlier, on that field and one later. Repeat in both live story carts, Action Desk and Ferry Post. Record reset to first visible and first controllable fields separately. | Draft, transcript and saved IDs agree at each boundary. Hold through transitions and reverse chord order. Corrupt a bank before considering a faster boot check. |
+| 13A. Compute and memory (#87, #45, #94, #96) | Extend the [measured rows and table builds](verification.md#native-ternary-projections) to slow-bank reads and a complete recurrent token. Include setup, tails, live WRAM, display, audio and cancellation. Compare to the stock control. | T0 on both cores and an independent bus accounting. Use both lookup receipts and the expert proxy for the storage decision (#133) before committing to a model shape. Keep rounding changes separate with T1, T2 and T3 receipts. |
+| 13B. Loader and boards (#104, #105, #16) | Agree on package fields with the trainer. Exercise synthetic packages first. Check offsets, lengths, bank crossings, hashes, SRAM and map mode before building. | Reject truncated, oversized and wrong-family fixtures. Replay a legal one per family on both cores. Check ExHiROM up to 6 MiB and retain the 4 MiB HiROM fallback under [D24](decisions.md#d24-exhirom-up-to-6-mib-is-a-period-board). |
+| 14 to 16. Creative tools (#44, #82, #99, #43) | Start with a Postcard Harbor recipe that a PC reader can reconstruct. Then cover speech timing and a kept song arrangement with the same save discipline where applicable. | Interrupt every store. Recover the old or new complete recipe. Compare rebuilt pixels or note events. Keep recorded audio comparisons separate from blind listening. |
+| 17 to 19. Games and maker (#55, #19, #20, #97, #26) | Give the maker one reusable cancel and resume route. Port it to an edited village and a second genre. [Rune](rune.md) follows prompt positions and postcard edits. Measure his cost and test a layer indicator in the terminal. | An edited scene survives cancellation and reload. Check opponent legality, clue truth and player control with inference off. Compare IDs, NMI peak and controller response with the indicator on and off. |
+| 20. Qualification (#68, #49) | Freeze image digests and rights inventory. Test region independently from language. Record physical board, console, video standard and controller. | Compare physical IDs and CRC to the same revision. Keep releases source only until the rights gate is met. |
+
+For #82 and #102, Postcard Harbor, Pulse Deck Jam and Afterimage Sessions now protect each other's [version 1 saves](save-format.md) and require a separate save press. Both [TURTLE](turtle.md) editions now refuse those three formats and require Start alone, including during a thought. The three creative games recognize pond journals in return. L and R now turn numbered pages without changing the draft. Next check the museum, club and ferry layouts. The Vanishing Act (#55) now accepts a move and an action together. At curtain call the [replay](playtest.md#the-vanishing-act) lets you compare the last catch with the winning cue. Try to explain the catch before switching views.
+
+#### Listening and playtests during training
+
+1. Compare the two [club rooms](intermission-club.md) (#9). Check the opening cue, punchline, miss and room cut on the same volume setting. In [Afterimage](afterimage-sessions.md) (#52), press Select for a blind test of the two kick returns. Compare the first and last guesses, then ask which part players solo in Glass Ferry. After a full set, keep the mix with Up and try exchanging the exported battery and MIDI (#82).
+2. [Pulse Deck Jam](pulse-deck.md#jam) (#13) answers a bar of taps while the bass stays pinned. Try the two speakers separately and check whether players discover how to loop a reply. Select keeps one reply. Try exchanging the exported MIDI and single-reply battery (#82). Next compare player-made melodies over House and Break and test whether players want a longer chain.
+   [Night Bus](night-bus.md) gives the same player three complete arrangements to compare. Ask which track they replay unaided and whether they can bring the drums back on the beat. The [four-bar break](night-bus.md#play-a-four-bar-break) pairs a queued cut and build with live controls on the same score. Tap Right for a [different fill on each record](night-bus.md#trade-a-bar-with-the-drummer). Try following a cut with a fill, then see whether the player can cancel a cue unaided.
+3. [The Last Waltz](playtest.md#the-last-waltz) now opens from the East Pier receipt. Check whether new players discover both leaders and replay a crossing voluntarily. Select opens Moon Post at East Pier. Try delivering parcels in a different order across cold boots. Next ask whether players can learn the locks with sound off and spot the three calls inside the finale.
+
+After each increment, check both GitHub workflows on the resulting main commit. A source patch release makes sense for a reproducible user-facing fix. Group internal checks with the next such release. Preserve older tags and label emulator-only results.
+
+#### Research behind the order (2026-12-12)
+
+- [elya-snes](https://github.com/Scottcjn/elya-snes/tree/544ccea550a9923b5d6ff41c9f87c684f2415301) reports a stock platformer with dialogue. [snes-gpt](https://github.com/vabruzzo/snes-gpt/tree/5c082eb009ac9ccb6d3837f99432a168e35142c4) generates names. Neither result establishes the cost of our kernels. The useful platform test is whether a second author can change a game, replay it and recover a save without editing the inference engine.
+- [SNESdev on controller reading](https://snes.nesdev.org/wiki/Controller_reading) describes the gap between VBlank starting and automatic input polling. For #101 record the sampled pad and commit separately. An input callback alone cannot establish which ID the player stopped.
+- [Libretro's Snes9x guide](https://docs.libretro.com/library/snes9x/) lists different PAL and NTSC field rates and different heights with overscan cropping. For #68 retain field counts, region and crop settings with the capture. Recheck music and input at each rate.
+- [StarCharM's modding study](https://arxiv.org/abs/2507.13951) describes creators testing a character in play and returning to revise it. For #20 have a new author change one clue, play it, revise it and open the saved result. Record where they needed help. This is a proposed usability test, not evidence of SNES player preference.
