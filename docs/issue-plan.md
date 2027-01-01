@@ -1,6 +1,6 @@
 # Open issue work plan
 
-Snapshot of all **96 open issues** on 2026-12-18. Each issue appears once below in its next working wave. The linked issue retains its full acceptance criteria. The [delivery history](delivery-plan.md) tracks earlier implementations. Check the [live tracker](https://github.com/pueo-labs/tokens4snes/issues) before starting a new batch.
+Snapshot of all **96 open issues** on 2026-12-18, with the five opened after it added under [Opened since the snapshot](#opened-since-the-snapshot) on 2027-01-01, for 101 open issues. Each issue appears once below in its next working wave. The linked issue retains its full acceptance criteria. The [delivery history](delivery-plan.md) tracks earlier implementations. The first screen of the [roadmap](../ROADMAP.md) gives the current order. Check the [live tracker](https://github.com/pueo-labs/tokens4snes/issues) before starting a new batch.
 
 ## Order of work
 
@@ -214,3 +214,13 @@ Snapshot of all **96 open issues** on 2026-12-18. Each issue appears once below 
 | [#154](https://github.com/pueo-labs/tokens4snes/issues/154) | Extend the [local CPU resumption trial](models/training-playbook.md#save-between-evaluations) to a local Linux GPU, including a verified corpus and tune-cache bundle. Keep rental parked. | Uninterrupted and resumed hashes, device and driver record, no teacher text in the bundle and no spend. |
 | [#156](https://github.com/pueo-labs/tokens4snes/issues/156) | Map every model family to one playable application on each board, with a model-off control. | Report used bytes, supported modes, replay links and owner-reviewed gaps in the slate. |
 | [#171](https://github.com/pueo-labs/tokens4snes/issues/171) | Present the measured packing, controller, data, edition, publication and hardware choices to the owner. | Record each decision and its evidence. Keep 1.0 pending regional hardware and owner sign-off. |
+
+## Opened since the snapshot
+
+| Issue | Next change or experiment | Evidence to collect |
+|---|---|---|
+| [#281](https://github.com/pueo-labs/tokens4snes/issues/281) | Research sweep. Its three proposals are filed as #282 (closed), #283 and #284. | None of its own. Track the children. |
+| [#283](https://github.com/pueo-labs/tokens4snes/issues/283) | The `T4SR` v1 bench and `console-receipt` verifier are on main. Capture a `.srm` from a physical console with a flash cart. | A verified receipt under the console receipts section of the verification notes, with console, region, cart and firmware recorded. |
+| [#284](https://github.com/pueo-labs/tokens4snes/issues/284) | Add the shared-gain RMSNorm option and its tests. Queue the matched pair beside the #123 arms. | Three seeds per arm, integer scores and the 0.02 BPB bar. Runs wait for the GPU machine. |
+| [#286](https://github.com/pueo-labs/tokens4snes/issues/286) | The animated Bell Below scene and `animated-mystery-check` are on main. Add a normal-speed capture with audio. | Capture route and digest, then a short player comparison of the static and animated scenes. |
+| [#287](https://github.com/pueo-labs/tokens4snes/issues/287) | Build one Mode 7 perspective floor driven by the committed Pulse Deck sequencer position. | Worst-frame HDMA and DMA bytes, unchanged audio events on both cores and a reduced-motion mode. |

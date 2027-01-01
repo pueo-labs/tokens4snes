@@ -1,20 +1,42 @@
 # Tokens4SNES roadmap
 
-Tokens4SNES runs machine-learning models on a stock Super Nintendo: original 65816 code on the 5A22 of a plain cartridge, native SPC700 sound and Rust host tools. Waves 1 to 11 built the platform and proved it with the published `stories260K` model. The waves below turn it into a family of models made for the console, each one verified byte for byte and used in a game worth playing.
+Tokens4SNES makes games, apps and tools for a stock Super Nintendo that were not practical before, with modern AI running on the console itself: original 65816 code on the 5A22 of a plain cartridge, native SPC700 sound and Rust host tools. Waves 1 to 11 built the platform and proved it with the published `stories260K` model. The waves below turn it into a family of models made for the console, each one verified byte for byte and used in a game worth playing.
 
-The evidence and decision history for Waves 1 to 11 is in [docs/roadmap-history.md](docs/roadmap-history.md). Each `Tokens4NES` feature and its SNES counterpart is in [docs/feature-parity.md](docs/feature-parity.md). Model roster and order: [docs/models/README.md](docs/models/README.md). The plan for every model type at both cartridge sizes: [docs/models/model-program.md](docs/models/model-program.md).
+## Where it is (2027-01-01)
 
-## What to work on next
+- **Works, on two emulators.** The stock `stories260K` int8 transformer runs all five layers on the 5A22 with a 256-position WRAM cache, at 7.21 s per token at position 1 and 27.75 s at position 255 (T1/T2 parity, FastROM bus model, [stock measurements](docs/models/language-models.md#12-measured-costs-re-derived-by-the-scratch-prototype)). More than 35 cartridges build and replay from the controller on Snes9x and Mesen-S ([catalog](docs/games.md)). CI, the Mesen-S job and the scheduled stock receipts passed on `06564d6`.
+- **Not yet shown.** Nothing has run on a physical console. The first battery-SRAM receipt bench exists for that run (#283). No trained model beats an authored control where a player would notice: on the [fixed panel](docs/models/pilot-panel.md) the authored lookup scores 5/5 and every learned arm 0/5.
+- **The gap that decides the custom models.** A measured ternary recurrent token costs 38.955 clocks per active weight (T0 on both cores, seeded random weights, cost only, #87), about 15 times less than the stock int8 path. Quality after ternary conversion is the blocker: the frozen 1.1M pilot scores 1.04299 float bits per byte and 5.1403921 with the same weights made ternary ([frozen scores](docs/models/assistant.md#frozen-development-scores)). No trained model has run on the ternary path yet.
 
-The [issue plan](docs/issue-plan.md) lists the next change and evidence for each of 96 open issues. See the [delivery queue](docs/delivery-plan.md#next-evidence-by-wave) for dependencies across waves. The [live tracker](https://github.com/pueo-labs/tokens4snes/issues) is authoritative for later changes. Waves 23 through 26 add dependency checks, correct assistant evaluation, improve trainer validation and exercise regional controller replays.
+## What is next, and why
 
-Start with the reproducible work in the queue, including the [LLVM compatibility follow-up](https://github.com/pueo-labs/tokens4snes/issues/259) due by 2027-01-07. Four kinds of evidence require more than automated tests.
-1. **Local RTX 4090 multi-100M training runs** (`#39`, `#122`, `#123`, `#125`, `#126`, `#128` to `#135`, `#142`, `#143`, `#76`, `#149`, `#150`, `#90`) and owner judge labels (`#137`).
-2. **Human playtest, blind listening, and second-author usability trials** across the playable catalog (`#40` to `#43`, `#55`, `#73` to `#80`, `#83`, `#20`, `#157` to `#170`, `#222`).
-3. **Recorded physical SNES hardware qualification** across NTSC-J, NTSC-U, and PAL 50 Hz (`#68`, `#82`). The S-DSP reference (`#99`) is closed. A physical audio comparison still belongs to `#68`.
-4. **Explicit owner decisions** on publishing host, share-alike policy, 4-vs-5 ternary packing, peripherals, Quick Draw, and edition defaults (`#171`, `#133`, `#49`, `#23`, `#72`, `#154`, `#156`).
+These can start now on a CPU, in this order. The [triage of open issues](docs/issue-plan.md) lists the next step for each one.
 
-## Where things stand
+1. **The LLVM hold expires on 2027-01-07 (#259).** The trainer keeps `llvm-sys` at 231.0.5 because 231.0.6 breaks the CUDA and ROCm builds through `pliron-llvm` 0.19. Decide before the date: move on if a stable CubeCL release carries the fix, otherwise renew the hold with a new date and the upstream link, as the dependency rule requires.
+2. **T4S Chat as a full assistant**, with the model off first: longer conversations, tools and memory the player can edit ([#205](https://github.com/pueo-labs/tokens4snes/issues/205), [#157](https://github.com/pueo-labs/tokens4snes/issues/157)).
+3. **Maker tools**: one `cargo t4` command shared with the sister kits ([#306](https://github.com/pueo-labs/tokens4snes/issues/306)), then scene art, music, maps, frame reports and a small action game to start from ([#307](https://github.com/pueo-labs/tokens4snes/issues/307) to [#311](https://github.com/pueo-labs/tokens4snes/issues/311)).
+4. **Cartridge work that needs no new model.** Baked bell-loft views (#264), the Mode 7 listening floor (#287), the banded glow during active inference (#263), Agent Studio calls under live display (#14), the route finder across the catalog (#70), cross-slot and cross-language save moves (#82) and long-context replays (#1, #18, #25).
+5. **Make the first console session short.** The battery receipt bench (#283), the learner and Midnight Signal receipts and the playtest kit already verify a `.srm` offline. Bundle them so one evening with a flash cart answers #68's first questions.
+
+## Waiting on the GPU machine
+
+Training runs one heavy job at a time on a free GPU machine. None of it runs on a busy laptop. The critical path is the quantization gap:
+
+1. Finish the int8 controls at 8,8,9 (#122), then matched cold and warm ternary arms (#123), with the shared-gain RMSNorm and Muon arms queued beside them (#284).
+2. Recurrent, routed and lookup-memory families at matched cost (#130, #131, #132), then the packing decision (#133, an owner decision).
+3. Harbor-2 chat (#76), then the flagship and dense writer (#149, #150) and the Elite tier (#90).
+
+Supporting trainer work: #125, #126, #128, #129, #134, #135, #136, #142, #143, #71 and #39. Specialist models wait on the same machine and on cleared data: #73 to #80 and #83.
+
+## Waiting on the owner, people or a console
+
+- **Owner decisions:** the packing format (#133), share-alike weights, publication host, edition defaults and the slate (#171, #156), rights and binaries (#49), rented compute (#154), the cross-repository write-up (#72) and the Qwen study's disposition (#23). Owner judge labels (#137).
+- **People:** blind listening, playtests and second-author trials across the catalog. Most game issues from #40 to #222 now wait only on this. Kits exist for each ([playtest guide](docs/playtest.md)).
+- **A physical console:** regional qualification (#68) and the first real `.srm` receipt (#283). `v1.0.0` waits on #68 and #171.
+
+The evidence and decision history for Waves 1 to 11 is in [docs/roadmap-history.md](docs/roadmap-history.md), which also keeps the detail of Waves 12 to 22 and the December cartridge queue. Each `Tokens4NES` feature and its SNES counterpart is in [docs/feature-parity.md](docs/feature-parity.md). Model roster and order: [docs/models/README.md](docs/models/README.md). The plan for every model type at both cartridge sizes: [docs/models/model-program.md](docs/models/model-program.md). The [live tracker](https://github.com/pueo-labs/tokens4snes/issues) is authoritative for later changes.
+
+## Where things stand, by area
 
 | Area | State | Evidence |
 | --- | --- | --- |
@@ -89,93 +111,15 @@ Fast, Quality and Overnight are working names for the assistant play styles. The
 
 For every model in the [model roster](docs/models/model-program.md#4-the-model-types) and its [cartridge](docs/models/cartridge-slate.md), keep an authored or rules baseline. Train against development data, pack the candidate for its board class, and check integer outputs and save state on Snes9x and Mesen-S. Play the cartridge with a controller and record task completion, failed actions and latency. Refine data, model, kernels or interaction from development cases, then rebuild and replay. Use the sealed set for promotion after the candidate is fixed. Compare it with the baseline, record parity and hardware scope, and retain the last verified build if the new candidate misses its gates.
 
-## Cartridge work while training runs elsewhere
-
-These increments fit inside Waves 12 to 20. They let the kit, instruments and games advance with authored inputs, fixtures and the pinned checkpoint. The trainer owns data, training, judge changes and candidate exports. A draft or a new checkpoint does not change the default cart. Fetch before starting and again before integration. If main moves, rerun the affected checks on the combined revision. Leave active training branches with their author.
-
-| Increment | What to build next | Evidence before moving on |
-| --- | --- | --- |
-| 12A. Reproducible gallery (#100, #98) | Run the [twenty-two capture routes](docs/verification.md#playable-scene-captures) locally and in CI. The shared kernel jobs now check their coverage table. Extend the same checks to the remaining receipts and checkpoint provenance. | A changed ROM with an unchanged PNG fails. A changed file reports the first differing byte. Public CI fetches pinned stock `stories260K` via `ci models` (#282); chat and custom checkpoints stay local. |
-| 12B. Controller and boot baseline (#101, #102, #103) | Find the first committed ID in the terminal on each core. Replay B one field earlier, on that field and one later. Repeat in both live story carts, Action Desk and Ferry Post. Record reset to first visible and first controllable fields separately. | Draft, transcript and saved IDs agree at each boundary. Hold through transitions and reverse chord order. Corrupt a bank before considering a faster boot check. |
-| 13A. Compute and memory (#87, #45, #94, #96) | Extend the [measured rows and table builds](docs/verification.md#native-ternary-projections) to slow-bank reads and a complete recurrent token. Include setup, tails, live WRAM, display, audio and cancellation. Compare to the stock control. | T0 on both cores and an independent bus accounting. Use both lookup receipts and the expert proxy for the storage decision (#133) before committing to a model shape. Keep rounding changes separate with T1, T2 and T3 receipts. |
-| 13B. Loader and boards (#104, #105, #16) | Agree on package fields with the trainer. Exercise synthetic packages first. Check offsets, lengths, bank crossings, hashes, SRAM and map mode before building. | Reject truncated, oversized and wrong-family fixtures. Replay a legal one per family on both cores. Check ExHiROM up to 6 MiB and retain the 4 MiB HiROM fallback under [D24](docs/decisions.md#d24-exhirom-up-to-6-mib-is-a-period-board). |
-| 14 to 16. Creative tools (#44, #82, #99, #43) | Start with a Postcard Harbor recipe that a PC reader can reconstruct. Then cover speech timing and a kept song arrangement with the same save discipline where applicable. | Interrupt every store. Recover the old or new complete recipe. Compare rebuilt pixels or note events. Keep recorded audio comparisons separate from blind listening. |
-| 17 to 19. Games and maker (#55, #19, #20, #97, #26) | Give the maker one reusable cancel and resume route. Port it to an edited village and a second genre. [Rune](docs/rune.md) follows prompt positions and postcard edits. Measure his cost and test a layer indicator in the terminal. | An edited scene survives cancellation and reload. Check opponent legality, clue truth and player control with inference off. Compare IDs, NMI peak and controller response with the indicator on and off. |
-| 20. Qualification (#68, #49) | Freeze image digests and rights inventory. Test region independently from language. Record physical board, console, video standard and controller. | Compare physical IDs and CRC to the same revision. Keep releases source only until the rights gate is met. |
-
-For #82 and #102, Postcard Harbor, Pulse Deck Jam and Afterimage Sessions now protect each other's [version 1 saves](docs/save-format.md) and require a separate save press. Both [TURTLE](docs/turtle.md) editions now refuse those three formats and require Start alone, including during a thought. The three creative games recognize pond journals in return. L and R now turn numbered pages without changing the draft. Next check the museum, club and ferry layouts. The Vanishing Act (#55) now accepts a move and an action together. At curtain call the [replay](docs/playtest.md#the-vanishing-act) lets you compare the last catch with the winning cue. Try to explain the catch before switching views.
-
-### Listening and playtests during training
-
-1. Compare the two [club rooms](docs/intermission-club.md) (#9). Check the opening cue, punchline, miss and room cut on the same volume setting. In [Afterimage](docs/afterimage-sessions.md) (#52), press Select for a blind test of the two kick returns. Compare the first and last guesses, then ask which part players solo in Glass Ferry. After a full set, keep the mix with Up and try exchanging the exported battery and MIDI (#82).
-2. [Pulse Deck Jam](docs/pulse-deck.md#jam) (#13) answers a bar of taps while the bass stays pinned. Try the two speakers separately and check whether players discover how to loop a reply. Select keeps one reply. Try exchanging the exported MIDI and single-reply battery (#82). Next compare player-made melodies over House and Break and test whether players want a longer chain.
-   [Night Bus](docs/night-bus.md) gives the same player three complete arrangements to compare. Ask which track they replay unaided and whether they can bring the drums back on the beat. The [four-bar break](docs/night-bus.md#play-a-four-bar-break) pairs a queued cut and build with live controls on the same score. Tap Right for a [different fill on each record](docs/night-bus.md#trade-a-bar-with-the-drummer). Try following a cut with a fill, then see whether the player can cancel a cue unaided.
-3. [The Last Waltz](docs/playtest.md#the-last-waltz) now opens from the East Pier receipt. Check whether new players discover both leaders and replay a crossing voluntarily. Select opens Moon Post at East Pier. Try delivering parcels in a different order across cold boots. Next ask whether players can learn the locks with sound off and spot the three calls inside the finale.
-
-After each increment, check both GitHub workflows on the resulting main commit. A source patch release makes sense for a reproducible user-facing fix. Group internal checks with the next such release. Preserve older tags and label emulator-only results.
-
-### Research behind the order (2026-12-12)
-
-- [elya-snes](https://github.com/Scottcjn/elya-snes/tree/544ccea550a9923b5d6ff41c9f87c684f2415301) reports a stock platformer with dialogue. [snes-gpt](https://github.com/vabruzzo/snes-gpt/tree/5c082eb009ac9ccb6d3837f99432a168e35142c4) generates names. Neither result establishes the cost of our kernels. The useful platform test is whether a second author can change a game, replay it and recover a save without editing the inference engine.
-- [SNESdev on controller reading](https://snes.nesdev.org/wiki/Controller_reading) describes the gap between VBlank starting and automatic input polling. For #101 record the sampled pad and commit separately. An input callback alone cannot establish which ID the player stopped.
-- [Libretro's Snes9x guide](https://docs.libretro.com/library/snes9x/) lists different PAL and NTSC field rates and different heights with overscan cropping. For #68 retain field counts, region and crop settings with the capture. Recheck music and input at each rate.
-- [StarCharM's modding study](https://arxiv.org/abs/2507.13951) describes creators testing a character in play and returning to revise it. For #20 have a new author change one clue, play it, revise it and open the saved result. Record where they needed help. This is a proposed usability test, not evidence of SNES player preference.
-
 ## Waves
 
 Waves describe release gates. Run host experiments and playtest existing cartridges early. Land new cartridge capabilities once their prerequisites pass.
 
-### Wave 12: release 0.2 and a trustworthy baseline (code/CI complete)
-- Landed PRs `#209` through `#215` (closing `#5`, `#19`, `#44`, `#98`, `#100`, `#101`, `#102`, `#103`, `#207`), published [v0.2.0](https://github.com/pueo-labs/tokens4snes/releases/tag/v0.2.0), and recorded slate review (`#156`).
-- **Remaining:** human playtest and visual/listening passes on `#40`, `#41`, `#43`, `#55`, and ongoing `#156` review.
-
-### Wave 13: the custom-model foundation (code/CI complete)
-- Landed PRs `#216` through `#226` (closing `#45`, `#87`, `#88`, `#94`, `#96`, `#104`, `#105`, `#111`, `#112`, `#124`, `#127`, `#180`): 4 MiB HiROM and 6 MiB ExHiROM boards, `t4s-pkg-v1` 7-family runtime, 65816 ternary recurrent go/no-go kernel, paired-KV/low-rank studies, bit-exact int8/ternary QAT, mmap corpus, WSD/sweeps, distillation, tokenizer v2, recurrent/MoE/lookup trainer, and P1/P2 packing bounds.
-- **Remaining:** local 4090 multi-100M training runs (`#39`, `#123`, `#125`, `#126`, `#128` to `#135`), alternate GPU hardware (`#71`), owner judge labels (`#137`), `#133`/`#171` packing decision, and `#23` disposition.
-
-### Wave 14: pictures (code/CI complete)
-- Landed PRs `#227` through `#231`: fast pairwise relation planner (`#73`), exact checklist + T3 critic (`#75`), `.shp` writer + native 4bpp rasterizer (`#74`), unified `T4S Slot v1` save journal + PC CLI (`#82`), Prompt Painter pad/kana parity (`#7`, `#39`), Parlor Sketch 4M/6M (`#168`), and NES/SNES graphics lessons (`#72`).
-- **Remaining:** human 2AFC/recognizability studies, flash-cart save test, `#171` Quick Draw approval, and cross-repo `#72` posting.
-
-### Wave 15: speech (code/CI complete)
-- Landed PR `#232` and the Wave 15 speech suite: independent Apache-2.0 32 kHz Rust S-DSP + SPC700 runner (`#99`), `<= 16 KiB` English lexicon/CART-LTS/duration front end (`#77`), `<= 4 KiB` ARAM Option A concurrent Signal Voice (`#8`), and JSUT-free Japanese kana-to-mora/accent front end (`#80`).
-- **Remaining:** blinded human intelligibility, native Japanese speaker review, Kokoro corpus alignment, and hardware audio cross-check.
-
-### Wave 16: music (code/CI complete)
-- Landed PRs `#234` and `#235`: 64 KiB APURAM budget reporter (`#152`), Woodshed 4M/6M blues trio (`#161`), Pulse Deck and Afterimage live/long-set checks (`#13`, `#52`), `t4s-pkg-v1` family 6 song writer and blind-listening pack builder (`#83`, `#42`), A Good Measure Read-it-back hook (`#200`), Singing Telegram (`#169`), and opt-in `T4S Slot v1` battery favorites (`#198`, preserving the volatile base ROM).
-- **Remaining:** blinded human listening studies (`#42`, `#83`, `#161`, `#169`) and `#198`/`#171` edition default decision.
-
-### Wave 17: decisions, learning and tools (code/CI complete)
-- Landed PRs `#236` through `#238`: unified decision benchmark (`#78`), multiplication-free 65816 Tsetlin learners (`#151`), Jackdaw (`#159`), Riposte (`#160`), typed turn machine and sealed benchmark (`#139`), Wire Format v2 (`#140`), closed tool catalog (`#141`), execution-first traces (`#138`), a rules-first tool-choice fixture with a hand-written keyword table and a fixed margin threshold, nothing fitted or calibrated from data (`#144`, `#27`), Super Agent Studio (`#14`), shared ROM fact cards (`#146`), Lantern Quiz (`#162`), and Copy Desk (`#170`).
-- **Remaining:** human playtesting (`#159`, `#160`, `#162`, `#170`) and real-cartridge SRAM endurance drills (`#68`).
-
-### Wave 18: assistant reliability and flagship (code/CI complete)
-- Landed PRs `#239` through `#242`: Quill predictive keyboard and typing overlap (`#148`, `#147`), three-thread T4S Chat (`#205`), Harbor Almanac 4M/6M (`#157`), 256-position long context, ROM prefixes, context policy, host evals, 512-position HiROM/SRAM KV proof and Super Midnight Desk (`#18`, `#25`, `#26`, `#24`, `#1`, `#6`), SFT/post-training recipes (`#142`, `#143`), recurrent-state SRAM runtime (`#145`), Harbor-2 / flagship / dense writer / Elite plumbing (`#76`, `#149`, `#150`, `#90`), Morning Ferry power-cut trial (`#158`), and Night School, Fair Copy, Night Line, and The Sealed Storybook (`#163`, `#164`, `#166`, `#167`).
-- **Remaining:** local RTX 4090 multi-100M training runs (`#76`, `#142`, `#143`, `#149`, `#150`, `#90`), human usability/retention trials, and overnight physical battery runs (`#68`).
-
-### Wave 19: the games, finished (code/CI complete)
-- Landed PRs `#243` through `#245`: reusable Wait Companion kit, Notice Board regeneration, and Signal Watch second Game Maker genre (`#15`, `#3`, `#20`, `#97`); The Bell Below (`#222`) and Wave 19B catalog second-visit audit (`#2`, `#4`, `#9`, `#10`, `#11`); Route Finder (`#70`), Idea Machine + Pitch Coherence Critic (`#69`, `#79`), and Bindery 4M/6M (`#165`).
-- **Remaining:** human playtest across the catalog, blind club-tag and pitch-ranking studies, and second-author modding trial (`#20`).
-
-### Wave 20: preflight, auditor, rights, and publication readiness (code/CI complete; hardware/owner gates open)
-- Landed PRs `#246` and `#247`: extended SNES preflight (`#16`, `preflight-check`), 3-way 65816 hardware/instruction cross-check (`#17`, `cpu-audit-check`), digest-verified rights inventory (`#49`, `rights-check`), and model cards plus local publication dry run (`#153`, `model-card`, `publish-dryrun`).
-- **Remaining:** recorded physical NTSC-J/NTSC-U/PAL hardware qualification (`#68`), explicit owner decisions (`#171`), and parked rented-compute gate (`#154`). Tag `v1.0.0` only after `#68` and `#171` close.
-
-### Wave 21: bug hunt, security hardening, and documentation refresh (code/CI complete)
-- Landed PRs `#248` through `#250`: full-tree 65816/SPC700 bug hunt, real-hardware PPU/S-DSP init hardening, and controller/HUD polish across 32 assembly/SPC700 files (`#248`); Rust CLI/trainer security/panic hardening, unified `SealedBinding` manifest parity, `--force` consistency, refreshed `--help`, and zero strict Rust 1.96 `clippy -D warnings` issues (`#249`); refreshed roadmap/delivery plan/catalog/verification docs and opt-in 61-cartridge `playtest-kit --extended` (`#250`).
-- After merge `e80770b`, issues `#15`, `#16`, `#17`, `#97`, `#99`, `#141`, `#151`, and `#153` were closed. That revision recorded those closures, with 94 issues still open, including `#252`.
-- **Exit met:** source tag `v0.11.0` at `c5d767c`. `#252` phase 1 followed as source tag `v0.11.1` at `fa43eef`. `v1.0.0` remains reserved for physical SNES hardware qualification (`#68`) and owner sign-off (`#171`).
-
-### Wave 22: README gallery and portable host CI (both host jobs passed)
-- README shows Super Midnight Signal and T4S Chat only. Turtle and Night Bus, with their captions, live on [docs/previews/README.md](docs/previews/README.md) (`#254`).
-- Capture routes recognize `snes9x_libretro` and `mesen-s_libretro` by file stem, so `.dll` and `.dylib` libraries take the same screenshots as `.so`.
-- `.github/workflows/host-portable.yml` builds pinned cc65 V2.19 and runs `cargo test`, strict clippy, and a release build of both host crates on `windows-latest` and `macos-latest`. The workflow is schedule and `workflow_dispatch` only. It does not run on pull requests or pushes, and it does not build libretro cores (`#252` phase 2).
-- The shape writer softmax uses an IEEE series instead of libm `exp`, and trains for 300 epochs. APFS refusing a non-UTF-8 file name is a passing hygiene result. Both host jobs passed in run `50105628966`, tree `3581493e3532cd7b9e384dff551dd273896ec14b`, merge `fb5e8e5`.
-- **Remaining:** multi-100M training, human playtests, physical console qualification, and owner decisions, on the four gates above. `v1.0.0` is still reserved for `#68` and `#171`.
+Waves 12 to 22 are code and CI complete. Their landed PRs, remaining gates and the December cartridge queue are in [docs/roadmap-history.md](docs/roadmap-history.md#waves-12-to-22-and-the-december-cartridge-queue). Their open gates are listed above under the GPU machine, the owner, people and a console.
 
 ### Waves 23 to 26
 
-- **23. Dependencies.** Weekly updates cover both crates and Actions. CI checks both lockfiles against RustSec. Review the [LLVM follow-up](docs/verification.md#dependency-checks) before the next trainer refresh.
+- **23. Dependencies.** Daily grouped updates cover both crates and Actions (#285). CI checks both lockfiles against RustSec. Review the [LLVM follow-up](docs/verification.md#dependency-checks) before the next trainer refresh.
 - **24. Assistant reliability.** A failed reply leaves the timer, dice and notes intact. All 20 routing fixtures count. Verified traces use the trainer's protected text guard. These fixtures precede the full X3 and X4 comparisons.
 - **25. Trainer.** Exercise both AdamW layouts, deferred readback and the scaling backtest on CPU. Compare the same controls on an idle training machine before choosing a schedule.
 - **26. Regions and display.** The [regional diagnostic](docs/verification.md#cape-orion-regional-replay) tests authored EN and JA on both emulators. The [host showcase](docs/previews/README.md#host-showcase) keeps Rune's pixels fixed inside three room views.
