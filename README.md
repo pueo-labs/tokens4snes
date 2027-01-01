@@ -4,7 +4,13 @@
 [![Mesen-S](https://github.com/pueo-labs/tokens4snes/actions/workflows/mesen-s.yml/badge.svg?branch=main)](https://github.com/pueo-labs/tokens4snes/actions/workflows/mesen-s.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-Games, apps and tools for the Super Nintendo that were not practical before. Modern AI runs on the stock console itself, and Rust tools help you make your own.
+**New work for the Super Nintendo, made with everything we know now.**
+
+Dusk, rain, candlelight, and music that stays with you for thirty years. This console was built to make worlds you did not want to leave, and there is still more in it than anyone has asked for.
+
+So we ask. Conversation, tool-using characters, speech, original games and live music, all computed by the console's own chips from a plain cartridge. Modern tools let us see every cycle, search for the best version overnight, and prove the result on two emulators.
+
+We want you to say "wow, I had no idea it could do that", and then to stay because you love it.
 
 The cartridge models run on the console's own 5A22 CPU in original 65816 assembly, on plain LoROM, 4 MiB HiROM, or 6 MiB ExHiROM (D24) with no added chip. Sound comes from native SPC700 code. The Rust tools train, pack and check each model. A host experiment becomes a cartridge result only after two independent emulators match the Rust integer reference.
 
